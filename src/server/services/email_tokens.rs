@@ -87,7 +87,7 @@ impl WorkspaceServer {
                 return;
             }
         };
-        let link = format!("{}/app?verify_email={raw}", self.public_url());
+        let link = format!("{}/auth/verify-email?token={raw}", self.public_url());
         let subject = "Verify your ion-of-notes email address";
         let body = format!(
             "Verify your ion-of-notes email address by opening this link:\n\n{link}\n\nOr enter this token when prompted:\n{raw}\n\nThis link expires in 24 hours. If you did not create this account, ignore this message."
@@ -148,7 +148,7 @@ impl WorkspaceServer {
                 RESET_TOKEN_MINUTES,
             )
         {
-            let link = format!("{}/app?reset_password={raw}", self.public_url());
+            let link = format!("{}/auth/reset-password?token={raw}", self.public_url());
             let subject = "Reset your ion-of-notes password";
             let body = format!(
                 "Someone requested a password reset for your ion-of-notes account.\n\nOpen this link:\n{link}\n\nOr enter this token in the reset form:\n{raw}\n\nThis link expires in 60 minutes. If you did not request it, ignore this message; your password remains unchanged."

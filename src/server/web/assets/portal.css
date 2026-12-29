@@ -1,0 +1,41 @@
+:root {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --panel: #ffffff;
+  --text: #232323;
+  --muted: #6b6b6b;
+  --border: #e3e2df;
+  --accent: #2f6feb;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+.hidden { display: none !important; }
+.notice { margin: 0; padding: 10px 16px; background: #fff4d6; border-bottom: 1px solid var(--border); font-size: 13px; }
+.site-header { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.site-header nav { display: flex; flex-wrap: wrap; gap: 12px; }
+.site-header a { color: var(--accent); text-decoration: none; font-size: 14px; }
+.portal { width: min(920px, calc(100% - 32px)); margin: 24px auto 48px; display: grid; gap: 18px; }
+.card { padding: 20px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
+.card h1 { margin: 0 0 8px; font-size: 24px; }
+.card h2 { margin: 20px 0 8px; font-size: 16px; }
+.muted { color: var(--muted); }
+.row { display: flex; gap: 8px; align-items: center; }
+.row input { width: auto; margin: 0; }
+.row-between { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+label { display: block; margin: 10px 0; font-size: 13px; color: var(--muted); }
+input, select { width: 100%; margin-top: 5px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; background: var(--panel); color: var(--text); }
+select { max-width: 180px; }
+button { padding: 8px 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+button.secondary { background: transparent; color: var(--accent); }
+button:disabled { opacity: 0.55; cursor: default; }
+.actions { display: flex; gap: 8px; margin-top: 12px; }
+.status { min-height: 18px; margin-top: 8px; color: var(--muted); font-size: 13px; }
+.member-row, .session-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.member-row .name { font-weight: 600; margin-right: 8px; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 20px 0; }
+@media (max-width: 720px) {
+  .portal { width: calc(100% - 20px); margin-top: 14px; }
+  .card { padding: 14px; }
+  input, select { font-size: 16px; }
+}

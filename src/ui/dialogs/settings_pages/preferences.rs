@@ -198,7 +198,7 @@ pub(in crate::ui::dialogs) fn render_preferences(
                 let browser = url::Url::parse(&server.url)
                     .ok()
                     .filter(|url| matches!(url.scheme(), "https" | "http"))
-                    .and_then(|url| url.join("/app").ok());
+                    .and_then(|url| url.join("/account").ok());
                 if server.connected
                     && let Some(browser) = browser
                 {

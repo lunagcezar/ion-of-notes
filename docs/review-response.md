@@ -668,3 +668,4 @@ specs are implemented sequentially with one local commit per spec.
 | R19 benchmark gap for large E2EE catalogs/devices/history | [0662](../spec/spec-0662-e2ee-benchmark.md) | Measured | Opt-in `tests/e2ee_perf.rs` with recorded debug measurements |
 | R19-11 contradictory E2EE docs and release evidence | [0663](../spec/spec-0663-consolidate-docs-recovery.md) | Fixed | Single feature-status matrix, corrected editor/sharing text and docs regression test |
 | R19 web editor / E2EE distribution boundary | [0664](../spec/spec-0664-native-first-clients.md) | Decided | ADR-032 retires web document editing for a minimal administrative portal |
+| R19 `/app` coupling for account/auth links | [0665](../spec/spec-0665-separate-auth-account-routes.md) | Fixed | Dedicated portal routes and token email links with web tests |

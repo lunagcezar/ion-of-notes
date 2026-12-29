@@ -11,9 +11,24 @@ const JS: &str = include_str!("assets/app.js");
 const CSS: &str = include_str!("assets/app.css");
 const MANIFEST: &str = include_str!("assets/app.webmanifest");
 const PUSH_WORKER: &str = include_str!("assets/push-worker.js");
+const PORTAL_HTML: &str = include_str!("assets/portal.html");
+const PORTAL_JS: &str = include_str!("assets/portal.js");
+const PORTAL_CSS: &str = include_str!("assets/portal.css");
 
 const CSP: &str = "default-src 'self'; connect-src 'self'; img-src 'self' data:; \
                    style-src 'self'; script-src 'self'; frame-ancestors 'none'";
+
+pub(super) async fn portal_html() -> Response {
+    asset("text/html; charset=utf-8", PORTAL_HTML)
+}
+
+pub(super) async fn portal_js() -> Response {
+    asset("text/javascript; charset=utf-8", PORTAL_JS)
+}
+
+pub(super) async fn portal_css() -> Response {
+    asset("text/css; charset=utf-8", PORTAL_CSS)
+}
 
 pub(super) async fn app_html() -> Response {
     asset("text/html; charset=utf-8", HTML)

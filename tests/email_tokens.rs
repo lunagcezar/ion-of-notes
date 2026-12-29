@@ -112,10 +112,10 @@ fn invited_registration_issues_a_single_use_verification_email() {
     assert!(
         notice
             .body
-            .contains("https://notes.example.com/app?verify_email=")
+            .contains("https://notes.example.com/auth/verify-email?token=")
     );
     assert!(!notice.body.contains("/app/app"));
-    let token = token_from_link(&notice.body, "verify_email").to_string();
+    let token = token_from_link(&notice.body, "token").to_string();
 
     let verify = |token: &str| {
         common::v2_request(
@@ -174,9 +174,9 @@ fn password_reset_is_non_enumerating_rate_limited_and_revokes_sessions() {
     assert!(
         notice
             .body
-            .contains("https://notes.example.com/app?reset_password=")
+            .contains("https://notes.example.com/auth/reset-password?token=")
     );
-    let token = token_from_link(&notice.body, "reset_password").to_string();
+    let token = token_from_link(&notice.body, "token").to_string();
 
     let repeated = server.handle(&forgot("owner@workspace.local"));
     assert_eq!(repeated.status, 200);

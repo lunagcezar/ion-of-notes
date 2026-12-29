@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ion-of-notes administration</title>
+    <link rel="stylesheet" href="/portal.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <strong>ion-of-notes</strong>
+      <nav aria-label="Portal">
+        <a href="/">Home</a>
+        <a href="/account">Account</a>
+        <a href="/admin">Administration</a>
+        <a href="/download">Download clients</a>
+      </nav>
+    </header>
+    <p id="portal-trust-notice" class="notice" role="note">
+      Administrative portal only. Document editing, search, content upload,
+      decryption, recovery keys, private keys and E2EE device approval require
+      the native desktop or Android client.
+    </p>
+    <main class="portal">
+      <section id="auth" class="card">
+        <h1>Sign in</h1>
+        <p class="muted">Manage your account and workspace administration.</p>
+        <label>Email <input id="email" type="email" autocomplete="username" /></label>
+        <label>Password <input id="password" type="password" autocomplete="current-password" /></label>
+        <label class="row"><input id="register-mode" type="checkbox" /> Create an account for an invited email</label>
+        <label id="invite-row" class="hidden">Invitation token <input id="invite-token" placeholder="inv_..." /></label>
+        <div class="actions">
+          <button id="login">Sign in</button>
+        </div>
+        <p id="auth-status" class="status" role="status"></p>
+        <hr />
+        <h2>Forgot password</h2>
+        <label>Account email <input id="forgot-email" type="email" /></label>
+        <button id="forgot-password" class="secondary" type="button">Request reset link</button>
+        <p id="forgot-status" class="status" role="status"></p>
+      </section>
+
+      <section id="token" class="card hidden">
+        <h1 id="token-title">Account link</h1>
+        <label>Token <input id="token-value" /></label>
+        <div id="reset-fields" class="hidden">
+          <label>New password (8+) <input id="reset-new" type="password" autocomplete="new-password" /></label>
+          <label>Repeat new password <input id="reset-confirm" type="password" autocomplete="new-password" /></label>
+        </div>
+        <div class="actions">
+          <button id="token-submit">Continue</button>
+        </div>
+        <p id="token-status" class="status" role="status"></p>
+      </section>
+
+      <div id="portal" class="hidden">
+        <section class="card">
+          <div class="row-between">
+            <div>
+              <h1>Account</h1>
+              <p id="profile-summary" class="muted"></p>
+            </div>
+            <button id="logout" class="secondary" type="button">Sign out</button>
+          </div>
+          <label>Display name <input id="profile-name" /></label>
+          <button id="save-name" type="button">Save name</button>
+          <h2>Email preferences</h2>
+          <label class="row"><input id="email-activity" type="checkbox" disabled /> Replies and mentions</label>
+          <label class="row"><input id="weekly-digest" type="checkbox" disabled /> Weekly workspace digest</label>
+          <label class="row"><input id="page-update-digest" type="checkbox" disabled /> Weekly page updates</label>
+          <button id="send-test-email" class="secondary" type="button" disabled>Send test email</button>
+          <p id="digest-status" class="status" role="status"></p>
+          <p id="email-test-status" class="status" role="status"></p>
+          <h2>Change password</h2>
+          <input id="current-password" type="password" placeholder="Current password" autocomplete="current-password" />
+          <input id="new-password" type="password" placeholder="New password (8+)" autocomplete="new-password" />
+          <input id="confirm-password" type="password" placeholder="Repeat new password" autocomplete="new-password" />
+          <button id="change-password" type="button">Change password</button>
+          <p id="account-status" class="status" role="status"></p>
+          <h2>Sessions</h2>
+          <div id="sessions"></div>
+          <button id="revoke-others" class="secondary" type="button">Sign out other sessions</button>
+          <h2>Owner member reset</h2>
+          <input id="reset-email" type="email" placeholder="member@workspace.local" />
+          <input id="reset-password" type="password" placeholder="New password (8+)" />
+          <button id="reset-member" class="secondary" type="button">Reset member password</button>
+        </section>
+
+        <section id="admin-section" class="card">
+          <h1>Administration</h1>
+          <p class="muted">Members, invitations and server operations. Document content is not available in this portal.</p>
+          <div id="server-status" class="status" role="status"></div>
+          <h2>Members</h2>
+          <div id="members"></div>
+          <h2>Invite a member</h2>
+          <label>Email <input id="invite-email" type="email" placeholder="member@workspace.local" /></label>
+          <label>Role
+            <select id="invite-role">
+              <option value="Member">Member</option>
+              <option value="Admin">Admin</option>
+              <option value="Guest">Guest</option>
+            </select>
+          </label>
+          <label>Message <input id="invite-message" /></label>
+          <button id="send-invite" type="button">Send invitation</button>
+          <p id="invite-result" class="status" role="status"></p>
+          <h2>Encrypted devices (read-only)</h2>
+          <div id="devices"></div>
+          <p id="device-status" class="status" role="status"></p>
+        </section>
+      </div>
+
+      <section id="download" class="card">
+        <h1>Native clients</h1>
+        <p>Editing, local search, offline work and end-to-end encryption run in the installed native clients, not in this server-served portal.</p>
+        <ul>
+          <li>Windows, Linux and macOS desktop clients (Rust/egui)</li>
+          <li>Android native client (progressive E2EE support)</li>
+        </ul>
+        <p class="muted">Clients are distributed separately by the workspace operator. Open the installed desktop application, or the Android app on a tablet. E2EE workspaces require a native trusted device.</p>
+        <p id="tray-note" class="muted">Server administration links: <a href="/health">health</a> · <a href="/ready">readiness</a> · <a href="/metrics">metrics</a></p>
+      </section>
+    </main>
+    <script src="/portal.js"></script>
+  </body>
+</html>

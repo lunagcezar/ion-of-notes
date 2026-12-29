@@ -1366,3 +1366,6 @@ versions from the same read transaction.
 
 
 - Spec 664 (R19 web strategy). Adopt native-first clients and a minimal administrative web portal; retire web document editing (ADR-032).
+
+
+- Spec 665 (R19 web split). Separate account management and authentication links from `/app` using dedicated `/account`, `/auth/*`, `/invite`, `/download` and `/admin` portal routes.

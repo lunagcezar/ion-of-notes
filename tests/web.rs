@@ -634,6 +634,39 @@ async fn writes_publish_a_read_snapshot() {
 }
 
 #[tokio::test]
+async fn account_and_auth_links_use_dedicated_portal_routes() {
+    let app = router(server());
+    for path in [
+        "/account",
+        "/auth/verify-email",
+        "/auth/reset-password",
+        "/invite",
+        "/download",
+        "/admin",
+    ] {
+        let (status, headers, body) = send(&app, request("GET", path, None)).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        assert!(header(&headers, "content-type").starts_with("text/html"));
+        assert!(header(&headers, "content-security-policy").contains("default-src 'self'"));
+        assert!(body.contains("/portal.js"));
+        assert!(body.contains("/portal.css"));
+        assert!(body.contains("Administrative portal only"));
+    }
+    let (status, _, js) = send(&app, request("GET", "/portal.js", None)).await;
+    assert_eq!(status, StatusCode::OK);
+    for marker in [
+        "/api/v2/auth/verify-email",
+        "/api/v2/auth/password/reset",
+        "/api/v2/auth/password/forgot",
+        "/api/v2/auth/account",
+        "/api/v2/members",
+    ] {
+        assert!(js.contains(marker), "portal missing {marker}");
+    }
+    assert!(!js.contains("innerHTML"));
+}
+
+#[tokio::test]
 async fn browser_app_is_served_with_a_restrictive_csp() {
     let app = router(server());
     for (path, content_type) in [
