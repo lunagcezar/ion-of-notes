@@ -6886,3 +6886,41 @@ fn e2ee_trusted_device_confirms_matched_code_and_marks_device_trusted() {
         "completed verification code is forgotten locally"
     );
 }
+
+#[test]
+fn revoked_recovery_view() {
+    use ion_of_notes::{
+        app::DesktopApi,
+        client::Client,
+        e2ee::{load_active_device_id, load_workspace_key},
+    };
+    let mut f = e2ee_ui_fixture("test-revoked");
+    f.collab.e2ee_devices[0].revoked_at = Some("2026-12-29T00:00:00Z".into());
+    let mut server = WorkspaceServer::new(f.workspace.clone());
+    server.collab = f.collab;
+    let (_, mut render, app) = desktop_test_frame(
+        f.workspace,
+        egui::vec2(1320.0, 930.0),
+        None,
+        Client::new(DesktopApi::Local(Box::new(server))),
+        true,
+    );
+    app.borrow_mut()
+        .set_e2ee_credential_store(f.first_store.clone());
+    app.borrow_mut().open_encryption_settings();
+    render(vec![]);
+    let form = render(vec![]);
+    click_preview(&mut render, preview_text(&form, "Recovery key"));
+    render(vec![egui::Event::Text(f.setup.recovery_key)]);
+    let ready = render(vec![]);
+    let unlocked = click_preview(&mut render, preview_text(&ready, "Unlock workspace"));
+    preview_text(&unlocked, "Lock workspace");
+    assert_eq!(
+        load_workspace_key(f.first_store.as_ref(), "test-revoked").unwrap(),
+        Some(f.setup.content_key)
+    );
+    assert_eq!(
+        load_active_device_id(f.first_store.as_ref(), "test-revoked", "m-owner").unwrap(),
+        None
+    );
+}

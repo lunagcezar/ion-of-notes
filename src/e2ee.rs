@@ -717,9 +717,25 @@ pub fn unlock_e2ee_workspace<A: RequestTransport>(
         .map_err(|_| "The recovery envelope does not contain a valid key.".to_string())?;
     derive_page_key(&content_key, workspace_id, "__validation__")
         .map_err(|_| "The recovery envelope does not contain a valid key.".to_string())?;
-    store_workspace_key(store, workspace_id, &content_key).map_err(|error| error.to_string())?;
-    let device_id =
+    let mut device_id =
         load_active_device_id(store, workspace_id, member_id).map_err(|error| error.to_string())?;
+    if let Some(id) = &device_id {
+        let devices = client
+            .list_e2ee_devices_v2()
+            .map_err(|error| error.to_string())?;
+        if !devices.iter().any(|record| {
+            record.device_id == *id
+                && record.workspace_id == workspace_id
+                && record.member_id == member_id
+                && record.revoked_at.is_none()
+        }) {
+            store
+                .delete(&active_device_credential_key(workspace_id, member_id))
+                .map_err(|error| error.to_string())?;
+            device_id = None;
+        }
+    }
+    store_workspace_key(store, workspace_id, &content_key).map_err(|error| error.to_string())?;
     Ok(E2eeUnlockedWorkspace {
         content_key,
         device_id,

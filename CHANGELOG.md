@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 622. Detach revoked device identity during explicit recovery.
 - Spec 621. Release the Restic job lock before sleeping between backup cycles.
 - Spec 620. Group temporary Restic paths by stable host and tag for retention.
 - Spec 619. Build the server runtime by default and pin container targets.

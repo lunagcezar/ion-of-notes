@@ -1243,3 +1243,5 @@ versions from the same read transaction.
 - Spec 620 (R18-04). Group temporary Restic paths by stable host and tag for retention.
 
 - Spec 621 (R18-05). Release the Restic job lock before sleeping between backup cycles.
+
+- Spec 622 (R18-06). Detach revoked device identity during explicit recovery.

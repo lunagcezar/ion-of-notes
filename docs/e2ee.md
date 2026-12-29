@@ -202,3 +202,5 @@ claim yet.
 ### Desktop editing boundary (spec 617)
 
 Encrypted workspaces support setup and opaque APIs. Conventional page editing and imports are unavailable. Existing conventional data needs separate review before use.
+
+Explicit recovery detaches a missing or revoked active device. Recovery restores local content access without granting device trust. Device unlock remains unavailable until a valid device is enrolled.

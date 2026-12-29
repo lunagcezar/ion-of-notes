@@ -733,6 +733,7 @@ Where the code goes and why.
 | [619](spec-619-default-server-image.md) | Build the server runtime by default and pin container targets | targeted tests passed |
 | [620](spec-620-stable-retention.md) | Group temporary Restic paths by stable host and tag for retention | targeted tests passed |
 | [621](spec-621-backup-cycle-lock.md) | Release the Restic job lock before sleeping between backup cycles | targeted tests passed |
+| [622](spec-622-revoked-recovery.md) | Detach revoked device identity during explicit recovery | targeted tests passed |
 
 ## 5. Rules
 

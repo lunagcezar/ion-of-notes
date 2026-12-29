@@ -593,3 +593,5 @@ items keep their residual limitations visible.
 - R18-04 — [Spec 620](../spec/spec-620-stable-retention.md). Group temporary Restic paths by stable host and tag for retention. See verification limits in the spec.
 
 - R18-05 — [Spec 621](../spec/spec-621-backup-cycle-lock.md). Release the Restic job lock before sleeping between backup cycles. See verification limits in the spec.
+
+- R18-06 — [Spec 622](../spec/spec-622-revoked-recovery.md). Detach revoked device identity during explicit recovery. See verification limits in the spec.
