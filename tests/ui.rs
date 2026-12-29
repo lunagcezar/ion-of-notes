@@ -7123,3 +7123,32 @@ fn encrypted_page_access_adds_a_verified_device_from_the_desktop() {
         "permission appears in the persisted grant list and picker"
     );
 }
+
+#[test]
+fn e2ee_settings_requires_confirmation_before_revoking_a_device() {
+    use ion_of_notes::app::DesktopApi;
+
+    let fixture = e2ee_ui_fixture("settings-device-revocation");
+    let mut server = WorkspaceServer::new(fixture.workspace.clone());
+    server.collab = fixture.collab;
+    let client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (_, mut render, app) = desktop_test_frame(
+        fixture.workspace,
+        egui::vec2(1320., 930.),
+        None,
+        client,
+        true,
+    );
+    app.borrow_mut()
+        .set_e2ee_credential_store(fixture.first_store);
+    app.borrow_mut().open_encryption_settings();
+    render(vec![]);
+    let screen = render(vec![]);
+    let confirmation = click_preview(&mut render, preview_text(&screen, "Revoke device"));
+    preview_text(&confirmation, "Phone · device-two · Needs verification");
+    let revoked = click_preview(
+        &mut render,
+        preview_text(&confirmation, "Confirm device revocation"),
+    );
+    preview_text(&revoked, "Phone · device-two · Revoked");
+}

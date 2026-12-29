@@ -24,6 +24,9 @@ pub struct MlsPackage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum MlsChange {
+    Rotate {
+        commit: String,
+    },
     Add {
         device_id: String,
         package_reference: String,
@@ -39,7 +42,9 @@ pub enum MlsChange {
 impl MlsChange {
     pub fn commit(&self) -> &str {
         match self {
-            Self::Add { commit, .. } | Self::Remove { commit, .. } => commit,
+            Self::Add { commit, .. } | Self::Remove { commit, .. } | Self::Rotate { commit } => {
+                commit
+            }
         }
     }
 }

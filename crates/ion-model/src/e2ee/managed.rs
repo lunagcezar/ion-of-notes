@@ -3,6 +3,29 @@
 use super::*;
 
 impl MlsDevice {
+    /// Issue an OpenMLS self-update and advance the exporter without changing the roster.
+    pub fn rotate_page_key(&mut self, page: &str) -> Result<String, CryptoError> {
+        let group = self
+            .groups
+            .get_mut(page)
+            .ok_or_else(|| CryptoError::Mls("page group is unavailable".into()))?;
+        let update = group
+            .self_update(
+                &self.provider,
+                &self.identity.signing_key,
+                LeafNodeParameters::default(),
+            )
+            .map_err(|error| CryptoError::Mls(format!("self update: {error:?}")))?;
+        let commit = update
+            .into_commit()
+            .tls_serialize_detached()
+            .map_err(|error| CryptoError::Mls(format!("serialize self update: {error:?}")))?;
+        group
+            .merge_pending_commit(&self.provider)
+            .map_err(|error| CryptoError::Mls(format!("merge self update: {error:?}")))?;
+        Ok(BASE64.encode(commit))
+    }
+
     pub fn seal_group_page(
         &self,
         page: &Page,

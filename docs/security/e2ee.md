@@ -191,9 +191,11 @@ The access panel lists the current grants. The recipient can use **Refresh
 encrypted pages** to fetch and apply the Welcome and any subsequent commits.
 
 Use **No access** to remove all devices for a member and rotate to a new epoch.
-If a device or workspace membership was revoked separately, a remaining
-full-access device uses **Rotate keys for remaining devices**. Until rotation,
-the server rejects same-epoch saves to affected pages. A removed device can
+To revoke another device of your own account, open **Encryption**, select
+**Revoke device** and confirm. A remaining full-access device uses **Rotate
+keys for remaining devices** to remove stale leaves. Until rotation, the
+server rejects same-epoch saves to affected pages. With an unchanged roster,
+**Rotate page keys** applies an OpenMLS self-update. A removed device can
 retain content it already decrypted. The retired key cannot open subsequent
 snapshots.
 

@@ -7,7 +7,7 @@ single place to check whether a finding was fixed, mitigated or planned.
 See [current open findings](#current-open-findings) for the current status. Earlier dated assessments below describe their original checkouts and remain historical evidence.
 
 ## Current open findings
-See the [R18 evidence and remaining release requirements](review-response.md#r18-verification-and-release-decision) for specs 617–636. Desktop titles and text blocks can now be edited through the encrypted API. See [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md). MLS sharing for desktop page snapshots is implemented across [spec 0639](../spec/spec-0639-durable-mls-device-state.md), [spec 0640](../spec/spec-0640-atomic-mls-sharing.md) and [spec 0641](../spec/spec-0641-desktop-mls-sharing.md). Legacy attachment and sync-log migration and production approval remain pending.
+See the [R18 evidence and remaining release requirements](review-response.md#r18-verification-and-release-decision) for specs 617–636. Desktop titles and text blocks can now be edited through the encrypted API. See [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md). MLS sharing for desktop page snapshots is implemented across [spec 0639](../spec/spec-0639-durable-mls-device-state.md), [spec 0640](../spec/spec-0640-atomic-mls-sharing.md), [spec 0641](../spec/spec-0641-desktop-mls-sharing.md) and [spec 0642](../spec/spec-0642-desktop-mls-revocation.md). Legacy attachment and sync-log migration and production approval remain pending.
 
 
 Stable entry point for agents and operators (spec 520). The seventeenth deep

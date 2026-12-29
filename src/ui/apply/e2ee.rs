@@ -45,6 +45,28 @@ impl Operation {
                 ack_e2ee_verification(client, workspace, member, &id, store)?;
                 Effect::Status("Verification code confirmed. Waiting for the other device.")
             }
+            Self::Revoke(id) => {
+                let identity = load_active_device_identity(store, workspace, member)
+                    .map_err(|error| error.to_string())?
+                    .ok_or_else(|| i18n::ui_text("Shared pages require a trusted device"))?;
+                let payload = crate::model::device_revocation_payload(
+                    workspace,
+                    member,
+                    &id,
+                    &identity.device_id,
+                );
+                let signature = identity.sign(&payload).map_err(|error| error.to_string())?;
+                client
+                    .revoke_e2ee_device_v2(
+                        &id,
+                        &crate::model::DeviceRevocationInput {
+                            signed_by: identity.device_id,
+                            signature,
+                        },
+                    )
+                    .map_err(|error| error.to_string())?;
+                Effect::Status("Device revoked.")
+            }
             Self::Confirm(id) => {
                 confirm_e2ee_verification(client, workspace, member, &id, store)?;
                 Effect::Status("Device verified and trusted.")
@@ -361,6 +383,13 @@ impl IonOfNotesApp {
             Command::StartE2eeVerification(id) => self.run_encryption(Operation::Start(id)),
             Command::AckE2eeVerification(id) => self.run_encryption(Operation::Ack(id)),
             Command::ConfirmE2eeVerification(id) => self.run_encryption(Operation::Confirm(id)),
+            Command::SelectE2eeRevocation(target) => self.e2ee.revoke_target = target,
+            Command::ConfirmE2eeRevocation(id) => {
+                if self.e2ee.device_trusted && self.e2ee.revoke_target.as_deref() == Some(&id) {
+                    self.e2ee.revoke_target = None;
+                    self.run_encryption(Operation::Revoke(id));
+                }
+            }
             other => debug_assert!(false, "unexpected e2ee command: {other:?}"),
         }
     }

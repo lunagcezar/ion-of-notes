@@ -304,6 +304,7 @@ fn apply_changes(
         validate_mls_commit(workspace, page, group.epoch, change.commit())
             .map_err(|_| HandlerError::validation("invalid MLS commit framing"))?;
         match change {
+            MlsChange::Rotate { .. } => {}
             MlsChange::Add {
                 device_id,
                 package_reference,

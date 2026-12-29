@@ -16,6 +16,8 @@ pub(super) struct E2eeState {
     pub(super) editor: editor::Editor,
     pub(super) content_key: Option<String>,
     pub(super) shared_access: bool,
+    pub(super) shared_member: Option<String>,
+    pub(super) revoke_target: Option<String>,
     pub(super) recovery_key: Option<String>,
     pub(super) device_id: Option<String>,
     pub(super) device_public_key: Option<String>,
@@ -36,6 +38,8 @@ impl Default for E2eeState {
         Self {
             content_key: None,
             shared_access: false,
+            shared_member: None,
+            revoke_target: None,
             recovery_key: None,
             device_id: None,
             device_public_key: None,
@@ -95,6 +99,7 @@ pub(super) enum Operation {
     Start(String),
     Ack(String),
     Confirm(String),
+    Revoke(String),
 }
 pub(super) struct Directory {
     pub devices: Vec<DeviceRecord>,

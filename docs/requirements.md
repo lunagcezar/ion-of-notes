@@ -726,6 +726,11 @@ capabilities) is implemented; the rest are planned.
   the editor. Pending transitions survive a lost response and can be
   resumed after restart (implemented in [spec 0641](../spec/spec-0641-desktop-mls-sharing.md)).
 
+- FR-192: A trusted desktop can revoke another device of the same member
+  after confirmation. A full-access page device can rotate an MLS epoch
+  with or without a roster change (implemented in
+  [spec 0642](../spec/spec-0642-desktop-mls-revocation.md)).
+
 ### Desktop startup, input and native integration (specs 567–571)
 
 - Linux profiles use the XDG configuration and data directories. Windows

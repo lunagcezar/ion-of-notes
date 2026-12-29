@@ -1268,6 +1268,19 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
                         {
                             commands.push(Command::StartE2eeVerification(device.device_id.clone()));
                         }
+                        if !revoked
+                            && !is_this
+                            && view.e2ee.device_trusted
+                            && device.member_id == view.e2ee.member_id
+                        {
+                            render_device_revocation(
+                                ui,
+                                &view.e2ee,
+                                &device.device_id,
+                                palette,
+                                commands,
+                            );
+                        }
                     });
                 }
                 for verification in view.e2ee.verifications.iter() {
@@ -1345,5 +1358,38 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
         ui.colored_label(palette.danger, error);
     } else if let Some(status) = &view.e2ee.status {
         ui.colored_label(palette.accent, status);
+    }
+}
+
+fn render_device_revocation(
+    ui: &mut egui::Ui,
+    state: &crate::ui::view::E2eeView,
+    device: &str,
+    palette: &crate::ui::palette::Palette,
+    commands: &mut Vec<crate::ui::commands::Command>,
+) {
+    let confirming = state.revoke_target.as_deref() == Some(device);
+    let label = if confirming {
+        crate::i18n::ui_text("Confirm device revocation")
+    } else {
+        crate::i18n::ui_text("Revoke device")
+    };
+    if crate::ui::widgets::action_button(
+        ui,
+        &label,
+        crate::ui::widgets::ButtonStyle::Small,
+        None,
+        palette,
+    )
+    .clicked()
+    {
+        commands.push(if confirming {
+            crate::ui::commands::Command::ConfirmE2eeRevocation(device.to_owned())
+        } else {
+            crate::ui::commands::Command::SelectE2eeRevocation(Some(device.to_owned()))
+        });
+    }
+    if confirming && ui.button(crate::i18n::t("cancel")).clicked() {
+        commands.push(crate::ui::commands::Command::SelectE2eeRevocation(None));
     }
 }

@@ -56,8 +56,8 @@ grant view, edit or full access to trusted devices. The server commits grants,
 commits and ciphertext with revision and epoch checks. The desktop stores
 device-bound checkpoints and journals a transition before submission. See
 [spec 0639](../../spec/spec-0639-durable-mls-device-state.md),
-[spec 0640](../../spec/spec-0640-atomic-mls-sharing.md) and
-[spec 0641](../../spec/spec-0641-desktop-mls-sharing.md).
+[spec 0640](../../spec/spec-0640-atomic-mls-sharing.md), [spec 0641](../../spec/spec-0641-desktop-mls-sharing.md) and
+[spec 0642](../../spec/spec-0642-desktop-mls-revocation.md).
 
 Shared snapshots recover through rejoining a remaining full-access member's
 group. Legacy attachments and sync logs require content migration before the

@@ -44,6 +44,16 @@ impl<A: RequestTransport> Client<A> {
         self.call_v2(request)
     }
 
+    pub fn revoke_e2ee_device_v2(
+        &mut self,
+        id: &str,
+        input: &crate::model::DeviceRevocationInput,
+    ) -> Result<DeviceRecord, ClientError> {
+        let path = format!("/api/v2/e2ee/devices/{}", url_encode(id));
+        let request = self.v2_request(Method::Delete, path, Some(encode_body(input)?))?;
+        self.call_v2(request)
+    }
+
     pub fn list_e2ee_devices_v2(&mut self) -> Result<Vec<DeviceRecord>, ClientError> {
         let request = self.v2_request(Method::Get, "/api/v2/e2ee/devices", None)?;
         self.call_v2(request)

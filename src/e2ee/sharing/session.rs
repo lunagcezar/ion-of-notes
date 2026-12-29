@@ -190,6 +190,7 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
                 )
             }
         };
+        let rotate = matches!(&change, PermissionChange::Reconcile);
         let target = match change {
             PermissionChange::Set {
                 member_id,
@@ -265,6 +266,11 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
             }
         }
         grants.retain(|member, _| remaining.values().any(|value| value == member));
+        if rotate && expected_epoch.is_some() && changes.is_empty() {
+            changes.push(MlsChange::Rotate {
+                commit: device.rotate_page_key(&page.id)?,
+            });
+        }
         let blob = device.seal_group_page(page, next_revision(revision)?)?;
         let request = MlsRequest::sign(
             device.identity(),

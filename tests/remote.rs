@@ -2237,3 +2237,109 @@ async fn mls_delivery_routes_roundtrip_over_http() {
     server.abort();
     result.unwrap();
 }
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mls_recipient_enables_shared_pages_for_authenticated_member_over_http() {
+    use ion_of_notes::collab::Member;
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use ion_of_notes::e2ee::load_active_device_identity;
+    use ion_of_notes::model::WorkspaceContentMode;
+    use std::{sync::Arc, time::Instant};
+
+    let mut workspace = Workspace::default();
+    workspace.settings.id = "mls-remote-reader".into();
+    workspace.settings.onboarding_completed = true;
+    workspace.settings.content_mode = WorkspaceContentMode::E2ee;
+    let mut collab = CollabState::new();
+    let reader = Member::new(
+        "m-reader",
+        "Remote reader",
+        "reader@example.test",
+        Role::Member,
+    );
+    let auth = MemoryAuthStore::default();
+    auth.upsert_account(&Account {
+        id: "remote-reader-account".into(),
+        member_id: reader.id.clone(),
+        email: reader.email.clone(),
+        password_hash: hash_password("secret").unwrap(),
+        created_at: now_iso(),
+    })
+    .unwrap();
+    collab.members.push(reader);
+    let server = WorkspaceServer::with_stores_and_auth(
+        workspace.clone(),
+        collab,
+        NoStore,
+        NoCollabStore,
+        auth,
+    );
+    let (base, handle) = start_server(server).await;
+    let result = tokio::task::spawn_blocking(move || {
+        let session = login(&base, "reader@example.test", "secret").unwrap();
+        let remote = RemoteApi::connect(&base, &session.token).unwrap();
+        let client = Client::with_token(DesktopApi::Remote(remote), session.token.clone());
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut desktop =
+            ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, client, workspace);
+        let credentials = Arc::new(MemoryCredentialStore::default());
+        desktop.set_e2ee_credential_store(credentials.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = std::cell::Cell::new(1.);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        render(&mut desktop, vec![], false);
+        let screen = render(&mut desktop, vec![], false);
+        let (_, target) = screen
+            .shapes
+            .iter()
+            .find_map(|shape| title_center(&shape.shape, "Enable shared encrypted pages"))
+            .unwrap();
+        for pressed in [true, false] {
+            render(
+                &mut desktop,
+                vec![
+                    egui::Event::PointerMoved(target),
+                    egui::Event::PointerButton {
+                        pos: target,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                false,
+            );
+        }
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Refresh encrypted pages") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "shared pages did not open: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        let identity =
+            load_active_device_identity(credentials.as_ref(), "mls-remote-reader", "m-reader")
+                .unwrap()
+                .unwrap();
+        let mut probe =
+            Client::with_token(RemoteRest::connect(&base, &session.token), &session.token);
+        let packages = probe.list_mls_packages_v2().unwrap();
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].device_id, identity.device_id);
+        assert!(
+            load_active_device_identity(credentials.as_ref(), "mls-remote-reader", "m-owner")
+                .unwrap()
+                .is_none()
+        );
+    })
+    .await;
+    handle.abort();
+    result.unwrap();
+}

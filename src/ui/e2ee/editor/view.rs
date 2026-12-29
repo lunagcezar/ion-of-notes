@@ -168,8 +168,8 @@ impl Editor {
             return None;
         }
         let busy = self.job.is_some();
-        if entry.group.as_ref().is_some_and(|group| {
-            group.devices.iter().any(|id| {
+        if let Some(group) = &entry.group {
+            let stale = group.devices.iter().any(|id| {
                 !self.devices.iter().any(|device| {
                     device.device_id == *id
                         && device.is_trusted()
@@ -178,15 +178,15 @@ impl Editor {
                             .iter()
                             .any(|member| member.id == device.member_id)
                 })
-            })
-        }) && ui
-            .add_enabled(
-                !busy,
-                egui::Button::new(ui_text("Rotate keys for remaining devices")),
-            )
-            .clicked()
-        {
-            return Some(PermissionChange::Reconcile);
+            });
+            let label = if stale {
+                ui_text("Rotate keys for remaining devices")
+            } else {
+                ui_text("Rotate page keys")
+            };
+            if ui.add_enabled(!busy, egui::Button::new(label)).clicked() {
+                return Some(PermissionChange::Reconcile);
+            }
         }
         let selected = self
             .recipient

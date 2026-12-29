@@ -1054,7 +1054,9 @@ Upgrade both desktops and restart old pending comparisons before pairing.
 - `POST /api/v2/e2ee/mls/mutations` accepts a device-signed request with an
   operation ID and returns an object with an optional `page` field. A device
   can publish its own KeyPackage. A full-access group device can advance
-  grants and the epoch. An edit or full-access group device can save a
+  grants and the epoch. Removal names a device leaf. Rotation with an
+  unchanged roster carries an OpenMLS self-update commit. An edit or
+  full-access group device can save a
   snapshot at the current revision and epoch. Permission errors return
   `403`. Conflicting revisions, stale rosters or unavailable packages
   return `409`.

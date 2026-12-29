@@ -1,4 +1,9 @@
 pt-BR:
+  ui_shared_pages_require_a_trusted_device: "Páginas compartilhadas exigem um dispositivo confiável"
+  ui_rotate_page_keys: "Rotacionar chaves da página"
+  ui_device_revoked: "Dispositivo revogado."
+  ui_confirm_device_revocation: "Confirmar revogação do dispositivo"
+  ui_revoke_device: "Revogar dispositivo"
   ui_apply_encrypted_access: "Aplicar acesso criptografado"
   ui_choose_a_workspace_member: "Escolher um membro do workspace"
   ui_rotate_keys_for_remaining_devices: "Rotacionar chaves para os dispositivos restantes"

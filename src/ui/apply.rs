@@ -60,6 +60,9 @@ impl IonOfNotesApp {
         if let Some(profile) = &self.account.view.profile {
             return profile.user_id.clone();
         }
+        if let Some(member) = &self.e2ee.shared_member {
+            return member.clone();
+        }
         let email = self.server.email.trim();
         if !email.is_empty()
             && let Some(member) = self
@@ -232,6 +235,8 @@ impl IonOfNotesApp {
                 error: self.e2ee.error.clone(),
                 devices: Arc::clone(&self.e2ee.devices),
                 device_trusted: self.e2ee.device_trusted,
+                member_id: current_member_id.clone(),
+                revoke_target: self.e2ee.revoke_target.clone(),
                 verifications: Arc::clone(&self.e2ee.verifications),
             },
             workspace_create_e2ee: self.workspace_create_e2ee,

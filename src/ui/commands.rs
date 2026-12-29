@@ -252,6 +252,8 @@ pub(super) enum Command {
     StartE2eeVerification(String),
     AckE2eeVerification(String),
     ConfirmE2eeVerification(String),
+    SelectE2eeRevocation(Option<String>),
+    ConfirmE2eeRevocation(String),
     OpenInbox,
     CloseInbox,
     GoBack,
@@ -875,7 +877,9 @@ impl Command {
             | Command::ApprovePairing
             | Command::StartE2eeVerification(_)
             | Command::AckE2eeVerification(_)
-            | Command::ConfirmE2eeVerification(_) => E2ee,
+            | Command::ConfirmE2eeVerification(_)
+            | Command::SelectE2eeRevocation(_)
+            | Command::ConfirmE2eeRevocation(_) => E2ee,
             Command::OpenSlash { .. }
             | Command::CloseSlash
             | Command::ClearSlashDismissed

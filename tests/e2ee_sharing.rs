@@ -786,8 +786,10 @@ fn managed_mls_page_grants_rotates_and_rejects_a_stale_writer() {
 fn mls_client_recovers_after_restart_and_rotates_shared_content() {
     use ion_of_notes::client::Client;
     use ion_of_notes::credential_store::MemoryCredentialStore;
-    use ion_of_notes::e2ee::initialize_e2ee_workspace;
     use ion_of_notes::e2ee::sharing::{MlsAction, MlsRequest, PermissionChange, SharingSession};
+    use ion_of_notes::e2ee::{
+        initialize_e2ee_workspace, load_active_device_identity, load_mls_device,
+    };
     use ion_of_notes::server::ApiResponse;
 
     struct DropFirstAdvance {
@@ -883,21 +885,42 @@ fn mls_client_recovers_after_restart_and_rotates_shared_content() {
     let saved = reader.save(&edited, 2, 1).unwrap();
     assert_eq!(saved.page.revision, 3);
 
-    let mut client = Client::with_token(client.into_inner(), owner);
+    let mut client = Client::with_token(client.into_inner(), owner.clone());
+    let login_again = owner;
     let mut manager = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner");
     assert_eq!(manager.refresh().unwrap().pages[0].page, edited);
+    let identity = load_active_device_identity(&recipient_store, WORKSPACE, "m-editor")
+        .unwrap()
+        .unwrap();
+    let previous_device = load_mls_device(&recipient_store, identity).unwrap();
+    let rotated = manager
+        .set_permission(&edited, 3, PermissionChange::Reconcile)
+        .unwrap();
+    assert_eq!(
+        rotated.group.epoch, 2,
+        "explicit rekey advances the MLS epoch without a roster change"
+    );
+    assert_eq!(rotated.group.grants, shared.group.grants);
+    assert_eq!(rotated.page.revision, 4);
+    assert!(previous_device.open_group_page(&rotated.page).is_err());
+
+    let mut client = Client::with_token(client.into_inner(), recipient.clone());
+    let mut reader = SharingSession::new(&mut client, &recipient_store, WORKSPACE, "m-editor");
+    assert_eq!(reader.refresh().unwrap().pages[0].page, edited);
+    let mut client = Client::with_token(client.into_inner(), login_again);
+    let mut manager = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner");
     let revoked = manager
         .set_permission(
             &edited,
-            3,
+            4,
             PermissionChange::Set {
                 member_id: "m-editor".into(),
                 access: Access::None,
             },
         )
         .unwrap();
-    assert_eq!(revoked.group.epoch, 2);
-    assert_eq!(revoked.page.revision, 4);
+    assert_eq!(revoked.group.epoch, 3);
+    assert_eq!(revoked.page.revision, 5);
 
     let mut client = Client::with_token(client.into_inner(), recipient);
     let mut reader = SharingSession::new(&mut client, &recipient_store, WORKSPACE, "m-editor");

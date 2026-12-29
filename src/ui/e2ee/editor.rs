@@ -67,6 +67,7 @@ enum Outcome {
     },
     Saved(Entry),
     SharingEnabled {
+        member_id: String,
         device_id: String,
         signing_key: String,
     },
@@ -242,12 +243,17 @@ impl IonOfNotesApp {
     ) {
         match intent {
             Intent::Enable => {
-                let input = SessionInputs::new(self);
+                let mut input = SessionInputs::new(self);
+                let remote = self.remote.is_remote();
                 self.run_editor_job(true, move |client| {
+                    if remote {
+                        input.member = client.account_profile().map_err(Failure::save)?.user_id;
+                    }
                     input
                         .sharing(client)
                         .enable()
                         .map(|record| Outcome::SharingEnabled {
+                            member_id: record.member_id,
                             device_id: record.device_id,
                             signing_key: record.signing_key,
                         })
@@ -370,6 +376,7 @@ impl IonOfNotesApp {
                 }
             }
             Ok(Outcome::SharingEnabled {
+                member_id,
                 device_id,
                 signing_key,
             }) => {
@@ -377,6 +384,7 @@ impl IonOfNotesApp {
                 self.e2ee.device_public_key = Some(signing_key);
                 self.e2ee.device_trusted = true;
                 self.e2ee.shared_access = true;
+                self.e2ee.shared_member = Some(member_id);
                 editor.next_refresh = 0.;
                 editor.pages = None;
             }

@@ -56,6 +56,8 @@ pub(super) struct E2eeView {
     pub(super) error: Option<String>,
     pub(super) devices: Arc<Vec<crate::model::DeviceRecord>>,
     pub(super) device_trusted: bool,
+    pub(super) member_id: String,
+    pub(super) revoke_target: Option<String>,
     pub(super) verifications: Arc<Vec<E2eeVerificationView>>,
 }
 

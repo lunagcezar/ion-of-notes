@@ -1,4 +1,9 @@
 en:
+  ui_shared_pages_require_a_trusted_device: "Shared pages require a trusted device"
+  ui_rotate_page_keys: "Rotate page keys"
+  ui_device_revoked: "Device revoked."
+  ui_confirm_device_revocation: "Confirm device revocation"
+  ui_revoke_device: "Revoke device"
   ui_apply_encrypted_access: "Apply encrypted access"
   ui_choose_a_workspace_member: "Choose a workspace member"
   ui_rotate_keys_for_remaining_devices: "Rotate keys for remaining devices"
