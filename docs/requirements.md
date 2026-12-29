@@ -1357,3 +1357,6 @@ versions from the same read transaction.
 
 
 - Spec 661 (R19-09). Bound retained MLS history, index consumed KeyPackage references and support explicit stale-device recovery with a fresh Welcome.
+
+
+- Spec 662 (R19 benchmarks). Add an opt-in E2EE catalog/device/history benchmark with recorded measurements and correctness assertions.

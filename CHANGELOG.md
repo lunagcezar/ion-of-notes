@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0662. Add an opt-in E2EE benchmark for large encrypted catalogs, device directories and bounded MLS history.
+
 - Spec 0661. Bound MLS transition history, index consumed KeyPackages and add atomic stale-device recovery with explicit renewal.
 
 - Spec 0660. Add incremental encrypted catalog sync with a bounded delta cursor so unchanged scheduled editor polls avoid full page listing and decryption.

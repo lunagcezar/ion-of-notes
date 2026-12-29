@@ -940,3 +940,33 @@ changed blocks and projection remain the residual cost, not generation history
 copy. Spec 563 later added the explicit checkpoint generation/reset protocol:
 stale clients discard retired documents and apply full checkpoint snapshots
 whenever the retained-history operation budget is exceeded.
+
+
+## E2EE catalog, device and history benchmark (spec 0662)
+
+Opt-in harness:
+
+```sh
+ION_OF_NOTES_PERF=1 cargo test --offline --no-default-features --test e2ee_perf -- --nocapture
+```
+
+The harness builds 500 encrypted pages (4 blocks each, ~1.4 MiB plaintext),
+64 enrolled devices with validated KeyPackages and 80 MLS transitions compacted
+to the 64-transition retention window. It verifies round-trip correctness and
+prints timings rather than making wall-clock assertions.
+
+Recorded debug-profile measurement (2026-12-29, Linux, this repository):
+
+| Workload | Result |
+| --- | --- |
+| Encrypt 500 pages | 315.8 ms |
+| Encrypted catalog size | 2025.6 KiB (plaintext 1446.8 KiB) |
+| Decrypt 500 pages | 271.4 ms |
+| Incremental decrypt 10 changed pages | 5.3 ms |
+| Enroll and validate 64 devices | 878.6 ms |
+| Revalidate 64 KeyPackages | 785.3 ms |
+| Compact 80→64 transitions | 0.0 ms |
+| Round-trip 64-transition history | 0.5 ms (8,885 bytes) |
+
+These numbers are debug-build context for relative regression checks, not a
+release SLA.
