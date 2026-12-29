@@ -1303,3 +1303,6 @@ versions from the same read transaction.
 - Spec 635 (R18-03, R18-12, R18-13, R18-14). Exercise deployment images, SFTP transport and PostgreSQL restore with disposable resources.
 
 - Spec 636 (R18-17). Record the E2EE release boundary and require independent deployment evidence.
+
+
+- Spec 644 (R19-01). Preserve active encrypted editor drafts when remote refreshes complete; merge remote snapshots and record conflicts when both sides changed.

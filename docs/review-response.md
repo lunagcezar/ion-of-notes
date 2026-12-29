@@ -7,7 +7,7 @@ single place to check whether a finding was fixed, mitigated or planned.
 See [current open findings](#current-open-findings) for the current status. Earlier dated assessments below describe their original checkouts and remain historical evidence.
 
 ## Current open findings
-See the [R18 evidence and remaining release requirements](review-response.md#r18-verification-and-release-decision) for specs 617–636. Desktop titles and text blocks can now be edited through the encrypted API. See [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md). MLS sharing for desktop page snapshots is implemented across [spec 0639](../spec/spec-0639-durable-mls-device-state.md), [spec 0640](../spec/spec-0640-atomic-mls-sharing.md), [spec 0641](../spec/spec-0641-desktop-mls-sharing.md), [spec 0642](../spec/spec-0642-desktop-mls-revocation.md) and [spec 0643](../spec/spec-0643-mls-recipient-pairing.md). Legacy attachment and sync-log migration and production approval remain pending.
+See the [R18 evidence and remaining release requirements](review-response.md#r18-verification-and-release-decision) for specs 617–636. Desktop titles and text blocks can now be edited through the encrypted API. See [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md). MLS sharing for desktop page snapshots is implemented across [spec 0639](../spec/spec-0639-durable-mls-device-state.md), [spec 0640](../spec/spec-0640-atomic-mls-sharing.md), [spec 0641](../spec/spec-0641-desktop-mls-sharing.md), [spec 0642](../spec/spec-0642-desktop-mls-revocation.md) and [spec 0643](../spec/spec-0643-mls-recipient-pairing.md). Legacy attachment and sync-log migration and production approval remain pending. The R19 findings are tracked in the [R19 disposition](#r19-disposition) below.
 
 
 Stable entry point for agents and operators (spec 520). The seventeenth deep
@@ -638,3 +638,13 @@ The Restic retention dry run isolated the second host. The SFTP rehearsal used a
 - **Independent cryptographic review** is outstanding. Record the reviewer, exact revision, dependency advisory report, scope, findings, remediation and signed disposition. Include enrollment, migration, key delivery, recovery and revocation. The lockfile includes OpenMLS 0.10.0 with `openmls_rust_crypto` 0.7.0, HPKE 0.15.3 and AES-GCM 0.11.1.
 - **Rollout evidence** is outstanding. Attach image digests, authenticated remote SFTP and retention results, restore timings against recovery objectives, alert delivery, rollback rehearsal and operator approval for the intended deployment. Use test keys and omit credentials and private content from reports.
 - Recheck all spec 611 criteria, including leakage outside the fixture scan, platform credential storage and multi-device changes. Record exceptions and retain the block while any required evidence is missing.
+
+
+## R19 disposition
+
+The nineteenth deep review analysed commit `17d3741`. Findings and proposed
+specs are implemented sequentially with one local commit per spec.
+
+| Finding | Spec | Status | Evidence |
+| --- | --- | --- | --- |
+| R19-01 encrypted remote refresh overwrites drafting | [0644](../spec/spec-0644-preserve-drafts-during-refresh.md) | Fixed | Loopback refresh-during-typing regression; draft persisted on close |

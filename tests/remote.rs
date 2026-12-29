@@ -2203,6 +2203,238 @@ async fn encrypted_editor_close_waits_for_the_newest_remote_edit() {
     desktop.unwrap();
 }
 
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_editor_refresh_preserves_typing_during_manual_refresh() {
+    use axum::{extract::Request, http::Method, middleware::Next};
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::{initialize_e2ee_workspace, store_workspace_key};
+    use ion_of_notes::model::{
+        EncryptedE2eePageInput, Page, decrypt_page_content, derive_page_key, encrypt_page_content,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    use std::time::Instant;
+    use tokio::sync::Notify;
+
+    const WORKSPACE: &str = "remote-encrypted-refresh";
+    const PAGE: &str = "encrypted-page";
+    let mut workspace = Workspace::default();
+    workspace.settings.id = WORKSPACE.into();
+    workspace.settings.onboarding_completed = true;
+    let mut local = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(workspace))));
+    let setup = initialize_e2ee_workspace(
+        &mut local,
+        WORKSPACE,
+        "m-owner",
+        &MemoryCredentialStore::default(),
+    )
+    .unwrap();
+    let key = derive_page_key(&setup.content_key, WORKSPACE, PAGE).unwrap();
+    let page = Page::new(PAGE, "Private remote title", "");
+    local
+        .put_e2ee_page_v2(
+            PAGE,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    let credentials: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    store_workspace_key(credentials.as_ref(), WORKSPACE, &setup.content_key).unwrap();
+    let workspace = local.workspace().unwrap();
+    let DesktopApi::Local(local) = local.into_inner() else {
+        unreachable!()
+    };
+    let armed = Arc::new(AtomicBool::new(false));
+    let entered = Arc::new(AtomicBool::new(false));
+    let release = Arc::new(Notify::new());
+    let (armed_gate, entered_gate, release_gate) =
+        (armed.clone(), entered.clone(), release.clone());
+    let router = router(*local).layer(axum::middleware::from_fn(
+        move |req: Request, next: Next| {
+            let (armed, entered, release) = (
+                armed_gate.clone(),
+                entered_gate.clone(),
+                release_gate.clone(),
+            );
+            async move {
+                if req.method() == Method::GET
+                    && req.uri().path() == "/api/v2/e2ee/pages"
+                    && armed.load(Ordering::SeqCst)
+                    && !entered.swap(true, Ordering::SeqCst)
+                {
+                    release.notified().await;
+                }
+                next.run(req).await
+            }
+        },
+    ));
+    let (base, server) = start_router(router).await;
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        desktop.set_e2ee_credential_store(credentials);
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = std::cell::Cell::new(1.);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let mut position = loop {
+            let screen = render(&mut desktop, vec![], false);
+            if let Some((_, position)) = screen
+                .shapes
+                .iter()
+                .filter_map(|shape| title_center(&shape.shape, "Private remote title"))
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+            {
+                break position;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "encrypted page did not open: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        };
+        // Wait for the initial load job to finish before starting a refresh.
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Refresh encrypted pages") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "refresh control missing: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        armed.store(true, Ordering::SeqCst);
+        let screen = render(&mut desktop, vec![], false);
+        let (_, refresh) = screen
+            .shapes
+            .iter()
+            .find_map(|shape| title_center(&shape.shape, "Refresh encrypted pages"))
+            .unwrap_or_else(|| panic!("missing refresh control: {:?}", frame_texts(&screen)));
+        for pressed in [true, false] {
+            render(
+                &mut desktop,
+                vec![
+                    egui::Event::PointerMoved(refresh),
+                    egui::Event::PointerButton {
+                        pos: refresh,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                false,
+            );
+        }
+        while !entered.load(Ordering::SeqCst) {
+            render(&mut desktop, vec![], false);
+            assert!(Instant::now() < deadline, "refresh request did not start");
+            std::thread::yield_now();
+        }
+        // Re-focus the title because the refresh button click moved focus.
+        let screen = render(&mut desktop, vec![], false);
+        position = screen
+            .shapes
+            .iter()
+            .filter_map(|shape| title_center(&shape.shape, "Private remote title"))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, position)| position)
+            .unwrap_or(position);
+        render(
+            &mut desktop,
+            vec![egui::Event::PointerMoved(position)],
+            false,
+        );
+        for pressed in [true, false] {
+            render(
+                &mut desktop,
+                vec![egui::Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                false,
+            );
+        }
+        render(
+            &mut desktop,
+            vec![
+                egui::Event::Key {
+                    key: egui::Key::End,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::Text(" first".into()),
+            ],
+            false,
+        );
+        let typed = render(&mut desktop, vec![], false);
+        assert!(
+            frame_shows(&typed, "Private remote title first"),
+            "typing did not reach title before refresh completed: {:?}",
+            frame_texts(&typed)
+        );
+        time.set(2.);
+        release.notify_one();
+        let screen = loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Private remote title first")
+                && !frame_shows(&screen, "Encrypted page operation stopped.")
+            {
+                break screen;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "edited title vanished after refresh: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        };
+        assert!(frame_shows(&screen, "Private remote title first"));
+        render(&mut desktop, vec![], true);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if screen.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .contains(&egui::ViewportCommand::Close)
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "desktop did not finish encrypted saves"
+            );
+            std::thread::yield_now();
+        }
+        let mut verification = remote_client(&base);
+        let pages = verification.list_e2ee_pages_v2().unwrap();
+        assert_eq!(pages.len(), 1);
+        let saved = decrypt_page_content(&pages[0].blob, &key, WORKSPACE, PAGE).unwrap();
+        assert_eq!(saved.title, "Private remote title first");
+        assert_eq!(pages[0].revision, 2);
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn mls_delivery_routes_roundtrip_over_http() {
     use ion_of_notes::e2ee::sharing::{MlsAction, MlsRequest};

@@ -66,8 +66,10 @@ impl Editor {
                             let page = Page::new(uuid::Uuid::new_v4().to_string(), "", "");
                             if let Some(pages) = &mut self.pages {
                                 self.selected = pages.len();
-                                pages.push(Entry::private(page, 0));
-                                self.dirty_since = Some(ui.input(|input| input.time));
+                                pages.push(Entry::draft(page));
+                                let now = ui.input(|input| input.time);
+                                self.dirty_since = Some(now);
+                                self.edit_generation = self.edit_generation.wrapping_add(1);
                             }
                         }
                         if ui
@@ -126,6 +128,7 @@ impl Editor {
                             .inner;
                         if changed {
                             self.dirty_since = Some(now);
+                            self.edit_generation = self.edit_generation.wrapping_add(1);
                             if !conflicted {
                                 self.error = None;
                             }

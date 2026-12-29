@@ -26,8 +26,12 @@ const SAVE_DELAY: f64 = 0.45;
 const JOB_POLL: Duration = Duration::from_millis(30);
 const SHARED_REFRESH: f64 = 6.0;
 
+#[derive(Clone)]
 struct Entry {
+    /// Active local draft shown and edited in the desktop editor.
     page: Page,
+    /// Last confirmed remote snapshot; drafts are detected by comparison.
+    remote: Page,
     revision: u64,
     group: Option<MlsGroupState>,
     access: Access,
@@ -36,8 +40,19 @@ struct Entry {
 impl Entry {
     fn private(page: Page, revision: u64) -> Self {
         Self {
+            remote: page.clone(),
             page,
             revision,
+            group: None,
+            access: Access::Full,
+        }
+    }
+
+    fn draft(page: Page) -> Self {
+        Self {
+            remote: Page::new("", "", ""),
+            page,
+            revision: 0,
             group: None,
             access: Access::Full,
         }
@@ -51,11 +66,16 @@ impl Entry {
             .copied()
             .unwrap_or(Access::None);
         Self {
+            remote: page.clone(),
             page,
             revision: record.page.revision,
             group: Some(record.group),
             access,
         }
+    }
+
+    fn has_draft(&self) -> bool {
+        self.page != self.remote
     }
 }
 
@@ -105,6 +125,7 @@ impl Failure {
 struct Job {
     receiver: Receiver<Result<Outcome, Failure>>,
     writes: bool,
+    generation: u64,
 }
 
 #[derive(Default)]
@@ -112,6 +133,7 @@ pub(in crate::ui) struct Editor {
     pages: Option<Vec<Entry>>,
     selected: usize,
     dirty_since: Option<f64>,
+    edit_generation: u64,
     job: Option<Job>,
     error: Option<Failure>,
     next_refresh: f64,
@@ -169,13 +191,17 @@ impl IonOfNotesApp {
         let Some(job) = &self.e2ee.editor.job else {
             return;
         };
+        let generation = job.generation;
         match job.receiver.try_recv() {
-            Ok(result) => self.complete_editor_job(result),
+            Ok(result) => self.complete_editor_job(result, generation),
             Err(TryRecvError::Empty) => ctx.request_repaint_after(JOB_POLL),
             Err(TryRecvError::Disconnected) => {
-                self.complete_editor_job(Err(Failure::Message(ui_text(
-                    "Encrypted page operation stopped.",
-                ))));
+                self.complete_editor_job(
+                    Err(Failure::Message(ui_text(
+                        "Encrypted page operation stopped.",
+                    ))),
+                    generation,
+                );
             }
         }
     }
@@ -197,7 +223,8 @@ impl IonOfNotesApp {
         }
         self.e2ee.editor.next_refresh = now + SHARED_REFRESH;
         let input = SessionInputs::new(self);
-        self.run_editor_job(false, move |client| {
+        let generation = self.e2ee.editor.edit_generation;
+        self.run_editor_job(false, generation, move |client| {
             let mut pages = Vec::new();
             if let Some(key) = key {
                 let records = client.list_e2ee_pages_v2().map_err(Failure::save)?;
@@ -244,7 +271,8 @@ impl IonOfNotesApp {
             Intent::Enable => {
                 let mut input = SessionInputs::new(self);
                 let remote = self.remote.is_remote();
-                self.run_editor_job(true, move |client| {
+                let generation = self.e2ee.editor.edit_generation;
+                self.run_editor_job(true, generation, move |client| {
                     if remote {
                         input.member = client.account_profile().map_err(Failure::save)?.user_id;
                     }
@@ -280,7 +308,8 @@ impl IonOfNotesApp {
         let page = entry.page.clone();
         let revision = entry.revision;
         let input = SessionInputs::new(self);
-        self.run_editor_job(true, move |client| {
+        let generation = self.e2ee.editor.edit_generation;
+        self.run_editor_job(true, generation, move |client| {
             let saved = input
                 .sharing(client)
                 .set_permission(&page, revision, change)
@@ -311,7 +340,8 @@ impl IonOfNotesApp {
         let epoch = entry.group.as_ref().map(|group| group.epoch);
         let input = SessionInputs::new(self);
         let key = self.e2ee.content_key.clone();
-        self.run_editor_job(true, move |client| {
+        let generation = self.e2ee.editor.edit_generation;
+        self.run_editor_job(true, generation, move |client| {
             if let Some(epoch) = epoch {
                 let saved = input
                     .sharing(client)
@@ -343,7 +373,7 @@ impl IonOfNotesApp {
         }
     }
 
-    fn complete_editor_job(&mut self, result: Result<Outcome, Failure>) {
+    fn complete_editor_job(&mut self, result: Result<Outcome, Failure>, generation: u64) {
         let editor = &mut self.e2ee.editor;
         editor.job = None;
         match result {
@@ -352,25 +382,74 @@ impl IonOfNotesApp {
                 members,
                 devices,
             }) => {
-                let selected = editor.entry().map(|entry| entry.page.id.clone());
-                editor.selected = pages
-                    .iter()
-                    .position(|entry| selected.as_ref() == Some(&entry.page.id))
+                let selected = editor
+                    .pages
+                    .as_ref()
+                    .and_then(|pages| pages.get(editor.selected))
+                    .map(|entry| entry.page.id.clone());
+                let previous = editor.pages.take().unwrap_or_default();
+                let edited = editor.edit_generation != generation;
+                let mut merged = Vec::with_capacity(pages.len() + previous.len());
+                let mut conflict = false;
+                let mut loaded_ids = std::collections::BTreeSet::new();
+                for loaded in pages {
+                    loaded_ids.insert(loaded.page.id.clone());
+                    let kept = previous
+                        .iter()
+                        .find(|entry| entry.page.id == loaded.page.id)
+                        .filter(|entry| entry.has_draft() && edited)
+                        .cloned();
+                    if let Some(mut entry) = kept {
+                        let remote_changed =
+                            entry.remote != loaded.remote || entry.revision != loaded.revision;
+                        if remote_changed && entry.remote != loaded.remote {
+                            conflict = true;
+                        }
+                        entry.remote = loaded.remote;
+                        entry.revision = loaded.revision;
+                        entry.group = loaded.group;
+                        entry.access = loaded.access;
+                        merged.push(entry);
+                    } else {
+                        merged.push(loaded);
+                    }
+                }
+                for old in previous {
+                    if loaded_ids.contains(&old.page.id) || !old.has_draft() {
+                        continue;
+                    }
+                    // A new unsaved page or a draft whose remote row vanished
+                    // stays in the editor; a vanished confirmed page is a conflict.
+                    if old.revision > 0 {
+                        conflict = true;
+                    }
+                    merged.push(old);
+                }
+                editor.selected = selected
+                    .as_ref()
+                    .and_then(|selected| merged.iter().position(|entry| &entry.page.id == selected))
                     .unwrap_or_default();
-                if pages.get(editor.selected).map(|entry| &entry.page.id) != selected.as_ref() {
+                if merged.get(editor.selected).map(|entry| &entry.page.id) != selected.as_ref() {
                     editor.access_open = false;
                 }
-                editor.pages = Some(pages);
+                editor.pages = Some(merged);
                 editor.members = members;
                 editor.devices = devices;
+                if conflict {
+                    editor.error = Some(Failure::Conflict);
+                }
             }
             Ok(Outcome::Saved(saved)) => {
-                if let Some(entry) = editor.entry() {
+                if let Some(editor) = self.e2ee.editor.pages.as_mut()
+                    && let Some(entry) = editor.get_mut(self.e2ee.editor.selected)
+                {
+                    let draft_unchanged = entry.page == saved.page;
+                    entry.remote = saved.page;
                     entry.revision = saved.revision;
                     entry.group = saved.group;
                     entry.access = saved.access;
-                    if entry.page == saved.page {
-                        editor.dirty_since = None;
+                    if draft_unchanged {
+                        self.e2ee.editor.dirty_since = None;
                     }
                 }
             }
@@ -395,20 +474,30 @@ impl IonOfNotesApp {
     fn run_editor_job(
         &mut self,
         writes: bool,
+        generation: u64,
         job: impl FnOnce(&mut Client<DesktopApi>) -> Result<Outcome, Failure> + Send + 'static,
     ) {
         self.e2ee.editor.error = None;
         if self.remote.is_remote() {
             match self.session.client().api().spawn_remote_job(job) {
-                Ok(Some(receiver)) => self.e2ee.editor.job = Some(Job { receiver, writes }),
-                Ok(None) => self.complete_editor_job(Err(Failure::Message(ui_text(
-                    "Remote session unavailable.",
-                )))),
-                Err(error) => self.complete_editor_job(Err(Failure::Message(error.to_string()))),
+                Ok(Some(receiver)) => {
+                    self.e2ee.editor.job = Some(Job {
+                        receiver,
+                        writes,
+                        generation,
+                    })
+                }
+                Ok(None) => self.complete_editor_job(
+                    Err(Failure::Message(ui_text("Remote session unavailable."))),
+                    generation,
+                ),
+                Err(error) => {
+                    self.complete_editor_job(Err(Failure::Message(error.to_string())), generation)
+                }
             }
         } else {
             let result = job(self.session.client_mut());
-            self.complete_editor_job(result);
+            self.complete_editor_job(result, generation);
         }
     }
 }

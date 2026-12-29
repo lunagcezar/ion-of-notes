@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0644. Preserve active encrypted editor drafts across in-flight remote refreshes and record genuine remote conflicts.
+
 - Spec 0643. Verify additional MLS-only devices without a legacy key envelope and restrict legacy recovery to workspace owners.
 
 - Spec 0642. Confirm device revocation from Encryption settings and rotate page keys with an OpenMLS self-update when the roster is unchanged.
