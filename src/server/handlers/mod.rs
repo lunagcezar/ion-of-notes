@@ -8,6 +8,7 @@ mod databases;
 mod devices;
 mod lists;
 mod media;
+mod mls;
 mod shared;
 mod templates;
 mod user_file;

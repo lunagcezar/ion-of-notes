@@ -174,3 +174,32 @@ impl<A: RequestTransport> Client<A> {
         self.call_v2(request)
     }
 }
+
+impl<A: RequestTransport> Client<A> {
+    pub fn list_mls_pages_v2(
+        &mut self,
+    ) -> Result<Vec<crate::e2ee::sharing::MlsSharedPage>, ClientError> {
+        let request = self.v2_request(Method::Get, "/api/v2/e2ee/mls/pages", None)?;
+        self.call_v2(request)
+    }
+
+    pub fn list_mls_packages_v2(
+        &mut self,
+    ) -> Result<Vec<crate::e2ee::sharing::MlsPackage>, ClientError> {
+        let request = self.v2_request(Method::Get, "/api/v2/e2ee/mls/key-packages", None)?;
+        self.call_v2(request)
+    }
+
+    pub fn mutate_mls_v2(
+        &mut self,
+        input: &crate::e2ee::sharing::MlsRequest,
+    ) -> Result<Option<crate::e2ee::sharing::MlsSharedPage>, ClientError> {
+        let request = self.v2_request(
+            Method::Post,
+            "/api/v2/e2ee/mls/mutations",
+            Some(encode_body(input)?),
+        )?;
+        let result: crate::e2ee::sharing::MlsMutationResult = self.call_v2(request)?;
+        Ok(result.page)
+    }
+}

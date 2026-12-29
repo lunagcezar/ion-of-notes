@@ -26,6 +26,9 @@ impl WorkspaceServer {
         request_id: &str,
         connection: &Connection,
     ) -> HandlerResult<Option<ApiResponse>> {
+        if path.starts_with("/api/v2/e2ee/mls/") {
+            return self.handle_mls_request(request, path, connection);
+        }
         match (request.method, path) {
             (Method::Get, "/api/v2/e2ee/vault") => {
                 let Some(vault) = self.collab.encrypted_vault.clone() else {
@@ -171,6 +174,13 @@ impl WorkspaceServer {
                     Method::Put => {
                         let input: EncryptedAttachmentInput = body(request)?;
                         if let Some(page_id) = input.page_id.as_deref() {
+                            if self.collab.mls_pages.contains_key(page_id) {
+                                return Err(HandlerError::new(
+                                    409,
+                                    crate::server::contract::CODE_CONFLICT,
+                                    "page uses MLS snapshots",
+                                ));
+                            }
                             if !self.can_write_page(connection, page_id) {
                                 return Err(HandlerError::restricted(
                                     "write access to this encrypted attachment page is not allowed",
@@ -313,7 +323,10 @@ impl WorkspaceServer {
                     .collab
                     .e2ee_pages
                     .values()
-                    .filter(|page| self.can_read_page(connection, &page.page_id))
+                    .filter(|page| {
+                        !self.collab.mls_pages.contains_key(&page.page_id)
+                            && self.can_read_page(connection, &page.page_id)
+                    })
                     .cloned()
                     .collect();
                 ok(json(200, Envelope::ok(pages)))
@@ -327,6 +340,13 @@ impl WorkspaceServer {
                     return Ok(None);
                 }
                 require_e2ee_workspace(self)?;
+                if self.collab.mls_pages.contains_key(page_id) {
+                    return Err(HandlerError::new(
+                        409,
+                        crate::server::contract::CODE_CONFLICT,
+                        "page uses MLS snapshots",
+                    ));
+                }
                 match method {
                     Method::Get => {
                         if !self.can_read_page(connection, page_id) {
@@ -438,6 +458,13 @@ impl WorkspaceServer {
                     return Ok(None);
                 }
                 require_e2ee_workspace(self)?;
+                if self.collab.mls_pages.contains_key(page_id) {
+                    return Err(HandlerError::new(
+                        409,
+                        crate::server::contract::CODE_CONFLICT,
+                        "page uses MLS snapshots",
+                    ));
+                }
                 match method {
                     Method::Get => {
                         if !self.can_read_page(connection, page_id) {

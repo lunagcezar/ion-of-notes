@@ -122,6 +122,11 @@ impl WorkspaceServer {
                     .cloned()
                     .ok_or_else(|| HandlerError::not_found("device not found"))?;
                 let input: DeviceRevocationInput = body(request)?;
+                let mls_device = self
+                    .collab
+                    .mls_pages
+                    .values()
+                    .any(|group| group.devices.contains(target_id));
                 let signed_by = self
                     .collab
                     .e2ee_devices
@@ -131,6 +136,7 @@ impl WorkspaceServer {
                             && device.member_id == member_id
                             && device.device_id == input.signed_by
                             && device.revoked_at.is_none()
+                            && (!mls_device || device.is_trusted())
                     })
                     .cloned()
                     .ok_or_else(|| {

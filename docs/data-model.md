@@ -548,6 +548,12 @@ commits that rotate the epoch exporter key. The server only stores public
 device records and encrypted content; page visibility/writes follow existing
 `Share` ACLs (spec 608).
 
+Managed page groups add `CollabState.mls_pages` and `mls_packages`.
+Each group keeps its epoch, explicit grants, admitted device IDs and the
+ordered commits and Welcomes required for delivery. Owner-side revisions
+and transition receipts are committed with the ciphertext page in
+`CollabState.e2ee_pages`. The catalog compartments include both MLS maps.
+
 `WorkspaceSettings.content_mode` is `conventional` by default or `e2ee` when
 the workspace uses client-encrypted content. `CollabState.e2ee_pages` maps a
 page id to `{page_id, blob, revision, updated_at, updated_by}` where `blob` is

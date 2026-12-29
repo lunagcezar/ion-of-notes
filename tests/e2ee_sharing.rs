@@ -193,6 +193,12 @@ fn account(member: &ion_of_notes::collab::Member) -> Account {
 }
 
 fn sharing_server() -> WorkspaceServer {
+    sharing_server_with_store(NoCollabStore)
+}
+
+fn sharing_server_with_store(
+    store: impl ion_of_notes::store::CollabStore + 'static,
+) -> WorkspaceServer {
     let mut workspace = Workspace::default();
     workspace.name = "E2EE sharing".into();
     workspace.settings.id = "ws-sharing".into();
@@ -210,11 +216,11 @@ fn sharing_server() -> WorkspaceServer {
         subject: "m-editor".into(),
         access: Access::View,
     });
-    let store = MemoryAuthStore::default();
+    let auth = MemoryAuthStore::default();
     for member in &collab.members {
-        store.upsert_account(&account(member)).unwrap();
+        auth.upsert_account(&account(member)).unwrap();
     }
-    WorkspaceServer::with_stores_and_auth(workspace, collab, NoStore, NoCollabStore, store)
+    WorkspaceServer::with_stores_and_auth(workspace, collab, NoStore, store, auth)
 }
 
 fn login(server: &mut WorkspaceServer, email: &str) -> String {
@@ -474,4 +480,304 @@ fn mls_key_package_matches_the_enrolled_signing_key_and_device() {
         let wrong = MlsDevice::new(other).generate_key_package().unwrap();
         assert!(validate_mls_key_package(&record, &wrong).is_err());
     }
+}
+
+#[test]
+fn managed_mls_page_grants_rotates_and_rejects_a_stale_writer() {
+    use ion_of_notes::e2ee::sharing::{
+        MlsAction, MlsChange, MlsMutationResult, MlsRequest, MlsSharedPage,
+    };
+    use ion_of_notes::model::{
+        DeviceRevocationInput, decrypt_page_content, device_revocation_payload,
+    };
+    use ion_of_notes::store::SqliteStore;
+    use std::collections::BTreeMap;
+
+    const WORKSPACE: &str = "ws-sharing";
+    const PAGE: &str = "p-home";
+    const PATH: &str = "/api/v2/e2ee/mls/mutations";
+    let dir = common::temp_dir("mls-sharing");
+    let database = dir.join("workspace.sqlite3");
+    let mut server = sharing_server_with_store(SqliteStore::open(&database).unwrap());
+    let owner = login(&mut server, "owner@workspace.local");
+    let reader = login(&mut server, "editor@workspace.local");
+    let mut alice =
+        MlsDevice::new(DeviceIdentity::generate(WORKSPACE, "m-owner", "alice", "Desktop").unwrap());
+    let mut bob =
+        MlsDevice::new(DeviceIdentity::generate(WORKSPACE, "m-editor", "bob", "Laptop").unwrap());
+    for (token, device) in [(&owner, &alice), (&reader, &bob)] {
+        let enrollment = device.identity().enrollment(None).unwrap();
+        let response = server.handle(&v2_auth(
+            token,
+            Method::Post,
+            "/api/v2/e2ee/devices",
+            Some(serde_json::to_string(&enrollment).unwrap()),
+        ));
+        assert_eq!(response.status, 201, "{}", response.body);
+    }
+    let page = Workspace::seed("source").page(PAGE).unwrap().clone();
+    let (_, legacy_key) = keypairs(WORKSPACE, PAGE);
+    let legacy = EncryptedE2eePageInput {
+        blob: encrypt_page_content(&page, &legacy_key, WORKSPACE).unwrap(),
+        expected_revision: Some(0),
+    };
+    assert_eq!(
+        server
+            .handle(&v2_auth(
+                &owner,
+                Method::Put,
+                "/api/v2/e2ee/pages/p-home",
+                Some(serde_json::to_string(&legacy).unwrap())
+            ))
+            .status,
+        200
+    );
+
+    let package = bob.generate_key_package().unwrap();
+    let reference = ion_of_notes::model::validate_mls_key_package(
+        server
+            .collab
+            .e2ee_devices
+            .iter()
+            .find(|device| device.device_id == "bob")
+            .unwrap(),
+        &package,
+    )
+    .unwrap();
+    let signed = |device: &MlsDevice, action| MlsRequest::sign(device.identity(), action).unwrap();
+    let submit = |server: &mut WorkspaceServer, token: &str, request: &MlsRequest| {
+        server.handle(&v2_auth(
+            token,
+            Method::Post,
+            PATH,
+            Some(serde_json::to_string(request).unwrap()),
+        ))
+    };
+    let publish = signed(
+        &bob,
+        MlsAction::PublishPackage {
+            package: package.clone(),
+        },
+    );
+    assert_eq!(submit(&mut server, &reader, &publish).status, 200);
+    alice.create_page_group(WORKSPACE, PAGE).unwrap();
+    let welcome = alice.add_device_to_page(WORKSPACE, PAGE, &package).unwrap();
+    bob.join_page_group(WORKSPACE, PAGE, &welcome).unwrap();
+    let keys_before = alice.epoch_key(WORKSPACE, PAGE).unwrap();
+    let mut grants = BTreeMap::from([
+        ("m-owner".into(), Access::Full),
+        ("m-editor".into(), Access::View),
+    ]);
+    let grant = signed(
+        &alice,
+        MlsAction::Advance {
+            page_id: PAGE.into(),
+            expected_revision: 1,
+            expected_epoch: None,
+            grants: grants.clone(),
+            changes: vec![MlsChange::Add {
+                device_id: "bob".into(),
+                package_reference: reference,
+                commit: welcome.commit.clone(),
+                welcome: welcome.welcome.clone(),
+            }],
+            blob: alice.seal_group_page(&page, 2).unwrap(),
+        },
+    );
+    assert_eq!(submit(&mut server, &reader, &grant).status, 403);
+    let MlsAction::Advance { changes, blob, .. } = &grant.action else {
+        unreachable!()
+    };
+    let rejected = signed(
+        &alice,
+        MlsAction::Advance {
+            page_id: PAGE.into(),
+            expected_revision: 1,
+            expected_epoch: None,
+            grants: BTreeMap::from([("m-owner".into(), Access::Full)]),
+            changes: changes.clone(),
+            blob: blob.clone(),
+        },
+    );
+    assert_eq!(submit(&mut server, &owner, &rejected).status, 409);
+    let rejected_checkpoint = SqliteStore::open(&database)
+        .unwrap()
+        .load_collab()
+        .unwrap()
+        .unwrap();
+    assert!(!rejected_checkpoint.mls_pages.contains_key(PAGE));
+    assert!(rejected_checkpoint.mls_packages.contains_key("bob"));
+    assert_eq!(rejected_checkpoint.e2ee_pages[PAGE].revision, 1);
+    let enrolled = submit(&mut server, &owner, &grant);
+    assert_eq!(enrolled.status, 200, "{}", enrolled.body);
+    let view: MlsMutationResult = data(&enrolled);
+    assert_eq!(view.page.unwrap().group.epoch, 1);
+    assert_eq!(
+        submit(&mut server, &owner, &grant).status,
+        200,
+        "replay of accepted transaction"
+    );
+    assert_eq!(
+        submit(&mut server, &reader, &publish).status,
+        409,
+        "consumed package cannot be republished"
+    );
+
+    let edit = signed(
+        &bob,
+        MlsAction::Save {
+            page_id: PAGE.into(),
+            expected_revision: 2,
+            epoch: 1,
+            blob: bob.seal_group_page(&page, 3).unwrap(),
+        },
+    );
+    assert_eq!(
+        submit(&mut server, &reader, &edit).status,
+        403,
+        "viewer cannot write"
+    );
+
+    grants.insert("m-editor".into(), Access::Edit);
+    let promote = signed(
+        &alice,
+        MlsAction::Advance {
+            page_id: PAGE.into(),
+            expected_revision: 2,
+            expected_epoch: Some(1),
+            grants: grants.clone(),
+            changes: vec![],
+            blob: alice.seal_group_page(&page, 3).unwrap(),
+        },
+    );
+    assert_eq!(submit(&mut server, &owner, &promote).status, 200);
+    assert_eq!(
+        submit(&mut server, &reader, &edit).status,
+        409,
+        "stale revisions are rejected"
+    );
+    let edit = signed(
+        &bob,
+        MlsAction::Save {
+            page_id: PAGE.into(),
+            expected_revision: 3,
+            epoch: 1,
+            blob: bob.seal_group_page(&page, 4).unwrap(),
+        },
+    );
+    assert_eq!(submit(&mut server, &reader, &edit).status, 200);
+
+    let backup_device =
+        DeviceIdentity::generate(WORKSPACE, "m-editor", "bob-backup", "Backup").unwrap();
+    let enrollment = backup_device.enrollment(Some(bob.identity())).unwrap();
+    let response = server.handle(&v2_auth(
+        &reader,
+        Method::Post,
+        "/api/v2/e2ee/devices",
+        Some(serde_json::to_string(&enrollment).unwrap()),
+    ));
+    assert_eq!(response.status, 201);
+    // Start at the verified directory state. Code confirmation is covered by e2ee_identity.
+    server
+        .collab
+        .e2ee_devices
+        .iter_mut()
+        .find(|device| device.device_id == "bob-backup")
+        .unwrap()
+        .trusted_at = Some(now_iso());
+    let revocation = DeviceRevocationInput {
+        signed_by: "bob-backup".into(),
+        signature: backup_device
+            .sign(&device_revocation_payload(
+                WORKSPACE,
+                "m-editor",
+                "bob",
+                "bob-backup",
+            ))
+            .unwrap(),
+    };
+    assert_eq!(
+        server
+            .handle(&v2_auth(
+                &reader,
+                Method::Delete,
+                "/api/v2/e2ee/devices/bob",
+                Some(serde_json::to_string(&revocation).unwrap())
+            ))
+            .status,
+        200
+    );
+    let unsafe_write = signed(
+        &alice,
+        MlsAction::Save {
+            page_id: PAGE.into(),
+            expected_revision: 4,
+            epoch: 1,
+            blob: alice.seal_group_page(&page, 5).unwrap(),
+        },
+    );
+    assert_eq!(
+        submit(&mut server, &owner, &unsafe_write).status,
+        409,
+        "epoch must rotate after revocation"
+    );
+
+    let removal = alice
+        .remove_member_from_page(WORKSPACE, PAGE, "m-editor", "bob")
+        .unwrap();
+    grants.remove("m-editor");
+    let mut rotated_page = page.clone();
+    rotated_page.title = "Only remaining members can read this".into();
+    let remove = signed(
+        &alice,
+        MlsAction::Advance {
+            page_id: PAGE.into(),
+            expected_revision: 4,
+            expected_epoch: Some(1),
+            grants,
+            changes: vec![MlsChange::Remove {
+                device_id: "bob".into(),
+                commit: removal,
+            }],
+            blob: alice.seal_group_page(&rotated_page, 5).unwrap(),
+        },
+    );
+    let committed = submit(&mut server, &owner, &remove);
+    assert_eq!(committed.status, 200, "{}", committed.body);
+    let shared: MlsMutationResult = data(&committed);
+    let shared = shared.page.unwrap();
+    assert_eq!(shared.group.epoch, 2);
+    assert_eq!(alice.open_group_page(&shared.page).unwrap(), rotated_page);
+    assert!(bob.open_group_page(&shared.page).is_err());
+    assert!(decrypt_page_content(&shared.page.blob, &keys_before, WORKSPACE, PAGE).is_err());
+    assert_eq!(submit(&mut server, &reader, &edit).status, 403);
+    let response = server.handle(&v2_auth(
+        &reader,
+        Method::Get,
+        "/api/v2/e2ee/mls/pages",
+        None,
+    ));
+    assert!(data::<Vec<MlsSharedPage>>(&response).is_empty());
+    assert_eq!(
+        server
+            .handle(&v2_auth(
+                &owner,
+                Method::Put,
+                "/api/v2/e2ee/pages/p-home",
+                Some(serde_json::to_string(&legacy).unwrap())
+            ))
+            .status,
+        409,
+        "legacy ciphertext cannot bypass epoch checks"
+    );
+    let persisted = SqliteStore::open(&database)
+        .unwrap()
+        .load_collab()
+        .unwrap()
+        .unwrap();
+    assert_eq!(persisted.mls_pages[PAGE], shared.group);
+    assert_eq!(persisted.e2ee_pages[PAGE], shared.page);
+    assert!(persisted.mls_packages.is_empty());
+    drop(server);
+    std::fs::remove_dir_all(dir).unwrap();
 }

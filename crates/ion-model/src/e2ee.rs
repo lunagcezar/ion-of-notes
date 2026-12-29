@@ -2,6 +2,8 @@
 //! (spec 605, ADR-029).
 
 mod checkpoint;
+mod managed;
+pub use managed::{validate_mls_commit, validate_mls_welcome};
 
 use std::collections::BTreeMap;
 use std::fmt;

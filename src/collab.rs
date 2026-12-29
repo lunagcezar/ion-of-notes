@@ -321,6 +321,10 @@ struct CatalogEncryption {
     /// Client-encrypted page records in E2EE mode (spec 606).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     e2ee_pages: std::collections::BTreeMap<String, crate::model::EncryptedE2eePage>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    mls_pages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsGroupState>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    mls_packages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsPackage>,
     /// Client-encrypted attachment packages in E2EE mode (spec 607).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     e2ee_attachments: std::collections::BTreeMap<String, crate::model::EncryptedAttachmentRecord>,
@@ -391,6 +395,10 @@ pub struct CollabState {
     /// Client-encrypted page records in E2EE mode (spec 606).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub e2ee_pages: std::collections::BTreeMap<String, crate::model::EncryptedE2eePage>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub mls_pages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsGroupState>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub mls_packages: std::collections::BTreeMap<String, crate::e2ee::sharing::MlsPackage>,
     /// Client-encrypted attachment packages in E2EE mode (spec 607).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub e2ee_attachments:
@@ -465,6 +473,8 @@ impl CollabState {
             &mut self.e2ee_verifications,
         );
         std::mem::swap(&mut records.e2ee_pages, &mut self.e2ee_pages);
+        std::mem::swap(&mut records.mls_pages, &mut self.mls_pages);
+        std::mem::swap(&mut records.mls_packages, &mut self.mls_packages);
         std::mem::swap(&mut records.e2ee_attachments, &mut self.e2ee_attachments);
         std::mem::swap(&mut records.e2ee_sync, &mut self.e2ee_sync);
         if records != CatalogEncryption::default() {
@@ -517,6 +527,8 @@ impl CollabState {
             e2ee_recovery: None,
             e2ee_verifications: Vec::new(),
             e2ee_pages: Default::default(),
+            mls_pages: Default::default(),
+            mls_packages: Default::default(),
             e2ee_attachments: Default::default(),
             e2ee_sync: Default::default(),
         }

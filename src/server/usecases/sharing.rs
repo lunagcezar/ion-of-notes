@@ -61,6 +61,11 @@ pub(in crate::server) fn set_share(
     server: &mut WorkspaceServer,
     share: Share,
 ) -> Result<Share, UseCaseError> {
+    if server.collab.mls_pages.contains_key(&share.page_id) {
+        return Err(UseCaseError::Invalid(
+            "MLS page permissions require a signed group transaction".into(),
+        ));
+    }
     let mut collab = server.collab.clone();
     collab.set_access(share.clone());
     let event = server.access_changed_event("page share changed");

@@ -1043,3 +1043,24 @@ another newline and the compact serialized HPKE envelope in model field order.
 Both the envelope and trust transition commit together. Legacy confirmations
 without an envelope retain the original signature input and do not deliver a key.
 Upgrade both desktops and restart old pending comparisons before pairing.
+
+
+## MLS page sharing
+
+- `GET /api/v2/e2ee/mls/pages` lists managed ciphertext snapshots, explicit
+  grants and ordered MLS deliveries for the authenticated member's groups.
+- `GET /api/v2/e2ee/mls/key-packages` lists available public packages from
+  active, trusted devices.
+- `POST /api/v2/e2ee/mls/mutations` accepts a device-signed request with an
+  operation ID and returns an object with an optional `page` field. A device
+  can publish its own KeyPackage. A full-access group device can advance
+  grants and the epoch. An edit or full-access group device can save a
+  snapshot at the current revision and epoch. Permission errors return
+  `403`. Conflicting revisions, stale rosters or unavailable packages
+  return `409`.
+
+An initial transition can migrate an existing snapshot by replacing its
+workspace-derived ciphertext at the expected revision. Legacy page and sync
+writes cannot update managed snapshots. Pages with legacy encrypted attachments
+or an active legacy sync log require a separate content migration before MLS
+conversion.

@@ -55,7 +55,6 @@ pub use dto::{
     CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,
     CommentStateInput, ParentDto,
 };
-pub use e2ee::validate_mls_key_package;
 pub use e2ee::{
     ATTACHMENT_CHUNK_BYTES, AttachmentMetadata, DeviceConfirmation, DeviceEnrollmentInput,
     DeviceIdentity, DeviceRecord, DeviceRevocationInput, DeviceVerificationChallenge,
@@ -78,6 +77,7 @@ pub use e2ee::{
     verify_device_verification_confirm, verify_device_verification_create, verify_sync_chain,
     verify_sync_update,
 };
+pub use e2ee::{validate_mls_commit, validate_mls_key_package, validate_mls_welcome};
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
 pub use formula::{
     FormulaError, evaluate as evaluate_formula, evaluate_property as evaluate_formula_property,

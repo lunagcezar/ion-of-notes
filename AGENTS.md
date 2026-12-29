@@ -250,6 +250,7 @@ src/
     page_snapshot.rs   page history snapshot encoding/retention
   e2ee/
     mls.rs   private OpenMLS device checkpoints through the credential port
+    sharing.rs   signed MLS page mutations and delivery contracts
     verification.rs   local verification and pending code reconciliation
   e2ee.rs   local device identity, key-envelope and recovery helpers (ADR-029)
   model.rs   facade re-exporting the ion-model workspace crate
@@ -276,6 +277,7 @@ src/
       devices.rs   E2EE device enrollment, revocation and confirmation
       lists.rs   v2 search/list helpers
       media.rs   shared media upload/video/ticket handlers
+      mls.rs   signed MLS page grants, delivery and revision commits
       mod.rs   v2 handler module facade
       shared.rs   shared v2 handler adapters
       templates.rs   workspace template handlers

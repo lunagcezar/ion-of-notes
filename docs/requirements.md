@@ -713,6 +713,13 @@ capabilities) is implemented; the rest are planned.
   Remote saves run in the background, departure waits for acknowledgment and
   a conflict preserves the draft (implemented in [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md)).
 
+- FR-190: Managed E2EE pages commit explicit member grants, the MLS epoch,
+  device roster, delivery messages and the ciphertext revision atomically.
+  Trusted active group devices sign writes. Full access manages membership,
+  edit access saves the current epoch, and view access reads ciphertext.
+  Device or member revocation requires removal and epoch rotation before
+  further saves (implemented in [spec 0640](../spec/spec-0640-atomic-mls-sharing.md)).
+
 ### Desktop startup, input and native integration (specs 567–571)
 
 - Linux profiles use the XDG configuration and data directories. Windows

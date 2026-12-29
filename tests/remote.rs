@@ -2202,3 +2202,38 @@ async fn encrypted_editor_close_waits_for_the_newest_remote_edit() {
     server.abort();
     desktop.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mls_delivery_routes_roundtrip_over_http() {
+    use ion_of_notes::e2ee::sharing::{MlsAction, MlsRequest};
+    use ion_of_notes::model::{DeviceIdentity, MlsDevice, WorkspaceContentMode};
+
+    let mut workspace = Workspace::default();
+    workspace.settings.id = "mls-http".into();
+    workspace.settings.content_mode = WorkspaceContentMode::E2ee;
+    let (base, server) = start_server(WorkspaceServer::new(workspace)).await;
+    let result = tokio::task::spawn_blocking(move || {
+        let mut client = remote_client(&base);
+        let identity = DeviceIdentity::generate("mls-http", "m-owner", "laptop", "Laptop").unwrap();
+        client
+            .enroll_e2ee_device_v2(&identity.enrollment(None).unwrap())
+            .unwrap();
+        let device = MlsDevice::new(identity);
+        let package = device.generate_key_package().unwrap();
+        let request = MlsRequest::sign(
+            device.identity(),
+            MlsAction::PublishPackage {
+                package: package.clone(),
+            },
+        )
+        .unwrap();
+        assert!(client.mutate_mls_v2(&request).unwrap().is_none());
+        let packages = client.list_mls_packages_v2().unwrap();
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].package, package);
+        assert!(client.list_mls_pages_v2().unwrap().is_empty());
+    })
+    .await;
+    server.abort();
+    result.unwrap();
+}

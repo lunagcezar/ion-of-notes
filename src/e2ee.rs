@@ -74,6 +74,7 @@ pub fn load_active_device_identity(
 }
 
 mod mls;
+pub mod sharing;
 pub use mls::{load_mls_device, store_mls_device};
 
 mod verification;
