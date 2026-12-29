@@ -1369,3 +1369,6 @@ versions from the same read transaction.
 
 
 - Spec 665 (R19 web split). Separate account management and authentication links from `/app` using dedicated `/account`, `/auth/*`, `/invite`, `/download` and `/admin` portal routes.
+
+
+- Spec 666 (R19 admin portal). Provide the minimal administrative web portal without document editing or private-key/decryption capabilities.

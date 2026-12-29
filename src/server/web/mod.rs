@@ -128,10 +128,7 @@ pub fn router_with_server(server: Arc<Mutex<WorkspaceServer>>) -> Router {
         requests: Arc::new(AtomicU64::new(0)),
     };
     Router::new()
-        .route(
-            "/",
-            get(|| async { axum::response::Redirect::temporary("/app") }),
-        )
+        .route("/", get(web_app::portal_html))
         .route("/health", get(health))
         .route("/ready", get(ready))
         .route("/metrics", get(metrics))
@@ -189,10 +186,8 @@ pub(crate) fn serve_axum_until(
         super::email_notifications::configure_email(&shared);
         super::browser_push::configure(&shared);
         spawn_webhook_worker(Arc::clone(&shared));
-        let mut app = router_with_server(shared);
-        if local_admin {
-            app = app.route("/admin", axum::routing::get(local_administration));
-        }
+        let _ = local_admin;
+        let app = router_with_server(shared);
         listening(local);
         axum::serve(
             listener,
@@ -201,17 +196,6 @@ pub(crate) fn serve_axum_until(
         .with_graceful_shutdown(stop)
         .await
     })
-}
-
-async fn local_administration(
-    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
-) -> Result<axum::response::Html<&'static str>, StatusCode> {
-    if !peer.ip().is_loopback() {
-        return Err(StatusCode::NOT_FOUND);
-    }
-    Ok(axum::response::Html(include_str!(
-        "server-administration.html"
-    )))
 }
 
 /// Poll shared cluster events and publish them to local realtime subscribers.

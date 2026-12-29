@@ -38,14 +38,6 @@ async fn real_listener_serves_operational_and_v2_endpoints() {
     assert_eq!(status, 200);
     assert!(body.contains("ion_of_notes_up 1"));
 
-    let no_redirect = ureq::Agent::config_builder().max_redirects(0).build();
-    let entry = ureq::Agent::new_with_config(no_redirect)
-        .get(format!("{base}/"))
-        .call()
-        .expect("browser entry point");
-    assert_eq!(entry.status(), 307);
-    assert_eq!(entry.headers().get("location").unwrap(), "/app");
-
     let (status, headers, body) = get(&format!("{base}/"));
     assert_eq!(status, 200);
     assert!(
@@ -54,16 +46,12 @@ async fn real_listener_serves_operational_and_v2_endpoints() {
             .and_then(|value| value.to_str().ok())
             .is_some_and(|value| value.starts_with("text/html"))
     );
-    assert!(body.contains("/app.js"));
-    assert!(body.contains("id=\"mobile-preferences\""));
-    assert!(body.contains("id=\"text-direction\""));
-    assert!(body.contains("id=\"toggle-pages\""));
+    assert!(body.contains("/portal.js"));
+    assert!(body.contains("Administrative portal only"));
     assert!(body.contains("id=\"weekly-digest\""));
     assert!(body.contains("id=\"send-test-email\""));
-    assert!(body.contains("/app.webmanifest"));
-    let (_, _, service_worker) = get(&format!("{base}/push-worker.js"));
-    assert!(service_worker.contains("showNotification"));
-    let (_, _, css) = get(&format!("{base}/app.css"));
+    assert!(body.contains("id=\"members\""));
+    let (_, _, css) = get(&format!("{base}/portal.css"));
     assert!(css.contains("@media (max-width: 720px)"));
     assert!(
         headers

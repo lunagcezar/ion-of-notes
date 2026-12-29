@@ -667,6 +667,71 @@ async fn account_and_auth_links_use_dedicated_portal_routes() {
 }
 
 #[tokio::test]
+async fn admin_portal_is_minimal_and_has_no_editing_or_key_operations() {
+    let app = router(server());
+    for path in ["/", "/admin", "/download"] {
+        let (status, _, html) = send(&app, request("GET", path, None)).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+        for required in [
+            "Administrative portal only",
+            "id=\"login\"",
+            "id=\"members\"",
+            "id=\"invite-email\"",
+            "id=\"devices\"",
+            "id=\"sessions\"",
+            "Native clients",
+        ] {
+            assert!(html.contains(required), "{path} missing {required}");
+        }
+        for forbidden in [
+            "upload-page-image",
+            "upload-page-video",
+            "page-image-file",
+            "id=\"blocks\"",
+            "id=\"search\"",
+            "id=\"pages\"",
+            "app.webmanifest",
+            "push-worker",
+        ] {
+            assert!(!html.contains(forbidden), "{path} still has {forbidden}");
+        }
+    }
+    let (_, _, js) = send(&app, request("GET", "/portal.js", None)).await;
+    for required in [
+        "/api/v2/auth/account",
+        "/api/v2/members",
+        "/api/v2/members/invitations",
+        "/api/v2/e2ee/devices",
+        "/health",
+        "/ready",
+    ] {
+        assert!(js.contains(required), "portal missing {required}");
+    }
+    for forbidden in [
+        "/api/v2/pages",
+        "/api/v2/search",
+        "/api/v2/blocks",
+        "/api/v2/media",
+        "/api/v2/crdt",
+        "/api/v2/e2ee/recovery",
+        "/api/v2/e2ee/mls",
+        "/api/v2/e2ee/pages",
+        "/api/v2/auth/push",
+        "uploadPage",
+        "serviceWorker",
+        "pushManager",
+        "showNotification",
+        "WebSocket",
+        "innerHTML",
+    ] {
+        assert!(
+            !js.contains(forbidden),
+            "portal exposes forbidden capability {forbidden}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn browser_app_is_served_with_a_restrictive_csp() {
     let app = router(server());
     for (path, content_type) in [
