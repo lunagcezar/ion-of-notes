@@ -214,3 +214,5 @@ While Encryption or Share is visible the desktop refreshes devices and pending c
 Remote desktop setup, unlock, verification and directory requests use detached jobs. Each active session owns its completion channel. A session reset abandons that channel, and results must match the selected workspace and account. Local in-process operations remain synchronous.
 
 On the new desktop open Encryption and copy the public pairing request. Transfer it to a trusted desktop on the same account and workspace. Paste it there and approve pairing. Verify the pending device separately by comparing the codes on both screens.
+
+After target acknowledgement the unlocked initiator confirms the matching code and delivers the sealed key for the pinned recipient. Refresh on the new desktop and use Unlock on this device. This flow still requires independent protocol review before production.

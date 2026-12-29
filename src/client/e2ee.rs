@@ -84,6 +84,20 @@ impl<A: RequestTransport> Client<A> {
         challenge_id: &str,
         input: &DeviceVerificationConfirmInput,
     ) -> Result<DeviceVerificationComplete, ClientError> {
+        self.confirm_with_envelope(
+            challenge_id,
+            &crate::model::DeviceConfirmation {
+                confirmation: input.clone(),
+                key_envelope: None,
+            },
+        )
+    }
+
+    pub(crate) fn confirm_with_envelope(
+        &mut self,
+        challenge_id: &str,
+        input: &crate::model::DeviceConfirmation,
+    ) -> Result<DeviceVerificationComplete, ClientError> {
         let body = encode_body(input)?;
         let path = format!(
             "/api/v2/e2ee/verifications/{}/confirm",

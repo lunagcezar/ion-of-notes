@@ -14,9 +14,9 @@ use crate::model::{
     DeviceVerificationConfirmInput, DeviceVerificationCreateInput, EncryptedAttachment,
     EncryptedBlob, EncryptedE2eePage, EncryptedRecoveryInput, SyncHead, Workspace,
     WorkspaceContentMode, decrypt_recovery_bundle, decrypt_workspace_pages, derive_page_key,
-    device_verification_ack_payload, device_verification_confirm_payload,
-    device_verification_create_payload, encrypt_recovery_bundle, generate_content_key,
-    generate_device_verification_code, generate_recovery_key, seal_device_verification_code,
+    device_verification_ack_payload, device_verification_create_payload, encrypt_recovery_bundle,
+    generate_content_key, generate_device_verification_code, generate_recovery_key,
+    seal_device_verification_code,
 };
 use crate::server::RequestTransport;
 

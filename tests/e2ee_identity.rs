@@ -802,4 +802,10 @@ fn e2ee_pairing_between_separate_profiles() {
         Some(pending.device_id.clone())
     );
     assert!(unlock_e2ee_workspace_with_device(&mut c, "pair", "m-owner", &second).is_err());
+    let (challenge, _) =
+        start_device_verification(&mut c, "pair", "m-owner", &pending.device_id, &first).unwrap();
+    ack_e2ee_verification(&mut c, "pair", "m-owner", &challenge.challenge_id, &second).unwrap();
+    confirm_e2ee_verification(&mut c, "pair", "m-owner", &challenge.challenge_id, &first).unwrap();
+    let opened = unlock_e2ee_workspace_with_device(&mut c, "pair", "m-owner", &second).unwrap();
+    assert_eq!(opened.content_key, setup.content_key);
 }

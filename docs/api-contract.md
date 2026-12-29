@@ -1034,3 +1034,12 @@ page is limited to loopback clients. Restart and shutdown are native tray
 commands rather than HTTP endpoints.
 
 Legacy page, search, export and import requests reject encrypted mode. Same-workspace replacements cannot change mode (spec 617).
+
+### Device delivery (spec 629)
+
+The final verification POST accepts an optional `key_envelope`. The desktop
+signs the confirmation payload extended with a newline, `device-envelope:v1`,
+another newline and the compact serialized HPKE envelope in model field order.
+Both the envelope and trust transition commit together. Legacy confirmations
+without an envelope retain the original signature input and do not deliver a key.
+Upgrade both desktops and restart old pending comparisons before pairing.

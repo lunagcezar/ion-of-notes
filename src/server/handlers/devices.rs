@@ -6,8 +6,7 @@ use crate::model::{
     DeviceEnrollmentInput, DeviceRecord, DeviceRevocationInput, DeviceVerificationChallenge,
     DeviceVerificationComplete, DeviceVerificationConfirmInput, DeviceVerificationCreateInput,
     now_iso, verify_device_approval, verify_device_revocation, verify_device_self_enrollment,
-    verify_device_verification_ack, verify_device_verification_confirm,
-    verify_device_verification_create,
+    verify_device_verification_ack, verify_device_verification_create,
 };
 impl WorkspaceServer {
     pub(super) fn handle_device_request(
@@ -351,7 +350,7 @@ impl WorkspaceServer {
                 if challenge_id.is_empty() || challenge_id.contains('/') {
                     return Ok(None);
                 }
-                let input: DeviceVerificationConfirmInput = body(request)?;
+                let input: crate::model::DeviceConfirmation = body(request)?;
                 let workspace_id = self.workspace.settings.id.clone();
                 let member_id = connection.member_id.clone();
                 let mut candidate = self.collab.clone();
@@ -378,14 +377,9 @@ impl WorkspaceServer {
                 if !initiator.is_trusted() {
                     return Err(HandlerError::validation("initiator device is not trusted"));
                 }
-                verify_device_verification_confirm(
-                    &input,
-                    &workspace_id,
-                    &member_id,
-                    &challenge,
-                    &initiator,
-                )
-                .map_err(|error| HandlerError::validation(error.to_string()))?;
+                input
+                    .verify(&challenge, &initiator)
+                    .map_err(|error| HandlerError::validation(error.to_string()))?;
                 let target_index = candidate
                     .e2ee_devices
                     .iter()
@@ -403,6 +397,12 @@ impl WorkspaceServer {
                         return Err(HandlerError::validation(
                             "target device has not confirmed the verification code",
                         ));
+                    }
+                    if candidate.e2ee_devices[target_index].is_trusted() {
+                        return Err(HandlerError::validation("Device was already verified."));
+                    }
+                    if let Some(envelope) = input.key_envelope {
+                        candidate.e2ee_devices[target_index].key_envelope = Some(envelope);
                     }
                     let completed = now_iso();
                     candidate.e2ee_verifications[index].completed_at = Some(completed.clone());

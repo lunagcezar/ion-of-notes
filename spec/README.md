@@ -740,6 +740,7 @@ Where the code goes and why.
 | [626](spec-626-restore-smoke.md) | Initialize disposable Restic repositories and prepare container lock volumes | implemented |
 | [627](spec-627-recoverable-pg-restore.md) | Publish verified media before database restore with a resumable marker | implemented |
 | [628](spec-628-device-pairing.md) | Pair a new desktop through a signed public request before code confirmation | implemented |
+| [629](spec-629-verified-envelope.md) | Deliver an opaque device envelope with a signed final verification | implemented |
 | [630](spec-630-encrypted-share-boundary.md) | Encrypted sharing boundary | implemented |
 | [631](spec-631-device-refresh.md) | Refresh visible device state and count only trusted devices for this member | implemented |
 | [632](spec-632-remote-encryption-jobs.md) | Run remote encryption operations off the frame thread and bind results to the active session | implemented |

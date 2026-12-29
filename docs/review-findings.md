@@ -583,3 +583,5 @@ probe demonstrated a SQLite full-snapshot contract gap.
 - R18-07, R18-16 — [Spec 633](../spec/spec-633-device-module-boundaries.md). Separate enrollment and verification handlers from workspace routing. See verification limits in the spec.
 
 - R18-11, R18-17 — [Spec 628](../spec/spec-628-device-pairing.md). Pair a new desktop through a signed public request before code confirmation. See verification limits in the spec.
+
+- R18-11, R18-17 — [Spec 629](../spec/spec-629-verified-envelope.md). Deliver an opaque device envelope with a signed final verification. See verification limits in the spec.

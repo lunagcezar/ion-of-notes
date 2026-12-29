@@ -18,7 +18,7 @@ Given encrypted mode, when opening Share, then show management and lock status w
 
 Targeted gate: cargo test --locked --test ui share_dialog_shows_e2ee. The batch gate is cargo test --locked --all-targets.
 
-Roadmap slots 628 and 629 remain separate proposals for pairing and automatic delivery. Spec 630 enforces the release boundary without implementing either protocol.
+Pairing and device delivery are separate specs 628 and 629. This boundary concerns page sharing.
 
 Red: The encrypted popover claimed automatic rotation.
 Green: targeted gate passed. The headless popover displays the restriction and opens device management. Full MLS orchestration remains gated.

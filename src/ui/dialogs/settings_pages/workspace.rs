@@ -1293,7 +1293,10 @@ pub(in crate::ui::dialogs) fn render_e2ee_settings(
                                 .color(palette.text),
                         );
                     }
-                    if verification.current_is_target && !verification.target_confirmed {
+                    if verification.current_is_target
+                        && verification.code.is_some()
+                        && !verification.target_confirmed
+                    {
                         if crate::ui::widgets::action_button(
                             ui,
                             &crate::i18n::ui_text("They match"),

@@ -604,3 +604,5 @@ conversation history lives in memory.
 Local catalogs persist inactive vault, recovery, device, verification, page, attachment and sync records by workspace ID in CollabState.inactive_encryption (spec 618). Existing single-workspace snapshots default to an empty map.
 
 Spec 624 upgrades legacy persisted directories on read. Only the first record per member and workspace is eligible with valid self-enrollment, a device envelope, no approver or revocation, and both trust fields absent. Explicit null remains pending. Back up the profile before upgrading.
+
+The initiator stores the comparison code and recipient public key together until removal. Final confirmation writes the sealed device key and trusted status in one collaboration candidate.

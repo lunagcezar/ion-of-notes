@@ -141,6 +141,53 @@ pub struct DeviceVerificationConfirmInput {
     pub signature: String,
 }
 
+/// Optional delivery is part of the initiator's signed final confirmation.
+#[derive(Serialize, Deserialize)]
+pub struct DeviceConfirmation {
+    #[serde(flatten)]
+    pub confirmation: DeviceVerificationConfirmInput,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_envelope: Option<HpkeEnvelope>,
+}
+
+impl DeviceConfirmation {
+    pub fn payload(&self, challenge: &DeviceVerificationChallenge) -> Result<Vec<u8>, CryptoError> {
+        let mut payload = device_verification_confirm_payload(
+            &challenge.workspace_id,
+            &challenge.member_id,
+            &challenge.challenge_id,
+            &challenge.initiator_device_id,
+            &challenge.target_device_id,
+        );
+        if let Some(envelope) = &self.key_envelope {
+            envelope.validate_structure()?;
+            payload.extend_from_slice(b"\ndevice-envelope:v1\n");
+            serde_json::to_writer(&mut payload, envelope)
+                .map_err(|e| CryptoError::Serialization(e.to_string()))?;
+        }
+        Ok(payload)
+    }
+    pub fn verify(
+        &self,
+        challenge: &DeviceVerificationChallenge,
+        initiator: &DeviceRecord,
+    ) -> Result<(), CryptoError> {
+        if !initiator.is_trusted()
+            || initiator.workspace_id != challenge.workspace_id
+            || initiator.member_id != challenge.member_id
+            || initiator.device_id != challenge.initiator_device_id
+            || self.confirmation.device_id != initiator.device_id
+        {
+            return Err(CryptoError::SignatureInvalid);
+        }
+        DeviceIdentity::verify_signature(
+            &initiator.signing_key,
+            &self.payload(challenge)?,
+            &self.confirmation.signature,
+        )
+    }
+}
+
 /// Result of a completed verification challenge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceVerificationComplete {

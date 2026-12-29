@@ -48,31 +48,32 @@ pub fn reconcile_verification_codes(
     Ok(())
 }
 
-fn store_verification_code(
-    store: &dyn CredentialStore,
-    workspace_id: &str,
-    member_id: &str,
-    challenge_id: &str,
-    code: &str,
-) -> io::Result<()> {
-    store.set(
-        &verification_code_credential_key(workspace_id, member_id, challenge_id),
-        code,
-    )
+#[derive(Serialize, Deserialize)]
+struct Comparison {
+    code: String,
+    target: String,
+    public_key: String,
 }
 
-/// Load the locally remembered comparison code for an outgoing challenge.
+fn comparison(
+    store: &dyn CredentialStore,
+    workspace: &str,
+    member: &str,
+    id: &str,
+) -> io::Result<Option<Comparison>> {
+    let data = store.get(&verification_code_credential_key(workspace, member, id))?;
+    data.map(|v| serde_json::from_str(&v).map_err(io::Error::other))
+        .transpose()
+}
+
+/// Return only the display code, keeping the intended recipient pinned locally.
 pub fn load_verification_code(
     store: &dyn CredentialStore,
-    workspace_id: &str,
-    member_id: &str,
-    challenge_id: &str,
+    workspace: &str,
+    member: &str,
+    id: &str,
 ) -> io::Result<Option<String>> {
-    store.get(&verification_code_credential_key(
-        workspace_id,
-        member_id,
-        challenge_id,
-    ))
+    Ok(comparison(store, workspace, member, id)?.map(|record| record.code))
 }
 
 fn delete_verification_code(
@@ -171,14 +172,17 @@ pub fn start_device_verification<A: RequestTransport>(
     pending.push(challenge.clone());
     reconcile_verification_codes(store, workspace_id, member_id, &pending)
         .map_err(|e| e.to_string())?;
-    store_verification_code(
-        store,
-        workspace_id,
-        member_id,
-        &challenge.challenge_id,
-        &code,
-    )
-    .map_err(|error| error.to_string())?;
+    let record = Comparison {
+        code: code.clone(),
+        target: target.device_id,
+        public_key: target.hpke_key,
+    };
+    store
+        .set(
+            &verification_code_credential_key(workspace_id, member_id, &challenge.challenge_id),
+            &serde_json::to_string(&record).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
     Ok((challenge, code))
 }
 
@@ -201,6 +205,8 @@ pub fn ack_e2ee_verification<A: RequestTransport>(
     if challenge.target_device_id != identity.device_id {
         return Err("This verification challenge is for another device.".to_string());
     }
+    crate::model::open_device_verification_code(&identity, workspace_id, member_id, &challenge)
+        .map_err(|e| e.to_string())?;
     let payload = device_verification_ack_payload(
         workspace_id,
         member_id,
@@ -243,23 +249,34 @@ pub fn confirm_e2ee_verification<A: RequestTransport>(
     if challenge.target_confirmed_at.is_none() {
         return Err("The other device has not confirmed the code yet.".to_string());
     }
-    let payload = device_verification_confirm_payload(
-        workspace_id,
-        member_id,
-        &challenge.challenge_id,
-        &challenge.initiator_device_id,
-        &challenge.target_device_id,
-    );
-    let signature = identity.sign(&payload).map_err(|error| error.to_string())?;
+    let pinned = comparison(store, workspace_id, member_id, challenge_id)
+        .map_err(|e| e.to_string())?
+        .ok_or("Restart verification on this device.")?;
+    if pinned.target != challenge.target_device_id
+        || challenge.workspace_id != workspace_id
+        || challenge.member_id != member_id
+    {
+        return Err("Verification recipient changed.".into());
+    }
+    let key = load_workspace_key(store, workspace_id)
+        .map_err(|e| e.to_string())?
+        .ok_or("Unlock this workspace before confirming.")?;
+    let aad = crate::model::device_content_key_aad(workspace_id, member_id, &pinned.target);
+    let envelope = crate::model::hpke_seal(&pinned.public_key, key.as_bytes(), &aad)
+        .map_err(|e| e.to_string())?;
+    let mut delivery = crate::model::DeviceConfirmation {
+        confirmation: DeviceVerificationConfirmInput {
+            device_id: identity.device_id.clone(),
+            signature: String::new(),
+        },
+        key_envelope: Some(envelope),
+    };
+    delivery.confirmation.signature = identity
+        .sign(&delivery.payload(&challenge).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
     let complete = client
-        .confirm_e2ee_verification_v2(
-            challenge_id,
-            &DeviceVerificationConfirmInput {
-                device_id: identity.device_id,
-                signature,
-            },
-        )
-        .map_err(|error| error.to_string())?;
+        .confirm_with_envelope(challenge_id, &delivery)
+        .map_err(|e| e.to_string())?;
     delete_verification_code(store, workspace_id, member_id, challenge_id)
         .map_err(|error| error.to_string())?;
     Ok(complete)
