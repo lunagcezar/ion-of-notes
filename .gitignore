@@ -23,3 +23,7 @@ reference/
 /secrets/*
 !/secrets/owner_password.txt.example
 /dist/
+
+# Python bytecode caches
+__pycache__/
+*.pyc

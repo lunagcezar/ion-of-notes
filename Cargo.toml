@@ -21,6 +21,7 @@ desktop = [
     "dep:ashpd",
     "dep:eframe",
     "dep:egui",
+    "dep:epaint",
     "dep:egui_material_icons",
     "dep:rfd",
     "dep:arboard",
@@ -37,6 +38,7 @@ android = [
     "spelling",
     "dep:eframe",
     "dep:egui",
+    "dep:epaint",
     "dep:egui_material_icons",
     "dep:zip",
     "dep:csv",
@@ -117,7 +119,8 @@ eframe = { version = "0.37", default-features = false, features = [
     "wgpu",
     "x11",
 ], optional = true }
-egui = { version = "0.37", optional = true }
+egui = { version = "0.37", optional = true, features = ["monochrome_emoji_fonts"] }
+epaint = { version = "0.37", optional = true, features = ["color_fonts"] }
 egui_material_icons = { version = "0.9", default-features = false, features = ["outline", "filled"], optional = true }
 
 # Native Android tablet target: NativeActivity avoids a Java/WebView shell.
@@ -129,7 +132,8 @@ eframe = { version = "0.37", default-features = false, features = [
     "links",
     "wgpu",
 ], optional = true }
-egui = { version = "0.37", optional = true }
+egui = { version = "0.37", optional = true, features = ["monochrome_emoji_fonts"] }
+epaint = { version = "0.37", optional = true, features = ["color_fonts"] }
 egui_material_icons = { version = "0.9", default-features = false, features = ["outline", "filled"], optional = true }
 winit = { version = "0.30.13", default-features = false, features = [
     "android-native-activity",

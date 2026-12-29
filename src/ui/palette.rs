@@ -168,9 +168,25 @@ pub fn install_fonts(ctx: &egui::Context) {
     }
     let regular = std::fs::read(r"C:\Windows\Fonts\segoeui.ttf").ok();
     let bold = std::fs::read(r"C:\Windows\Fonts\segoeuib.ttf").ok();
-    // Segoe UI Symbol / Emoji supply glyphs for page icons (spec-013/014).
+    // Segoe UI Symbol / Emoji supply glyphs for page icons on Windows
+    // (spec-013/014). Other platforms, including Android, fall back to egui's
+    // bundled monochrome emoji fonts enabled by the `monochrome_emoji_fonts`
+    // feature (spec 0676).
     let symbol = std::fs::read(r"C:\Windows\Fonts\seguisym.ttf").ok();
     let emoji = std::fs::read(r"C:\Windows\Fonts\seguiemj.ttf").ok();
+    // Android exposes NotoColorEmoji in the system fonts; epaint rasterizes
+    // its color bitmap glyphs. Older/unsupported glyphs fall back to the
+    // bundled monochrome fonts enabled by `monochrome_emoji_fonts`.
+    let android_color_emoji = if cfg!(target_os = "android") {
+        [
+            "/system/fonts/NotoColorEmoji.ttf",
+            "/system/fonts/NotoColorEmoji-Regular.ttf",
+        ]
+        .into_iter()
+        .find_map(|path| std::fs::read(path).ok())
+    } else {
+        None
+    };
     let serif = std::fs::read(r"C:\Windows\Fonts\times.ttf").ok();
 
     let mut defs = FontDefinitions::default();
@@ -221,6 +237,20 @@ pub fn install_fonts(ctx: &egui::Context) {
             .entry(FontFamily::Proportional)
             .or_default()
             .push("ui-symbol".to_owned());
+    }
+    if let Some(bytes) = android_color_emoji {
+        defs.font_data.insert(
+            "android-emoji".to_owned(),
+            Arc::new(FontData::from_owned(bytes)),
+        );
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            let chain = defs.families.entry(family).or_default();
+            if let Some(index) = chain.iter().position(|name| name == "NotoEmoji-Regular") {
+                chain.insert(index, "android-emoji".to_owned());
+            } else {
+                chain.push("android-emoji".to_owned());
+            }
+        }
     }
     if let Some(bytes) = serif {
         defs.font_data

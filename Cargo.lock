@@ -3114,6 +3114,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_material_icons",
+ "epaint",
  "flate2",
  "futures-util",
  "global-hotkey",

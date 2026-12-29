@@ -1397,3 +1397,5 @@ versions from the same read transaction.
 - Spec 674. Client server settings accept multiple endpoints, fail over automatically on unreachable/503 nodes, persist the last-good node and show active/failover status.
 
 - Spec 675. Provide physical Android ADB smoke validation/evidence and safe-area layout so system bars/cutouts never cover app chrome.
+
+- Spec 676. Render emoji glyphs on Android via bundled egui monochrome emoji fonts instead of relying on host system fonts.

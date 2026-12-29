@@ -50,6 +50,32 @@ fn seeded_home_page_opens_with_a_callout_and_section_headings() {
 }
 
 #[test]
+fn default_font_definitions_include_bundled_emoji_fallback() {
+    let defs = egui::FontDefinitions::default();
+    for font in ["NotoEmoji-Regular", "emoji-icon-font"] {
+        assert!(
+            defs.font_data.contains_key(font),
+            "bundled emoji font {font} missing; enable egui monochrome_emoji_fonts"
+        );
+    }
+    let proportional = defs
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .expect("proportional family");
+    for font in ["NotoEmoji-Regular", "emoji-icon-font"] {
+        assert!(
+            proportional.iter().any(|name| name == font),
+            "proportional fallback missing {font}"
+        );
+    }
+    let monospace = defs
+        .families
+        .get(&egui::FontFamily::Monospace)
+        .expect("monospace family");
+    assert!(monospace.iter().any(|name| name == "NotoEmoji-Regular"));
+}
+
+#[test]
 fn strong_font_family_is_resolvable() {
     // Either the installed strong family or the default proportional family
     // must be usable; neither may be an empty placeholder.

@@ -682,3 +682,4 @@ specs are implemented sequentially with one local commit per spec.
 | Client/server packaging for Linux, Android and Windows | [0673](../spec/spec-0673-client-server-packaging.md) | Implemented | Bilingual packaging scripts; natural Linux/Android builds verified, Docker/cross Windows path provided |
 | Client server-endpoint failover and UX | [0674](../spec/spec-0674-client-failover-ux.md) | Implemented | Multi-endpoint login/restore/runtime failover, remembered last-good node and settings status |
 | Physical Android validation and system-bar safe area | [0675](../spec/spec-0675-android-physical-validation.md) | Implemented | Physical SM-X230 ADB smoke/evidence; IonActivity WindowInsets bridge keeps chrome/dialogs inside safe area |
+| Android emoji glyphs | [0676](../spec/spec-0676-android-emoji-fonts.md) | Implemented | Bundled NotoEmoji/emoji-icon-font fallback via egui monochrome_emoji_fonts |

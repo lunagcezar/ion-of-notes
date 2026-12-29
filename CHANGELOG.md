@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0676. Enable bundled egui monochrome emoji fonts so Android renders emoji picker/page icons/reactions without Windows system fonts.
+
 - Spec 0675. Validate the Android client on a physical Galaxy Tab A11+ via ADB, add `smoke-android-physical` scripts/evidence and fix status/navigation safe-area overlap with `IonActivity` window insets.
 
 - Spec 0674. Add multi-endpoint client failover (login/restore/runtime REST/media/WebSocket), remembered last-good endpoint and clearer server-settings failover status.

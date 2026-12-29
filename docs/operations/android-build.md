@@ -71,6 +71,13 @@ the manifest
   compiles the class with `javac` and converts it to `classes.dex` with `d8`.
 - eframe uses `android-native-activity` (accesskit is disabled on Android
   because eframe restricts it to game-activity).
+- Android does not read Windows system fonts; emoji glyphs (picker, page
+  icons, reactions) prefer the Android system `/system/fonts/NotoColorEmoji.ttf`
+  color font (epaint CBDT/COLR rasterization) and fall back to egui's bundled
+  monochrome `NotoEmoji-Regular` and `emoji-icon-font` enabled by the
+  `monochrome_emoji_fonts` feature on the `egui` dependency (spec 0676).
+  Windows still prefers Segoe UI Emoji; other platforms use the bundled
+  fallback.
 - Android uses wgpu's OpenGL ES backend. The Vulkan backend on the tested
   emulator could present the first frame and then leave the editor frozen.
 - Data paths use the app's internal data directory via
