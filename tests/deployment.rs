@@ -478,3 +478,18 @@ fn default_build_and_all_server_consumers_select_runtime() {
     }
     assert!(read("docker-bake.hcl").contains("target     = \"runtime\""));
 }
+
+#[test]
+fn recovery_rehearsal_exercises_real_services() {
+    assert!(read("scripts/smoke-images.sh").contains("ION_OF_NOTES_OWNER_PASSWORD="));
+    let smoke = read("scripts/smoke-recovery.sh");
+    for cmd in [
+        "sftp.command",
+        "backup-postgres.sh",
+        "restore-postgres.sh",
+        "psql",
+        "restic init",
+    ] {
+        assert!(smoke.contains(cmd), "{cmd}");
+    }
+}

@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 635. Exercise deployment images, SFTP transport and PostgreSQL restore with disposable resources.
 - Spec 634. Exercise desktop encrypted writes through SQLite, backup CLI and clean profile recovery.
 - Spec 629. Deliver an opaque device envelope with a signed final verification.
 - Spec 628. Pair a new desktop through a signed public request before code confirmation.

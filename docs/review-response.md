@@ -619,3 +619,5 @@ items keep their residual limitations visible.
 - R18-11, R18-17 — [Spec 629](../spec/spec-629-verified-envelope.md). Deliver an opaque device envelope with a signed final verification. See verification limits in the spec.
 
 - R18-17 — [Spec 634](../spec/spec-634-desktop-recovery-drill.md). Exercise desktop encrypted writes through SQLite, backup CLI and clean profile recovery. See verification limits in the spec.
+
+- R18-03, R18-12, R18-13, R18-14 — [Spec 635](../spec/spec-635-deployment-rehearsal.md). Exercise deployment images, SFTP transport and PostgreSQL restore with disposable resources. See verification limits in the spec.

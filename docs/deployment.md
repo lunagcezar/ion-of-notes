@@ -824,3 +824,15 @@ bundle has a new path. Preview old groups with dry run before enabling prune.
 Run `bash scripts/smoke-retention.sh` with local Restic for a disposable dry run.
 
 Use the same ION_OF_NOTES_BACKUP_JOB_LOCK_FILE for maintenance and backup. Loop mode releases it after each attempt before sleeping.
+
+### Local deployment rehearsal
+
+Build the debug server with `cargo build --locked --bin ion-of-notes-server`.
+Run `bash scripts/smoke-images.sh` to build and probe the server and backup
+targets. Set ION_SMOKE_IMAGE to reuse a previously built pair (latest and
+backup tags). Run `bash scripts/smoke-recovery.sh` on Linux with Docker,
+Restic and OpenSSH's sftp-server (override SFTP_SERVER for another location).
+The script uses the local SFTP subsystem over pipes, a disposable SQLite
+profile and an isolated PostgreSQL 16 container. It exercises recovery and
+compares the restored row and media. Remote SSH host authentication, network
+failover and object retention require separate operator checks.
