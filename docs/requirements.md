@@ -677,6 +677,12 @@ capabilities) is implemented; the rest are planned.
   tamper/wrong-key/rollback checks and a documented checklist requiring
   independent cryptographic review before any production-ready claim
   (implemented in `spec-611`).
+- FR-184: PostgreSQL multi-node deployments have a verified logical backup
+  bundle (`pg_dump --format custom`, optional shared-content archive, SHA-256
+  manifest and `COMMITTED`) and restore script with hash/inventory checks and
+  fresh-target enforcement; multi-node docs cover DB/content consistency,
+  pgBackRest/WAL-G PITR and Restic offsite handling (implemented in
+  `spec-612`).
 
 ### Desktop startup, input and native integration (specs 567–571)
 

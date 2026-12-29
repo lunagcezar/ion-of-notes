@@ -466,3 +466,47 @@ Redis 7.4.12, clean working tree): **passed** (schema 6→16; artifact
 result on commit `df73755` (`target/review16-77547382/summary.json`) remain
 historical evidence in specs 496/501/538; schema 12-16 are integration
 verified and included in the recorded Docker rehearsal.
+
+## 8. Backup and restore for PostgreSQL multi-node deployments
+
+The SQLite workspace bundle does not cover multi-node deployments. Use the
+PostgreSQL bundle scripts for a small or medium self-hosted installation:
+
+```sh
+ION_OF_NOTES_POSTGRES_URL=postgres://user:pass@db/ion \
+ION_OF_NOTES_POSTGRES_BACKUP_DIR=/backups/postgres \
+ION_OF_NOTES_SHARED_CONTENT_DIR=/shared-content \
+bash scripts/backup-postgres.sh
+```
+
+- `backup-postgres.sh` runs `pg_dump --format custom`, verifies the dump with
+  `pg_restore --list`, archives `ION_OF_NOTES_SHARED_CONTENT_DIR` as
+  `content.tar.gz` when that mode is used, writes a versioned `manifest.json`
+  with SHA-256 hashes and publishes a `COMMITTED` bundle atomically. The URL
+  password is moved to `PGPASSWORD` and never printed. If media lives in the
+  PostgreSQL `cluster_content_objects` table, leave the shared content variable
+  unset: the dump already contains media and database in one consistent
+  snapshot.
+- With shared filesystem media, the database dump and file archive must describe
+  the same moment. `pg_dump` is transactionally consistent by itself; quiesce
+  writers or take a filesystem snapshot of the shared directory in the same
+  maintenance window before running the archive (the CI rehearsal stops both
+  nodes for this reason). The script acquires a job `flock` and verifies
+  hashes, but cannot make an externally mounted filesystem transactional.
+- `restore-postgres.sh <bundle>` validates `COMMITTED`, manifest version and
+  hashes before invoking `pg_restore --exit-on-error --single-transaction
+  --no-owner --no-privileges`, extracts shared content into a fresh
+  `ION_OF_NOTES_SHARED_CONTENT_DIR` (or an empty directory) and refuses
+  tampered archives or non-empty destinations. Restore into fresh database and
+  content targets, then point all nodes at them.
+- Feed the published bundle directory to restic (or copy it offsite) using the
+  same retention and immutable/append-only destination guidance as specs
+  601-603.
+
+For larger or mission-critical installations, use native PostgreSQL
+point-in-time recovery with **pgBackRest** or **WAL-G** (WAL archiving, base
+backups, timed restore drills) and coordinate shared content snapshots with the
+chosen base-backup timestamp/transaction; alternatively keep media in
+`cluster_content_objects` so PITR covers media as well. The logical
+`pg_dump` bundle remains the simple self-hosted path and is verified by
+`tests/postgres_backup.rs` and the multi-node rehearsal.

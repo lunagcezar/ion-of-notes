@@ -6,6 +6,7 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 612. Add verified PostgreSQL multi-node backup/restore bundle scripts with optional shared-content archive, SHA-256 manifest, secret-safe connection handling and PITR/consistency documentation.
 - Spec 611. Add E2EE encrypted backup/restore/key-recovery verification, bundle plaintext leak scans, tamper matrix and the documented release gate requiring independent cryptographic review.
 - Spec 610. Add E2EE client-side decrypt/local search, export, private encrypted history versions, AI processing policy and metadata-only webhook redaction.
 - Spec 609. Add signed encrypted CRDT sync logs with cursor resume, active-device/sequence validation, hash-chain verification, local trusted-head persistence and rollback/equivocation detection.

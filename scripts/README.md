@@ -17,6 +17,8 @@ from the repository root and do not modify files.
 | `smoke-backup-restore.ps1` / `.sh` | Opt-in Docker backup/restore rehearsal: server data, consistent backup, fresh-volume restore, history/credential/edit persistence and corrupt-backup rejection. |
 | `backup-restic.sh` | External online bundle + Restic/SFTP backup job (one-shot or loop); see `docs/deployment.md`. |
 | `backup-restic-maintenance.sh` | Admin-only Restic integrity check and retention/prune with separate credentials. |
+| `backup-postgres.sh` | Verified PostgreSQL `pg_dump` + optional shared-content bundle with manifest/`COMMITTED`. |
+| `restore-postgres.sh` | Verify and restore a PostgreSQL multi-node bundle into fresh targets. |
 
 ## Usage
 
