@@ -66,10 +66,9 @@ enum Outcome {
         devices: Vec<DeviceRecord>,
     },
     Saved(Entry),
-    SharingEnabled {
+    SharingEnrollment {
         member_id: String,
-        device_id: String,
-        signing_key: String,
+        device: Result<(String, String), Failure>,
     },
 }
 
@@ -249,15 +248,15 @@ impl IonOfNotesApp {
                     if remote {
                         input.member = client.account_profile().map_err(Failure::save)?.user_id;
                     }
-                    input
+                    let device = input
                         .sharing(client)
                         .enable()
-                        .map(|record| Outcome::SharingEnabled {
-                            member_id: record.member_id,
-                            device_id: record.device_id,
-                            signing_key: record.signing_key,
-                        })
-                        .map_err(Failure::sharing)
+                        .map(|record| (record.device_id, record.signing_key))
+                        .map_err(Failure::sharing);
+                    Ok(Outcome::SharingEnrollment {
+                        member_id: input.member,
+                        device,
+                    })
                 });
             }
             Intent::Permission(change) => self.update_encrypted_permission(change),
@@ -375,18 +374,19 @@ impl IonOfNotesApp {
                     }
                 }
             }
-            Ok(Outcome::SharingEnabled {
-                member_id,
-                device_id,
-                signing_key,
-            }) => {
-                self.e2ee.device_id = Some(device_id);
-                self.e2ee.device_public_key = Some(signing_key);
-                self.e2ee.device_trusted = true;
-                self.e2ee.shared_access = true;
+            Ok(Outcome::SharingEnrollment { member_id, device }) => {
                 self.e2ee.shared_member = Some(member_id);
-                editor.next_refresh = 0.;
-                editor.pages = None;
+                match device {
+                    Ok((device_id, signing_key)) => {
+                        self.e2ee.device_id = Some(device_id);
+                        self.e2ee.device_public_key = Some(signing_key);
+                        self.e2ee.device_trusted = true;
+                        self.e2ee.shared_access = true;
+                        editor.next_refresh = 0.;
+                        editor.pages = None;
+                    }
+                    Err(error) => editor.error = Some(error),
+                }
             }
             Err(error) => editor.error = Some(error),
         }

@@ -258,18 +258,37 @@ pub fn confirm_e2ee_verification<A: RequestTransport>(
     {
         return Err("Verification recipient changed.".into());
     }
-    let key = load_workspace_key(store, workspace_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Unlock this workspace before confirming.")?;
-    let aad = crate::model::device_content_key_aad(workspace_id, member_id, &pinned.target);
-    let envelope = crate::model::hpke_seal(&pinned.public_key, key.as_bytes(), &aad)
-        .map_err(|e| e.to_string())?;
+    let key = load_workspace_key(store, workspace_id).map_err(|error| error.to_string())?;
+    let key_envelope = if let Some(key) = key {
+        let aad = crate::model::device_content_key_aad(workspace_id, member_id, &pinned.target);
+        Some(
+            crate::model::hpke_seal(&pinned.public_key, key.as_bytes(), &aad)
+                .map_err(|error| error.to_string())?,
+        )
+    } else {
+        let devices = client
+            .list_e2ee_devices_v2()
+            .map_err(|error| error.to_string())?;
+        let initiator = devices
+            .iter()
+            .find(|device| {
+                device.workspace_id == workspace_id
+                    && device.member_id == member_id
+                    && device.device_id == identity.device_id
+                    && device.is_trusted()
+            })
+            .ok_or("The verifying device is no longer trusted.")?;
+        if initiator.key_envelope.is_some() {
+            return Err("Unlock this workspace before confirming.".into());
+        }
+        None
+    };
     let mut delivery = crate::model::DeviceConfirmation {
         confirmation: DeviceVerificationConfirmInput {
             device_id: identity.device_id.clone(),
             signature: String::new(),
         },
-        key_envelope: Some(envelope),
+        key_envelope,
     };
     delivery.confirmation.signature = identity
         .sign(&delivery.payload(&challenge).map_err(|e| e.to_string())?)

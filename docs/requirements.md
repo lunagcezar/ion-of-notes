@@ -731,6 +731,12 @@ capabilities) is implemented; the rest are planned.
   with or without a roster change (implemented in
   [spec 0642](../spec/spec-0642-desktop-mls-revocation.md)).
 
+- FR-193: MLS-only devices can complete code-confirmed pairing without
+  distributing the legacy workspace key. Legacy recovery is owner-only.
+  An authenticated remote pairing attempt uses the member ID returned by
+  account authentication (implemented in
+  [spec 0643](../spec/spec-0643-mls-recipient-pairing.md)).
+
 ### Desktop startup, input and native integration (specs 567–571)
 
 - Linux profiles use the XDG configuration and data directories. Windows

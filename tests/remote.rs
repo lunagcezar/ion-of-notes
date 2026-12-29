@@ -2282,8 +2282,12 @@ async fn mls_recipient_enables_shared_pages_for_authenticated_member_over_http()
         let client = Client::with_token(DesktopApi::Remote(remote), session.token.clone());
         let ctx = egui::Context::default();
         let creation = eframe::CreationContext::_new_kittest(ctx.clone());
-        let mut desktop =
-            ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, client, workspace);
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            client,
+            workspace.clone(),
+        );
         let credentials = Arc::new(MemoryCredentialStore::default());
         desktop.set_e2ee_credential_store(credentials.clone());
         let mut frame = eframe::Frame::_new_kittest();
@@ -2337,6 +2341,113 @@ async fn mls_recipient_enables_shared_pages_for_authenticated_member_over_http()
             load_active_device_identity(credentials.as_ref(), "mls-remote-reader", "m-owner")
                 .unwrap()
                 .is_none()
+        );
+
+        let remote = RemoteApi::connect(&base, &session.token).unwrap();
+        let client = Client::with_token(DesktopApi::Remote(remote), &session.token);
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut second =
+            ion_of_notes::ui::IonOfNotesApp::with_client(&creation, None, client, workspace);
+        let second_credentials = Arc::new(MemoryCredentialStore::default());
+        second.set_e2ee_credential_store(second_credentials.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        render(&mut second, vec![], false);
+        let mut click = |desktop: &mut ion_of_notes::ui::IonOfNotesApp, label: &str| {
+            let screen = render(desktop, vec![], false);
+            let (_, target) = screen
+                .shapes
+                .iter()
+                .find_map(|shape| title_center(&shape.shape, label))
+                .unwrap_or_else(|| panic!("missing {label}: {:?}", frame_texts(&screen)));
+            for pressed in [true, false] {
+                render(
+                    desktop,
+                    vec![
+                        egui::Event::PointerMoved(target),
+                        egui::Event::PointerButton {
+                            pos: target,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                    false,
+                );
+            }
+        };
+        click(&mut second, "Enable shared encrypted pages");
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            let screen = render(&mut second, vec![], false);
+            if frame_texts(&screen)
+                .iter()
+                .any(|text| text.contains("requires approval by an active device"))
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "second device did not reach pairing: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        second.open_encryption_settings();
+        render(&mut second, vec![], false);
+        let screen = render(&mut second, vec![], false);
+        let (_, target) = screen
+            .shapes
+            .iter()
+            .find_map(|shape| title_center(&shape.shape, "Copy pairing request"))
+            .unwrap_or_else(|| panic!("pairing control missing: {:?}", frame_texts(&screen)));
+        render(&mut second, vec![egui::Event::PointerMoved(target)], false);
+        let mut copied = None;
+        for pressed in [true, false] {
+            let screen = render(
+                &mut second,
+                vec![egui::Event::PointerButton {
+                    pos: target,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                false,
+            );
+            copied = copied.or_else(|| {
+                screen
+                    .platform_output
+                    .commands
+                    .into_iter()
+                    .find_map(|command| match command {
+                        egui::OutputCommand::CopyText(text) => Some(text),
+                        _ => None,
+                    })
+            });
+        }
+        let text = copied.unwrap_or_else(|| panic!("pairing request was not copied at {target:?}"));
+        let request: ion_of_notes::model::DeviceEnrollmentInput =
+            serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            request.device_id,
+            load_active_device_identity(
+                second_credentials.as_ref(),
+                "mls-remote-reader",
+                "m-reader"
+            )
+            .unwrap()
+            .unwrap()
+            .device_id
+        );
+        assert!(
+            load_active_device_identity(
+                second_credentials.as_ref(),
+                "mls-remote-reader",
+                "m-owner"
+            )
+            .unwrap()
+            .is_none()
         );
     })
     .await;

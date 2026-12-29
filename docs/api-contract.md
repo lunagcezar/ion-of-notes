@@ -1047,6 +1047,11 @@ Upgrade both desktops and restart old pending comparisons before pairing.
 
 ## MLS page sharing
 
+Legacy recovery operations on `/api/v2/e2ee/recovery` require the workspace
+owner. MLS recipients establish device trust through the existing
+code-confirmation flow. Their signed confirmation can omit a legacy
+workspace-key envelope.
+
 - `GET /api/v2/e2ee/mls/pages` lists managed ciphertext snapshots, explicit
   grants and ordered MLS deliveries for the authenticated member's groups.
 - `GET /api/v2/e2ee/mls/key-packages` lists available public packages from

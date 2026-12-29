@@ -204,7 +204,9 @@ and sealed candidate state are kept in the private profile. Reopening or
 refreshing retries that request. A new device can rejoin through a remaining
 full-access group device. Legacy workspace recovery restores legacy snapshots.
 Shared pages require a remaining device with the corresponding MLS group
-state to grant a fresh Welcome.
+state to grant a fresh Welcome. A recipient can verify an additional device
+by comparing codes without accessing the legacy workspace key. The new
+device can then publish a KeyPackage for a full-access member to admit.
 
 Pages with legacy encrypted attachments or sync logs require content migration
 before sharing. This desktop flow uses revisioned snapshots. Media, database
@@ -268,6 +270,11 @@ Remote desktop setup, unlock, verification and directory requests use detached j
 
 On the new desktop open Encryption and copy the public pairing request. Transfer it to a trusted desktop on the same account and workspace. Paste it there and approve pairing. Verify the pending device separately by comparing the codes on both screens.
 
-After target acknowledgement the unlocked initiator confirms the matching code and delivers the sealed key for the pinned recipient. Refresh on the new desktop and use Unlock on this device. This flow still requires independent protocol review before production.
+After target acknowledgement, the initiator confirms the matching code. A
+legacy workspace device delivers the sealed key to the pinned recipient.
+Use **Unlock on this device** on the new desktop. For an MLS-only device, use
+**Enable shared encrypted pages** to publish its KeyPackage. A full-access
+group device can then admit the new device. This flow requires independent
+protocol review before production.
 
 Spec 634 adds a desktop-client recovery drill to tests/e2ee_security.rs. It uses typed encrypted page and attachment calls, a real catalog, SQLite and the shipped backup and restore binaries. Conventional editing remains gated. This verifies recovery through the client API and does not certify the graphical editor.

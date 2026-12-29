@@ -927,3 +927,103 @@ fn mls_client_recovers_after_restart_and_rotates_shared_content() {
     assert!(reader.refresh().unwrap().pages.is_empty());
     assert!(reader.save(&edited, 3, 1).is_err());
 }
+
+#[test]
+fn mls_only_reader_pairs_another_trusted_device_without_the_workspace_key() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use ion_of_notes::e2ee::sharing::SharingSession;
+    use ion_of_notes::e2ee::{
+        ack_e2ee_verification, approve_pairing, confirm_e2ee_verification, pairing_request,
+        start_device_verification,
+    };
+
+    let mut server = sharing_server();
+    let token = login(&mut server, "editor@workspace.local");
+    let mut client = Client::with_token(server, token);
+    let first = MemoryCredentialStore::default();
+    let second = MemoryCredentialStore::default();
+    SharingSession::new(&mut client, &first, "ws-sharing", "m-editor")
+        .enable()
+        .unwrap();
+    let request = pairing_request(&second, "ws-sharing", "m-editor").unwrap();
+    let approved =
+        approve_pairing(&mut client, &first, "ws-sharing", "m-editor", &request).unwrap();
+    let (challenge, _) = start_device_verification(
+        &mut client,
+        "ws-sharing",
+        "m-editor",
+        &approved.device_id,
+        &first,
+    )
+    .unwrap();
+    ack_e2ee_verification(
+        &mut client,
+        "ws-sharing",
+        "m-editor",
+        &challenge.challenge_id,
+        &second,
+    )
+    .unwrap();
+    confirm_e2ee_verification(
+        &mut client,
+        "ws-sharing",
+        "m-editor",
+        &challenge.challenge_id,
+        &first,
+    )
+    .unwrap();
+    let device = SharingSession::new(&mut client, &second, "ws-sharing", "m-editor")
+        .enable()
+        .unwrap();
+    assert!(device.is_trusted());
+    assert!(device.key_envelope.is_none());
+    assert!(
+        client
+            .list_mls_packages_v2()
+            .unwrap()
+            .iter()
+            .any(|package| package.device_id == device.device_id)
+    );
+}
+
+#[test]
+fn mls_recipients_cannot_access_the_owners_legacy_recovery_record() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use ion_of_notes::e2ee::initialize_e2ee_workspace;
+
+    let mut server = sharing_server();
+    let owner = login(&mut server, "owner@workspace.local");
+    let reader = login(&mut server, "editor@workspace.local");
+    let mut client = Client::with_token(server, owner.clone());
+    initialize_e2ee_workspace(
+        &mut client,
+        "ws-sharing",
+        "m-owner",
+        &MemoryCredentialStore::default(),
+    )
+    .unwrap();
+    let original = client.get_e2ee_recovery_v2().unwrap();
+    let mut server = client.into_inner();
+    let replacement = ion_of_notes::model::EncryptedRecoveryInput {
+        envelope: original.envelope.clone(),
+    };
+    for (method, body) in [
+        (Method::Get, None),
+        (
+            Method::Put,
+            Some(serde_json::to_string(&replacement).unwrap()),
+        ),
+        (Method::Delete, None),
+    ] {
+        let response = server.handle(&v2_auth(&reader, method, "/api/v2/e2ee/recovery", body));
+        assert_eq!(response.status, 403, "{}", response.body);
+    }
+    assert_eq!(
+        Client::with_token(server, owner)
+            .get_e2ee_recovery_v2()
+            .unwrap(),
+        original
+    );
+}

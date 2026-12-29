@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0643. Verify additional MLS-only devices without a legacy key envelope and restrict legacy recovery to workspace owners.
+
 - Spec 0642. Confirm device revocation from Encryption settings and rotate page keys with an OpenMLS self-update when the roster is unchanged.
 
 - Spec 0641. Grant and revoke encrypted page access from the desktop. Recipients can join and edit with device-local MLS state, and access changes recover after a lost acknowledgement.
