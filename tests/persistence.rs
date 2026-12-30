@@ -272,6 +272,109 @@ fn saturated_writer_exposes_admission_without_waiting_for_storage() {
 }
 
 #[test]
+fn async_keyed_mutation_does_not_publish_a_receipt_before_durable_commit() {
+    use ion_of_notes::collab::CollabState;
+    use ion_of_notes::server::{API_VERSION, ApiResponse};
+    use ion_of_notes::store::SqliteStore;
+
+    let dir = common::temp_dir("async-keyed-durable");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("async-keyed-durable");
+    let collab = CollabState::new();
+    let seed_store = SqliteStore::open(&db).expect("seed store");
+    seed_store
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let open = || {
+        let store = SqliteStore::open(&db).expect("store");
+        let workspace = store.load_workspace().expect("load").expect("workspace");
+        let collab = store.load_collab().expect("load").expect("collab");
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server.enable_async_persistence();
+        server
+    };
+    let key = "8b7a6c5d-4e3f-4a2b-9c1d-000000000021";
+    let request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Async durable page", "icon": ""}).to_string()),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", key);
+
+    let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+    admin
+        .execute_batch(
+            "CREATE TRIGGER fail_outcome BEFORE INSERT ON cluster_mutations
+             WHEN NEW.mutation_id NOT LIKE 'idempotent:%'
+             BEGIN SELECT RAISE(ABORT, 'outcome failed'); END;",
+        )
+        .expect("install outcome failure");
+    let mut server = open();
+    let failed = server.handle(&request);
+    assert!(
+        !(200..300).contains(&failed.status),
+        "an async mutation whose outcome failed must not report success: {}",
+        failed.body
+    );
+    assert!(
+        server.flush_persistence().is_err(),
+        "the failed background write must be observable"
+    );
+    let persisted = SqliteStore::open(&db)
+        .expect("inspect")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Async durable page")
+            .count(),
+        0,
+        "no page should be durable after the failed transaction"
+    );
+
+    admin
+        .execute_batch("DROP TRIGGER fail_outcome;")
+        .expect("remove outcome failure");
+    let retry: ApiResponse = server.handle(&request);
+    assert!(
+        (200..300).contains(&retry.status),
+        "same-server retry after failure must create the page: {}",
+        retry.body
+    );
+    drop(server);
+    let mut restarted = open();
+    let replay: ApiResponse = restarted.handle(&request);
+    assert!(
+        (200..300).contains(&replay.status),
+        "restart replay must succeed: {}",
+        replay.body
+    );
+    drop(restarted);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Async durable page")
+            .count(),
+        1,
+        "retry must persist exactly one page"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn background_flush_reports_failed_writes_until_a_full_snapshot_recovers() {
     let (mut server, store) =
         server_with_snapshot_store(Workspace::seed("failed-worker"), CollabState::new());

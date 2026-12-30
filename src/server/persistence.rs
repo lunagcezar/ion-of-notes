@@ -87,6 +87,7 @@ struct PersistWrite {
 pub(super) struct AsyncPersist {
     tx: Option<SyncSender<PersistJob>>,
     failures: Arc<AtomicU64>,
+    failed: Arc<std::sync::atomic::AtomicBool>,
     queued: Arc<AtomicUsize>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -200,6 +201,8 @@ impl WorkspaceServer {
         let (tx, rx) = mpsc::sync_channel::<PersistJob>(PERSIST_QUEUE_CAPACITY);
         let failures = Arc::new(AtomicU64::new(0));
         let worker_failures = Arc::clone(&failures);
+        let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let worker_failed = Arc::clone(&failed);
         let queued = Arc::new(AtomicUsize::new(0));
         let worker_queue = Arc::clone(&queued);
         let handle = thread::spawn(move || {
@@ -214,6 +217,7 @@ impl WorkspaceServer {
                             Ok(()) => {
                                 if write.page_id.is_none() {
                                     failure = None;
+                                    worker_failed.store(false, Ordering::SeqCst);
                                 }
                                 if failure.is_none() {
                                     durable = Some(DurableRevision {
@@ -223,6 +227,7 @@ impl WorkspaceServer {
                             }
                             Err(error) => {
                                 failure = Some((error.kind(), error.to_string()));
+                                worker_failed.store(true, Ordering::SeqCst);
                                 worker_failures.fetch_add(1, Ordering::Relaxed);
                                 tracing::error!(%error, "background persistence failed");
                             }
@@ -234,6 +239,7 @@ impl WorkspaceServer {
                     PersistJob::Collaboration(collab, ack) => {
                         let result = stores.collab.persist(&collab);
                         if let Err(error) = &result {
+                            worker_failed.store(true, Ordering::SeqCst);
                             worker_failures.fetch_add(1, Ordering::Relaxed);
                             tracing::error!(%error, "background collaboration persistence failed");
                         }
@@ -254,9 +260,22 @@ impl WorkspaceServer {
         self.persistence.async_writer = Some(AsyncPersist {
             tx: Some(tx),
             failures,
+            failed,
             queued,
             handle: Some(handle),
         });
+    }
+
+    /// Clear a previous background failure with a full snapshot before a new
+    /// keyed mutation is admitted (spec 0724).
+    pub(super) fn prepare_keyed_mutation(&mut self) -> io::Result<()> {
+        let Some(writer) = &self.persistence.async_writer else {
+            return Ok(());
+        };
+        if !writer.failed.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        self.persist()
     }
 
     /// Confirm writes ahead of this barrier. Returns no revision if the worker
@@ -750,6 +769,14 @@ impl WorkspaceServer {
                 false
             }
         }
+    }
+
+    /// Restore the last durable state after a keyed async mutation failed and
+    /// clear the worker's failure latch with a full snapshot of that state.
+    pub(super) fn recover_failed_async_mutation(&mut self) {
+        self.reload_after_failure();
+        self.crdt.reset_all();
+        self.publish_snapshot();
     }
 
     /// Reload the durable snapshots after a failed write, when the adapters

@@ -214,6 +214,16 @@ impl WorkspaceServer {
         pipeline::check_capability(&connection, request, path, request_id)?;
         let identity = self.v2_mutation_identity(request, path, &connection, request_id)?;
         if let Some(identity) = &identity {
+            self.prepare_keyed_mutation().map_err(|error| {
+                tracing::warn!(%error, "cannot recover previous async persistence failure");
+                v2_error(
+                    503,
+                    CODE_SERVICE_UNAVAILABLE,
+                    "The previous background write could not be recovered.",
+                    request_id,
+                    None,
+                )
+            })?;
             let stored = self.load_idempotent_response(identity).map_err(|error| {
                 tracing::warn!(%error, "cannot read idempotent mutation response");
                 v2_error(
@@ -248,6 +258,19 @@ impl WorkspaceServer {
         if let Some(identity) = &identity
             && (200..300).contains(&response.status)
         {
+            if self.persistence.async_writer.is_some()
+                && let Err(error) = self.flush_persistence()
+            {
+                tracing::warn!(%error, "async keyed mutation persistence failed");
+                self.recover_failed_async_mutation();
+                return Err(v2_error(
+                    503,
+                    CODE_SERVICE_UNAVAILABLE,
+                    "The mutation outcome could not be durably confirmed.",
+                    request_id,
+                    None,
+                ));
+            }
             self.remember_idempotent_response(identity, &response, created_at)
                 .map_err(|error| {
                     tracing::warn!(%error, "cannot persist idempotent mutation response");
