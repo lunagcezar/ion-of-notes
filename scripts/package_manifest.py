@@ -132,14 +132,14 @@ def verify(out: Path, archive: Path | None) -> None:
         failures.append("SHA256SUMS does not list the exact package file set")
     if archive is not None:
         members = {}
-        if archive.name.endswith(".zip"):
+        if ".zip" in archive.name:
             with zipfile.ZipFile(archive) as zf:
                 for info in zf.infolist():
                     if info.is_dir():
                         continue
                     rel = info.filename.lstrip("./")
                     members[rel] = hashlib.sha256(zf.read(info)).hexdigest()
-        elif archive.name.endswith((".tar.gz", ".tgz")):
+        elif ".tar.gz" in archive.name or ".tgz" in archive.name:
             with tarfile.open(archive, "r:gz") as tf:
                 for member in tf.getmembers():
                     if not member.isfile():
