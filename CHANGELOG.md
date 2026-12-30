@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0710. Record the R21 storage architecture decision, deferring `ion-storage` extraction with explicit transactional/retention/conformance criteria (roadmap 0710).
+
 - Spec 0709. Expose encrypted entry conflict/stale/recovery state in the accessibility status and consolidate draft-preserving conflict/recovery UX (roadmap 0709).
 
 - Spec 0708. Add an opt-in MLS mixed-failure refresh benchmark and record 50-group debug timing/RSS measurements (roadmap 0708).
