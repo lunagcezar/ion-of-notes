@@ -79,7 +79,7 @@ pub fn window_resize_direction(bounds: Rect, pointer: Pos2) -> Option<egui::Resi
     }
 }
 
-pub(crate) fn window_resize_target(ctx: &egui::Context) -> Option<egui::ResizeDirection> {
+fn window_resize_target(ctx: &egui::Context) -> Option<egui::ResizeDirection> {
     let pointer = ctx.input(|input| {
         let viewport = input.viewport();
         if viewport.maximized == Some(true) || viewport.fullscreen == Some(true) {
@@ -124,7 +124,7 @@ pub(crate) fn render_title_bar(
             .max_rect(strip),
     );
     strip_ui.set_clip_rect(ui.clip_rect().intersect(strip));
-    strip_ui.horizontal_centered(|ui| {
+    let strip_response = strip_ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_2;
 
         // Sidebar-width container: app menu, toggle, then notifications and
@@ -241,7 +241,9 @@ pub(crate) fn render_title_bar(
                 .is_some_and(|position| position.y <= h)
         });
         let hide_tabs = view.auto_hide_tabs && focus_in_editor && !pointer_on_bar;
-        let available = (ui.available_width() - TITLE_BUTTON_SIZE - SPACE_2).max(0.0);
+        // Keep an empty grip even when the tabs fill the strip.
+        let available =
+            (ui.available_width() - TITLE_BUTTON_SIZE - SPACE_2 - WINDOW_CONTROL_WIDTH).max(0.0);
         if !hide_tabs && available > 0.0 && !view.tabs.is_empty() {
             let tab_width =
                 (view.tabs.len() as f32 * (TAB_WIDTH + TAB_GAP + SPACE_2)).min(available);
@@ -341,10 +343,26 @@ pub(crate) fn render_title_bar(
         }
         // The "+" opens the "Open in new tab…" switcher, not a blank page.
         let new_tab = glyph_button(ui, Vec2::new(TITLE_BUTTON_SIZE, h), palette, draw_plus);
+        let end = new_tab.rect.right();
         if navigation_hint(new_tab, &crate::i18n::t("open_in_new_tab")).clicked() {
             commands.push(Command::OpenNewTab);
         }
+        end
     });
+
+    let grip = Rect::from_min_max(
+        Pos2::new(strip_response.inner, strip.top()),
+        strip.right_bottom(),
+    );
+    if grip.is_positive() {
+        let drag = ui.interact(grip, ui.scope_id().with("window_drag"), Sense::DRAG);
+        if drag.drag_started_by(egui::PointerButton::Primary)
+            && window_resize_target(ui.ctx()).is_none()
+        {
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
+    }
+
     let mut controls_ui = ui.new_child(
         egui::UiBuilder::new()
             .id_salt("window_controls")

@@ -525,6 +525,91 @@ fn window_controls_touch_the_top_and_right_edges_of_the_title_bar() {
 }
 
 #[test]
+fn title_bar_clicks_dispatch_once_and_drag_starts_only_in_empty_space() {
+    use egui::{Event, PointerButton, Pos2, Rect, ViewportCommand, ViewportId, pos2};
+
+    let size = egui::vec2(1320.0, 760.0);
+    let (ctx, mut render, app) = desktop_preview_at(Workspace::seed("Chrome test"), size, None);
+    render(vec![]);
+    let controls = ion_of_notes::ui::window_controls_rect(Rect::from_min_size(
+        Pos2::ZERO,
+        egui::vec2(size.x, 36.0),
+    ));
+    let minimize = pos2(
+        controls.left() + controls.width() / 6.0,
+        controls.center().y,
+    );
+    let pointer = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    render(vec![Event::PointerMoved(minimize)]);
+    let down = render(vec![pointer(minimize, true)]);
+    assert!(
+        !down.viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::StartDrag)
+    );
+    let up = render(vec![pointer(minimize, false)]);
+    let commands = &up.viewport_output[&ViewportId::ROOT].commands;
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|command| **command == ViewportCommand::Minimized(true))
+            .count(),
+        1
+    );
+
+    let gap = pos2(1000.0, controls.center().y);
+    render(vec![Event::PointerMoved(gap)]);
+    let down = render(vec![pointer(gap, true)]);
+    assert!(
+        down.viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::StartDrag)
+    );
+    render(vec![pointer(gap, false)]);
+
+    let edge = pos2(gap.x, 2.0);
+    render(vec![Event::PointerMoved(edge)]);
+    let resize = render(vec![pointer(edge, true)]);
+    let commands = &resize.viewport_output[&ViewportId::ROOT].commands;
+    assert!(commands.contains(&ViewportCommand::BeginResize(egui::ResizeDirection::North)));
+    assert!(!commands.contains(&ViewportCommand::StartDrag));
+    render(vec![pointer(edge, false)]);
+
+    let visible = render(vec![]);
+    let add = egui_material_icons::icons::ICON_ADD.codepoint.to_string();
+    let plus = visible
+        .shapes
+        .iter()
+        .find_map(|shape| {
+            let text = text_shape(std::iter::once(&shape.shape), &add)?;
+            let center = text.pos + text.galley.rect.center().to_vec2();
+            (center.y < controls.bottom()).then_some(center)
+        })
+        .expect("new tab control");
+    render(vec![Event::PointerMoved(plus)]);
+    let down = render(vec![pointer(plus, true)]);
+    assert!(
+        !down.viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::StartDrag)
+    );
+    render(vec![pointer(plus, false)]);
+    assert!(
+        app.borrow()
+            .accessibility_tree(ctx.content_rect(), 1.0)
+            .nodes
+            .iter()
+            .any(|(_, node)| node.role() == egui::accesskit::Role::Dialog
+                && node.label() == Some("New tab"))
+    );
+}
+
+#[test]
 fn breadcrumb_chips_follow_proportional_text_and_share_a_centerline() {
     let ctx = egui::Context::default();
     let palette = Palette::for_theme(true);

@@ -1583,25 +1583,14 @@ impl eframe::App for IonOfNotesApp {
         let sidebar_width = SIDEBAR_WIDTH * sidebar_t;
         let app_bar_left = super::render::app_bar_left_width(SIDEBAR_WIDTH, sidebar_t);
 
-        // Full-width custom window chrome (tabs + window controls). The OS
-        // decorations are off, so the whole strip is a drag handle.
+        // Reserve the custom window chrome. The renderer assigns pointer
+        // ownership after it lays out the controls and draggable space.
         let title_bar = egui::Panel::top("title_bar")
             .exact_size(TITLE_BAR_HEIGHT)
             .resizable(false)
             .show_separator_line(false)
             .frame(egui::Frame::NONE.fill(palette.chrome))
-            .show(ui, |ui| {
-                let drag_rect = ui.available_rect_before_wrap();
-                let drag = ui.interact(
-                    drag_rect,
-                    egui::Id::unique("custom_title_bar_drag"),
-                    egui::Sense::DRAG,
-                );
-                if drag.drag_started() && super::render::window_resize_target(ui.ctx()).is_none() {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
-                drag_rect
-            })
+            .show(ui, |ui| ui.available_rect_before_wrap())
             .inner;
 
         ctx.data_mut(|data| {
