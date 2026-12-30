@@ -436,6 +436,54 @@ fn rest_snapshot_reseed_preserves_offline_middle_edit_across_both_ends() {
 }
 
 #[test]
+fn rest_snapshot_reseed_preserves_offline_middle_edit_past_myers_budget() {
+    use ion_of_notes::server::{ApiRequest, OWNER_TOKEN};
+
+    let mut server = WorkspaceServer::new(Workspace::seed("crdt-snapshot-distance"));
+    let page_id = server.workspace.pages[0].id.clone();
+    let block_id = "h2".to_string();
+    let (initial, _) = server.crdt_sync(&page_id, None).expect("initial sync");
+    let client = Doc::new();
+    apply(&client, &initial);
+    let offline_edit = edit(&client, &block_id, 4, " local ");
+
+    let prefix = "P".repeat(128);
+    let suffix = "S".repeat(129);
+    let desired = format!("{prefix}Overview{suffix}");
+    let mut page = server.workspace.page(&page_id).unwrap().clone();
+    page.blocks
+        .iter_mut()
+        .find(|block| block.id == block_id)
+        .expect("heading block")
+        .text = desired.clone();
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            format!("/api/pages/{page_id}"),
+            Some(serde_json::to_string(&page).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+
+    server
+        .apply_crdt_update(&page_id, &offline_edit, "m-owner")
+        .expect("retry offline middle edit after large REST reseed");
+    let expected = format!("{prefix}Over local view{suffix}");
+    let projected = server
+        .workspace
+        .page(&page_id)
+        .unwrap()
+        .blocks
+        .iter()
+        .find(|block| block.id == block_id)
+        .expect("heading block")
+        .text
+        .clone();
+    assert_eq!(projected, expected);
+}
+
+#[test]
 fn two_nodes_seed_different_revisions_without_client_id_collisions() {
     use ion_of_notes::server::OWNER_TOKEN;
 

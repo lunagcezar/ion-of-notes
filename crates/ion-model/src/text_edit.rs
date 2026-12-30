@@ -72,49 +72,22 @@ impl TextEdit {
         if replacement.delete == 0 || replacement.insert.is_empty() {
             return vec![replacement];
         }
-        let old_chars: Vec<char> = old
-            .chars()
-            .skip(replacement.at)
-            .take(replacement.delete)
-            .collect();
+        let old_chars: Vec<char> = old.chars().collect();
+        let old_slice = &old_chars[replacement.at..replacement.at + replacement.delete];
         let new_chars: Vec<char> = replacement.insert.chars().collect();
-        let Some(ops) = shortest_edit(&old_chars, &new_chars) else {
-            return vec![replacement];
-        };
-        let mut edits = Vec::new();
-        let mut old_pos = replacement.at;
-        let mut pending: Option<Self> = None;
-        let flush = |edits: &mut Vec<Self>, pending: &mut Option<Self>| {
-            if let Some(edit) = pending.take() {
-                edits.push(edit);
-            }
-        };
-        for op in ops {
-            match op {
-                DiffOp::Equal => {
-                    flush(&mut edits, &mut pending);
-                    old_pos += 1;
-                }
-                DiffOp::Delete => {
-                    let edit = pending.get_or_insert_with(|| Self {
-                        at: old_pos,
-                        delete: 0,
-                        insert: String::new(),
-                    });
-                    edit.delete += 1;
-                    old_pos += 1;
-                }
-                DiffOp::Insert(ch) => {
-                    let edit = pending.get_or_insert_with(|| Self {
-                        at: old_pos,
-                        delete: 0,
-                        insert: String::new(),
-                    });
-                    edit.insert.push(ch);
-                }
-            }
+        if let Some(ops) = shortest_edit(old_slice, &new_chars) {
+            return ops_to_edits(&ops, replacement.at);
         }
-        flush(&mut edits, &mut pending);
+        let mut edits = Vec::new();
+        let mut anchors = 0usize;
+        anchor_diff(
+            old_slice,
+            &new_chars,
+            replacement.at,
+            &mut edits,
+            MAX_ANCHOR_DEPTH,
+            &mut anchors,
+        );
         edits
     }
 
@@ -128,6 +101,242 @@ enum DiffOp {
     Equal,
     Delete,
     Insert(char),
+}
+
+fn ops_to_edits(ops: &[DiffOp], base_old: usize) -> Vec<TextEdit> {
+    let mut edits = Vec::new();
+    let mut old_pos = base_old;
+    let mut pending: Option<TextEdit> = None;
+    let flush = |edits: &mut Vec<TextEdit>, pending: &mut Option<TextEdit>| {
+        if let Some(edit) = pending.take() {
+            edits.push(edit);
+        }
+    };
+    for op in ops {
+        match op {
+            DiffOp::Equal => {
+                flush(&mut edits, &mut pending);
+                old_pos += 1;
+            }
+            DiffOp::Delete => {
+                let edit = pending.get_or_insert_with(|| TextEdit {
+                    at: old_pos,
+                    delete: 0,
+                    insert: String::new(),
+                });
+                edit.delete += 1;
+                old_pos += 1;
+            }
+            DiffOp::Insert(ch) => {
+                let edit = pending.get_or_insert_with(|| TextEdit {
+                    at: old_pos,
+                    delete: 0,
+                    insert: String::new(),
+                });
+                edit.insert.push(*ch);
+            }
+        }
+    }
+    flush(&mut edits, &mut pending);
+    edits
+}
+
+const MAX_ANCHOR_DEPTH: usize = 16;
+const MAX_ANCHORS: usize = 64;
+
+/// Hierarchical fallback for changes outside the Myers distance budget.
+///
+/// Trim common edges and recursively preserve the longest unchanged internal
+/// substring before replacing only unmatched regions. This keeps unchanged
+/// CRDT item identities for large prefix/suffix edits without increasing the
+/// bounded Myers trace (spec 0732).
+fn anchor_diff(
+    old: &[char],
+    new: &[char],
+    base_old: usize,
+    edits: &mut Vec<TextEdit>,
+    depth: usize,
+    anchors: &mut usize,
+) {
+    if old.is_empty() {
+        if !new.is_empty() {
+            edits.push(TextEdit {
+                at: base_old,
+                delete: 0,
+                insert: new.iter().collect(),
+            });
+        }
+        return;
+    }
+    if new.is_empty() {
+        edits.push(TextEdit {
+            at: base_old,
+            delete: old.len(),
+            insert: String::new(),
+        });
+        return;
+    }
+    let mut prefix = 0;
+    while prefix < old.len() && prefix < new.len() && old[prefix] == new[prefix] {
+        prefix += 1;
+    }
+    let mut suffix = 0;
+    while suffix < old.len().saturating_sub(prefix)
+        && suffix < new.len().saturating_sub(prefix)
+        && old[old.len() - 1 - suffix] == new[new.len() - 1 - suffix]
+    {
+        suffix += 1;
+    }
+    let old_mid = &old[prefix..old.len() - suffix];
+    let new_mid = &new[prefix..new.len() - suffix];
+    let mid_base = base_old + prefix;
+    if old_mid.is_empty() {
+        if !new_mid.is_empty() {
+            edits.push(TextEdit {
+                at: mid_base,
+                delete: 0,
+                insert: new_mid.iter().collect(),
+            });
+        }
+        return;
+    }
+    if new_mid.is_empty() {
+        edits.push(TextEdit {
+            at: mid_base,
+            delete: old_mid.len(),
+            insert: String::new(),
+        });
+        return;
+    }
+    if let Some(ops) = shortest_edit(old_mid, new_mid) {
+        edits.extend(ops_to_edits(&ops, mid_base));
+        return;
+    }
+    if depth == 0 || *anchors >= MAX_ANCHORS {
+        edits.push(TextEdit {
+            at: mid_base,
+            delete: old_mid.len(),
+            insert: new_mid.iter().collect(),
+        });
+        return;
+    }
+    let Some((old_at, new_at, length)) = longest_common_substring(old_mid, new_mid) else {
+        edits.push(TextEdit {
+            at: mid_base,
+            delete: old_mid.len(),
+            insert: new_mid.iter().collect(),
+        });
+        return;
+    };
+    if length == 0 {
+        edits.push(TextEdit {
+            at: mid_base,
+            delete: old_mid.len(),
+            insert: new_mid.iter().collect(),
+        });
+        return;
+    }
+    *anchors += 1;
+    anchor_diff(
+        &old_mid[..old_at],
+        &new_mid[..new_at],
+        mid_base,
+        edits,
+        depth.saturating_sub(1),
+        anchors,
+    );
+    anchor_diff(
+        &old_mid[old_at + length..],
+        &new_mid[new_at + length..],
+        mid_base + old_at + length,
+        edits,
+        depth.saturating_sub(1),
+        anchors,
+    );
+}
+
+struct SuffixState {
+    next: std::collections::HashMap<char, usize>,
+    link: isize,
+    len: usize,
+    first_pos: usize,
+}
+
+fn longest_common_substring(old: &[char], new: &[char]) -> Option<(usize, usize, usize)> {
+    if old.is_empty() || new.is_empty() {
+        return None;
+    }
+    let mut states = vec![SuffixState {
+        next: std::collections::HashMap::new(),
+        link: -1,
+        len: 0,
+        first_pos: 0,
+    }];
+    let mut last = 0usize;
+    for (pos, &ch) in new.iter().enumerate() {
+        let cur = states.len();
+        let cur_len = states[last].len + 1;
+        states.push(SuffixState {
+            next: std::collections::HashMap::new(),
+            link: 0,
+            len: cur_len,
+            first_pos: pos,
+        });
+        let mut p = last as isize;
+        while p >= 0 && !states[p as usize].next.contains_key(&ch) {
+            states[p as usize].next.insert(ch, cur);
+            p = states[p as usize].link;
+        }
+        if p < 0 {
+            states[cur].link = 0;
+        } else {
+            let q = states[p as usize].next[&ch];
+            if states[p as usize].len + 1 == states[q].len {
+                states[cur].link = q as isize;
+            } else {
+                let clone_len = states[p as usize].len + 1;
+                let clone_next = states[q].next.clone();
+                let clone_link = states[q].link;
+                let clone_first = states[q].first_pos;
+                let clone = states.len();
+                states.push(SuffixState {
+                    next: clone_next,
+                    link: clone_link,
+                    len: clone_len,
+                    first_pos: clone_first,
+                });
+                while p >= 0 && states[p as usize].next.get(&ch) == Some(&q) {
+                    states[p as usize].next.insert(ch, clone);
+                    p = states[p as usize].link;
+                }
+                states[q].link = clone as isize;
+                states[cur].link = clone as isize;
+            }
+        }
+        last = cur;
+    }
+    let mut state = 0usize;
+    let mut length = 0usize;
+    let mut best = (0usize, 0usize, 0usize);
+    for (index, &ch) in old.iter().enumerate() {
+        while state != 0 && !states[state].next.contains_key(&ch) {
+            state = states[state].link as usize;
+            length = length.min(states[state].len);
+        }
+        if let Some(&next) = states[state].next.get(&ch) {
+            state = next;
+            length += 1;
+        } else {
+            state = 0;
+            length = 0;
+        }
+        if length > best.2 {
+            let new_start = states[state].first_pos + 1 - length;
+            let old_start = index + 1 - length;
+            best = (old_start, new_start, length);
+        }
+    }
+    (best.2 > 0).then_some(best)
 }
 
 // The search trace stores at most 257 rows of 514 offsets (about 1 MiB

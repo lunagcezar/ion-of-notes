@@ -875,6 +875,32 @@ fn diff_detects_a_comment_state_change_outside_the_page_tree() {
 }
 
 #[test]
+fn block_plain_text_editability_preserves_rich_content() {
+    use ion_of_notes::model::RichText;
+    let plain = Block::new("plain", BlockKind::Paragraph, "Plain");
+    assert!(plain.supports_plain_text_editing());
+
+    let mut bold = Block::new("bold", BlockKind::Paragraph, "Bold");
+    let mut span = RichText::text("Bold");
+    span.annotations_mut().bold = true;
+    bold.rich_text = vec![span];
+    assert!(!bold.supports_plain_text_editing());
+
+    let mut linked = Block::new("link", BlockKind::Paragraph, "Link");
+    linked.rich_text = vec![RichText::with_link("Link", "https://example.com")];
+    assert!(!linked.supports_plain_text_editing());
+
+    let mut multiple = Block::new("multiple", BlockKind::Paragraph, "Two spans");
+    multiple.rich_text = vec![RichText::text("Two "), RichText::text("spans")];
+    assert!(!multiple.supports_plain_text_editing());
+
+    let mut equation = Block::new("equation", BlockKind::Paragraph, "x");
+    equation.rich_text = vec![RichText::equation("x")];
+    assert!(!equation.supports_plain_text_editing());
+    assert!(!Block::new("divider", BlockKind::Divider, "").supports_plain_text_editing());
+}
+
+#[test]
 fn text_diff_preserves_common_segments_and_unicode() {
     use ion_of_notes::model::TextEdit;
     fn apply(old: &str, edits: &[TextEdit]) -> String {
@@ -905,6 +931,43 @@ fn text_diff_preserves_common_segments_and_unicode() {
     assert_eq!(edits[0].insert, "Server ");
     assert_eq!(edits[1].at, 8);
     assert_eq!(edits[1].insert, " end");
+}
+
+#[test]
+fn text_diff_preserves_anchor_across_edit_distance_boundary() {
+    use ion_of_notes::model::TextEdit;
+    fn apply(old: &str, edits: &[TextEdit]) -> String {
+        let mut chars: Vec<char> = old.chars().collect();
+        for edit in edits.iter().rev() {
+            chars.splice(edit.at..edit.at + edit.delete, edit.insert.chars());
+        }
+        chars.into_iter().collect()
+    }
+    for (prefix_len, suffix_len) in [(127, 128), (128, 128), (128, 129), (200, 200)] {
+        let prefix = "P".repeat(prefix_len);
+        let suffix = "S".repeat(suffix_len);
+        let old = "Overview";
+        let new = format!("{prefix}{old}{suffix}");
+        let edits = TextEdit::diff_between(old, &new);
+        assert_eq!(apply(old, &edits), new);
+        assert_eq!(
+            edits.len(),
+            2,
+            "distance {} must preserve the unchanged Overview anchor: {edits:?}",
+            prefix_len + suffix_len
+        );
+        assert!(edits.iter().all(|edit| edit.delete == 0));
+        assert_eq!(edits[0].at, 0);
+        assert_eq!(edits[0].insert, prefix);
+        assert_eq!(edits[1].at, old.chars().count());
+        assert_eq!(edits[1].insert, suffix);
+    }
+    let old = "Ação 😀 alpha beta gamma fim";
+    let new = format!("{}{}{}", "界".repeat(160), old, "ç".repeat(170));
+    let edits = TextEdit::diff_between(old, &new);
+    assert_eq!(apply(old, &edits), new);
+    assert_eq!(edits.len(), 2);
+    assert!(edits.iter().all(|edit| edit.delete == 0));
 }
 
 #[test]
