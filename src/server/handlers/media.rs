@@ -259,6 +259,16 @@ impl WorkspaceServer {
                 page_id: page_opt.map(str::to_string),
             };
             self.workspace.file_uploads.push(upload.clone());
+            let response = serde_json::json!({
+                "id": id,
+                "name": name,
+                "mime": validated.mime,
+                "extension": validated.extension,
+                "size": size,
+                "stream_url": format!("/api/v2/media/blob/{id}"),
+                "file_upload": upload,
+            });
+            self.prepare_mutation_response(201, &response);
             if let Err(error) = self.write(ChangeOp::Create, "__media__") {
                 self.workspace.file_uploads.retain(|upload| upload.id != id);
                 let _ = self.remove_upload_content(&id);
@@ -273,18 +283,7 @@ impl WorkspaceServer {
             self.notify(super::super::events::DomainEvent::FileUploadCompleted {
                 upload_id: id.clone(),
             });
-            return ok(json(
-                201,
-                Envelope::ok(serde_json::json!({
-                    "id": id,
-                    "name": name,
-                    "mime": validated.mime,
-                    "extension": validated.extension,
-                    "size": size,
-                    "stream_url": format!("/api/v2/media/blob/{id}"),
-                    "file_upload": upload,
-                })),
-            ));
+            return ok(json(201, Envelope::ok(response)));
         }
         if request.method == Method::Get
             && let Some(id) = path.strip_prefix("/api/v2/media/")
@@ -416,6 +415,7 @@ impl WorkspaceServer {
             page_id: asset.page_id.clone(),
         };
         self.workspace.assets.push(asset);
+        self.prepare_mutation_response(201, &descriptor);
         if let Err(error) = self.write(ChangeOp::Create, "__media__") {
             if let Some(id) = self
                 .workspace

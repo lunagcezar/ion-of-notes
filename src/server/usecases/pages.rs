@@ -91,6 +91,7 @@ pub(in crate::server) fn update_page(
     }
     let actor = server.current_actor();
     server.collab.record_version(&page, &actor);
+    server.prepare_mutation_response(200, &page);
     server
         .write_page(ChangeOp::Update, id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
@@ -144,6 +145,7 @@ pub(in crate::server) fn move_page(
     let actor = server.current_actor();
     let _ = existing;
     server.collab.record_version(&moved, &actor);
+    server.prepare_mutation_response(200, &moved);
     server
         .write(ChangeOp::Update, id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
@@ -162,6 +164,7 @@ pub(in crate::server) fn delete_page(
         .workspace
         .remove_page(id)
         .map_err(|error| UseCaseError::NotFound(error.to_string()))?;
+    server.prepare_mutation_response(200, &removed);
     server
         .write(ChangeOp::Delete, id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;

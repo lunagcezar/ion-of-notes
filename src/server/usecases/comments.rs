@@ -86,6 +86,7 @@ pub(in crate::server) fn create_comment(
         reactions: Vec::new(),
     };
     server.workspace.comments.push(comment.clone());
+    server.prepare_mutation_response(201, &comment);
     server
         .write(ChangeOp::Create, &page_id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
@@ -136,6 +137,7 @@ pub(in crate::server) fn update_comment(
         comment.last_edited_time = now_iso();
         comment.clone()
     };
+    server.prepare_mutation_response(200, &dto);
     server
         .write(ChangeOp::Update, "__comment__")
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
@@ -195,6 +197,7 @@ pub(in crate::server) fn update_comment_state(
         }
         comment.clone()
     };
+    server.prepare_mutation_response(200, &dto);
     server
         .write(ChangeOp::Update, &page_id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
@@ -235,6 +238,7 @@ pub(in crate::server) fn delete_comment(
         return Err(UseCaseError::NotFound("comment not found".to_string()));
     };
     let comment = server.workspace.comments.remove(index);
+    server.prepare_mutation_response(200, &comment);
     server
         .write(ChangeOp::Delete, "__comment__")
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;

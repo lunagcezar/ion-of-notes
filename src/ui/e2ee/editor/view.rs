@@ -145,16 +145,16 @@ impl Editor {
                         ui.heading(ui_text("Resolve encrypted page conflict"));
                         ui.horizontal_wrapped(|ui| {
                             if ui.button(ui_text("Compare versions")).clicked() {
-                                self.conflict_compare = !self.conflict_compare;
+                                self.toggle_conflict_compare();
                             }
                             if ui
                                 .add_enabled(
-                                    unlocked && self.job.is_none(),
+                                    self.can_save_as_private_copy(unlocked),
                                     egui::Button::new(ui_text("Save draft as new page")),
                                 )
                                 .clicked()
                             {
-                                self.save_conflict_draft_as_new_page(now);
+                                self.save_conflict_draft_as_new_page(now, unlocked);
                             }
                             if ui
                                 .add_enabled(
@@ -163,7 +163,7 @@ impl Editor {
                                 )
                                 .clicked()
                             {
-                                self.confirm_reload = true;
+                                self.request_reload_conflict_remote_version();
                             }
                         });
                         if self.confirm_reload {
@@ -178,10 +178,10 @@ impl Editor {
                                     )
                                     .clicked()
                                 {
-                                    self.reload_conflict_remote_version();
+                                    self.confirm_reload_conflict_remote_version();
                                 }
                                 if ui.button(ui_text("Cancel")).clicked() {
-                                    self.confirm_reload = false;
+                                    self.cancel_reload_conflict_remote_version();
                                 }
                             });
                         }
@@ -436,12 +436,7 @@ fn render_page(ui: &mut egui::Ui, page: &mut Page) -> bool {
 
 fn render_text_block(ui: &mut egui::Ui, page_id: &str, block: &mut Block) -> bool {
     let mut text = block.plain_text();
-    if block.rich_text.len() > 1
-        || block
-            .rich_text
-            .first()
-            .is_some_and(|span| !span.is_plain_text())
-    {
+    if !block.supports_plain_text_editing() {
         ui.label(text);
         return false;
     }

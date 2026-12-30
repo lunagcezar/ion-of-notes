@@ -74,7 +74,7 @@ impl<A: RequestTransport> Client<A> {
     }
 
     fn video_upload_request(
-        &self,
+        &mut self,
         bytes: &[u8],
         page_id: Option<&str>,
     ) -> Result<ApiRequest, ClientError> {

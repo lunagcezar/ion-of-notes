@@ -6,8 +6,9 @@
 //! server and, later, a remote transport.
 
 use ion_contract::{
-    API_VERSION, AUTH_HEADER, ApiError, ApiRequest, Envelope, IDEMPOTENCY_HEADER, ListResponse,
-    Method, RequestTransport, VERSION_HEADER, new_idempotency_key, url_encode,
+    API_VERSION, AUTH_HEADER, ApiError, ApiRequest, CODE_MUTATION_RESPONSE_UNAVAILABLE, Envelope,
+    IDEMPOTENCY_HEADER, ListResponse, Method, RequestTransport, VERSION_HEADER,
+    new_idempotency_key, url_encode,
 };
 use ion_model::{
     BlockChildrenRequest, BlockDto, BlockInput, DataSource, DataSourceInput, Database,
@@ -27,6 +28,12 @@ pub enum ClientError {
     NotFound(String),
     MissingToken,
     Realtime(String),
+    /// The mutation committed but its original typed response is unavailable.
+    CommittedWithoutResponse {
+        mutation_id: String,
+        workspace_revision: u64,
+        collaboration_revision: u64,
+    },
 }
 
 impl fmt::Display for ClientError {
@@ -43,6 +50,14 @@ impl fmt::Display for ClientError {
             ClientError::NotFound(id) => write!(f, "not found: {id}"),
             ClientError::MissingToken => write!(f, "v2 request requires a bearer token"),
             ClientError::Realtime(message) => write!(f, "real-time error: {message}"),
+            ClientError::CommittedWithoutResponse {
+                mutation_id,
+                workspace_revision,
+                ..
+            } => write!(
+                f,
+                "mutation {mutation_id} committed at workspace revision {workspace_revision}, but its response is unavailable"
+            ),
         }
     }
 }
@@ -57,6 +72,24 @@ impl std::error::Error for ClientError {}
 
 pub fn v2_response_error(status: u16, body: String) -> ClientError {
     match serde_json::from_str::<ApiError>(&body) {
+        Ok(error) if status == 410 && error.code == CODE_MUTATION_RESPONSE_UNAVAILABLE => {
+            let data = error.additional_data.as_ref();
+            ClientError::CommittedWithoutResponse {
+                mutation_id: data
+                    .and_then(|value| value.get("mutation_id"))
+                    .and_then(|value| value.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                workspace_revision: data
+                    .and_then(|value| value.get("workspace_revision"))
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or_default(),
+                collaboration_revision: data
+                    .and_then(|value| value.get("collaboration_revision"))
+                    .and_then(|value| value.as_u64())
+                    .unwrap_or_default(),
+            }
+        }
         Ok(error) => ClientError::Api(Box::new(error)),
         Err(_) => ClientError::Http(status, body),
     }
@@ -75,11 +108,18 @@ pub use retry::{RetryDecision, RetryPolicy};
 pub struct Client<A> {
     api: A,
     token: Option<String>,
+    /// Idempotency keys retained for pending/uncertain mutations so a user
+    /// retry of the same intent reuses the original identity (spec 0736).
+    pending_mutations: std::collections::BTreeMap<String, String>,
 }
 
 impl<A: RequestTransport> Client<A> {
     pub fn new(api: A) -> Self {
-        Self { api, token: None }
+        Self {
+            api,
+            token: None,
+            pending_mutations: std::collections::BTreeMap::new(),
+        }
     }
 
     /// Build a client that sends the v2 version and bearer headers.
@@ -87,6 +127,7 @@ impl<A: RequestTransport> Client<A> {
         Self {
             api,
             token: Some(token.into()),
+            pending_mutations: std::collections::BTreeMap::new(),
         }
     }
 
@@ -109,24 +150,52 @@ impl<A: RequestTransport> Client<A> {
         self.token.as_deref()
     }
 
+    fn mutation_fingerprint(method: Method, path: &str, body: Option<&str>) -> String {
+        format!("{}|{}|{}", method.as_str(), path, body.unwrap_or_default())
+    }
+
     pub fn v2_request(
-        &self,
+        &mut self,
         method: Method,
         path: impl Into<String>,
         body: Option<String>,
     ) -> Result<ApiRequest, ClientError> {
+        let path = path.into();
         // A local `NoAuthStore` server resolves the in-process owner without a
         // token. Remote and production clients still attach their bearer
         // token; the server decides whether one is required (spec-175).
-        let mut request =
-            ApiRequest::new(method, path, body).with_header(VERSION_HEADER, API_VERSION);
+        let mut request = ApiRequest::new(method, path.clone(), body.clone())
+            .with_header(VERSION_HEADER, API_VERSION);
         if method != Method::Get {
-            request = request.with_header(IDEMPOTENCY_HEADER, new_idempotency_key());
+            let fingerprint = Self::mutation_fingerprint(method, &path, body.as_deref());
+            let key = self
+                .pending_mutations
+                .get(&fingerprint)
+                .cloned()
+                .unwrap_or_else(|| {
+                    let key = new_idempotency_key();
+                    self.pending_mutations.insert(fingerprint, key.clone());
+                    key
+                });
+            request = request.with_header(IDEMPOTENCY_HEADER, key);
         }
         if let Some(token) = &self.token {
             request = request.with_header(AUTH_HEADER, format!("Bearer {token}"));
         }
         Ok(request)
+    }
+
+    fn finish_mutation_identity(&mut self, request: &ApiRequest, status: u16) {
+        if request.method == Method::Get {
+            return;
+        }
+        let keep = status == 410 || status == 429 || (500..=599).contains(&status);
+        if keep {
+            return;
+        }
+        let fingerprint =
+            Self::mutation_fingerprint(request.method, &request.path, request.body.as_deref());
+        self.pending_mutations.remove(&fingerprint);
     }
 
     pub fn call<T: DeserializeOwned>(&mut self, mut request: ApiRequest) -> Result<T, ClientError> {
@@ -151,6 +220,7 @@ impl<A: RequestTransport> Client<A> {
 
     pub fn call_v2<T: DeserializeOwned>(&mut self, request: ApiRequest) -> Result<T, ClientError> {
         let response = self.api.handle(&request);
+        self.finish_mutation_identity(&request, response.status);
         if !(200..300).contains(&response.status) {
             return Err(v2_response_error(response.status, response.body));
         }

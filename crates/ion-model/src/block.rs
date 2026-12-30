@@ -384,6 +384,30 @@ impl Block {
         self.rich_text = vec![RichText::text(self.text.clone())];
     }
 
+    /// Whether the simplified plain-text editor can safely edit this block
+    /// without discarding rich-text structure or formatting (spec 0728).
+    pub fn supports_plain_text_editing(&self) -> bool {
+        if self.kind == BlockKind::Divider || !BlockKind::all().contains(&self.kind) {
+            return false;
+        }
+        match self.rich_text.as_slice() {
+            [] => true,
+            [
+                RichText::Text {
+                    text,
+                    annotations,
+                    href,
+                    ..
+                },
+            ] => {
+                text.link.is_none()
+                    && href.is_none()
+                    && *annotations == super::rich_text::Annotations::default()
+            }
+            _ => false,
+        }
+    }
+
     pub fn has_children(&self) -> bool {
         !self.children.is_empty()
     }

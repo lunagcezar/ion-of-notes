@@ -295,6 +295,7 @@ impl Editor {
                             id: block.id.clone(),
                             kind: block.kind,
                             text: block.plain_text(),
+                            editable: entry.editable() && block.supports_plain_text_editing(),
                         })
                         .collect(),
                     editable: entry.editable(),
@@ -338,6 +339,9 @@ impl Editor {
             status,
             dirty: self.dirty(),
             conflict: self.has_conflict() && self.job.is_none(),
+            conflict_compare: self.conflict_compare,
+            confirm_reload: self.confirm_reload,
+            can_save_as_copy: self.can_save_as_private_copy(unlocked),
             can_save: self.can_save(),
             job_active: self.job.is_some(),
         }
@@ -425,10 +429,18 @@ impl Editor {
                 else {
                     return false;
                 };
+                if !block.supports_plain_text_editing() {
+                    return false;
+                }
                 if block.plain_text() == text {
                     false
                 } else {
-                    block.apply_plain_text(text.to_string());
+                    if let Some(span) = block.rich_text.first_mut() {
+                        span.set_plain_text(text);
+                        block.text = text.to_string();
+                    } else {
+                        block.apply_plain_text(text.to_string());
+                    }
                     true
                 }
             }
@@ -488,19 +500,30 @@ impl Editor {
         self.pages.as_mut()?.get_mut(self.selected)
     }
 
-    pub(in crate::ui) fn save_conflict_draft_as_new_page(&mut self, now: f64) {
-        if self.job.is_some() || !self.has_conflict() {
-            return;
+    pub(in crate::ui) fn can_save_as_private_copy(&self, unlocked: bool) -> bool {
+        unlocked
+            && self.job.is_none()
+            && self.has_conflict()
+            && self.selected_entry().is_some_and(Entry::has_draft)
+    }
+
+    pub(in crate::ui) fn save_conflict_draft_as_new_page(
+        &mut self,
+        now: f64,
+        unlocked: bool,
+    ) -> bool {
+        if !self.can_save_as_private_copy(unlocked) {
+            return false;
         }
         let Some(entry) = self.entry() else {
-            return;
+            return false;
         };
         let mut copy = entry.page.clone();
         copy.id = uuid::Uuid::new_v4().to_string();
         entry.page = entry.remote.clone();
         entry.state = EntryState::Current;
         let Some(pages) = self.pages.as_mut() else {
-            return;
+            return false;
         };
         let index = pages.len();
         pages.push(Entry::draft(copy));
@@ -510,14 +533,31 @@ impl Editor {
         self.error = None;
         self.conflict_compare = false;
         self.confirm_reload = false;
+        true
     }
 
-    pub(in crate::ui) fn reload_conflict_remote_version(&mut self) {
+    pub(in crate::ui) fn toggle_conflict_compare(&mut self) -> bool {
         if self.job.is_some() || !self.has_conflict() {
-            return;
+            return false;
+        }
+        self.conflict_compare = !self.conflict_compare;
+        true
+    }
+
+    pub(in crate::ui) fn request_reload_conflict_remote_version(&mut self) -> bool {
+        if self.job.is_some() || !self.has_conflict() || self.confirm_reload {
+            return false;
+        }
+        self.confirm_reload = true;
+        true
+    }
+
+    pub(in crate::ui) fn confirm_reload_conflict_remote_version(&mut self) -> bool {
+        if self.job.is_some() || !self.has_conflict() || !self.confirm_reload {
+            return false;
         }
         let Some(entry) = self.entry() else {
-            return;
+            return false;
         };
         entry.page = entry.remote.clone();
         entry.state = EntryState::Current;
@@ -525,6 +565,15 @@ impl Editor {
         self.dirty_since = None;
         self.conflict_compare = false;
         self.confirm_reload = false;
+        true
+    }
+
+    pub(in crate::ui) fn cancel_reload_conflict_remote_version(&mut self) -> bool {
+        if !self.confirm_reload {
+            return false;
+        }
+        self.confirm_reload = false;
+        true
     }
 }
 
@@ -532,6 +581,7 @@ pub(in crate::ui) struct EncryptedAccessibilityBlock {
     pub id: String,
     pub kind: BlockKind,
     pub text: String,
+    pub editable: bool,
 }
 
 pub(in crate::ui) struct EncryptedAccessibilityPage {
@@ -553,6 +603,9 @@ pub(in crate::ui) struct EncryptedEditorAccessibility {
     pub status: String,
     pub dirty: bool,
     pub conflict: bool,
+    pub conflict_compare: bool,
+    pub confirm_reload: bool,
+    pub can_save_as_copy: bool,
     pub can_save: bool,
     pub job_active: bool,
 }

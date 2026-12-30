@@ -156,6 +156,7 @@ impl WorkspaceServer {
                 page_id: input.page_id,
             };
             self.workspace.file_uploads.push(upload.clone());
+            self.prepare_mutation_response(201, &upload);
             if let Err(error) = self.write(ChangeOp::Create, "__file_upload__") {
                 return fail(v2_error(
                     500,
@@ -281,6 +282,7 @@ impl WorkspaceServer {
                     upload.last_edited_time = now_iso();
                     upload.clone()
                 };
+                self.prepare_mutation_response(200, &dto);
                 if let Err(error) = self.write(ChangeOp::Update, "__file_upload__") {
                     return fail(v2_error(
                         500,
@@ -378,6 +380,7 @@ impl WorkspaceServer {
                     upload.last_edited_time = now_iso();
                     upload.clone()
                 };
+                self.prepare_mutation_response(200, &dto);
                 if let Err(error) = self.write(ChangeOp::Update, "__file_upload__") {
                     return fail(v2_error(
                         500,

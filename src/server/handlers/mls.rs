@@ -200,6 +200,12 @@ impl WorkspaceServer {
             }
         };
         let response = page.and_then(|page| shared_page(&candidate, page));
+        self.prepare_mutation_response(
+            200,
+            &MlsMutationResult {
+                page: response.clone(),
+            },
+        );
         let event = self.access_changed_event("encrypted MLS state changed");
         self.commit_collab_candidate(candidate, event)
             .map_err(|error| HandlerError::internal(error.to_string()))?;

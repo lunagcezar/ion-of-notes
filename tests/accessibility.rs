@@ -408,7 +408,8 @@ fn accessibility_represents_encrypted_editor_projection_and_actions() {
     use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
     use ion_of_notes::e2ee::initialize_e2ee_workspace;
     use ion_of_notes::model::{
-        Block, BlockKind, EncryptedE2eePageInput, Page, derive_page_key, encrypt_page_content,
+        Block, BlockKind, EncryptedE2eePageInput, Page, RichText, derive_page_key,
+        encrypt_page_content,
     };
     use std::sync::Arc;
 
@@ -427,11 +428,19 @@ fn accessibility_represents_encrypted_editor_projection_and_actions() {
     )
     .unwrap();
     let mut page = Page::new("encrypted-page", "Encrypted initial title", "");
-    page.blocks = vec![Block::new(
-        "encrypted-block",
-        BlockKind::Paragraph,
-        "Encrypted body text",
-    )];
+    let mut formatted = Block::new("formatted-block", BlockKind::Paragraph, "Bold text");
+    let mut bold = RichText::text("Bold ");
+    bold.annotations_mut().bold = true;
+    formatted.rich_text = vec![bold, RichText::text("text")];
+    formatted.text = "Bold text".into();
+    page.blocks = vec![
+        Block::new(
+            "encrypted-block",
+            BlockKind::Paragraph,
+            "Encrypted body text",
+        ),
+        formatted,
+    ];
     let page_key =
         derive_page_key(&setup.content_key, "accessibility-e2ee", "encrypted-page").unwrap();
     client
@@ -508,6 +517,28 @@ fn accessibility_represents_encrypted_editor_projection_and_actions() {
         }),
         "encrypted dirty status must be exposed"
     );
+    let formatted = find_value(&updated, Role::MultilineTextInput, "Bold text");
+    let formatted_node = &updated
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == formatted)
+        .unwrap()
+        .1;
+    assert!(
+        formatted_node.is_read_only(),
+        "formatted rich text must remain read-only"
+    );
+    assert!(!formatted_node.supports_action(Action::SetValue));
+    assert!(
+        !app.apply_accessibility_action(
+            &set_value(formatted, "Changed rich text"),
+            CONTENT,
+            1.0,
+            &ctx
+        ),
+        "accessibility must not replace formatted rich text"
+    );
+    find_value(&tree(&app), Role::MultilineTextInput, "Bold text");
     let save = find_label(&updated, Role::Button, "Save encrypted page").0;
     let (locked_tab, locked_tab_node) = find_label(&updated, Role::Button, "Locked encrypted page");
     assert!(locked_tab_node.is_disabled());

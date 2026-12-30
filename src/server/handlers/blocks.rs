@@ -151,6 +151,9 @@ impl WorkspaceServer {
                     }
                 }
                 self.workspace.blocks_changed();
+                let items: Vec<BlockDto> =
+                    created.iter().map(|block| block.to_dto(&page_id)).collect();
+                self.prepare_mutation_response(200, &items);
                 if let Err(error) = self.write_page(ChangeOp::Update, &page_id) {
                     return fail(v2_error(
                         500,
@@ -160,8 +163,6 @@ impl WorkspaceServer {
                         None,
                     ));
                 }
-                let items: Vec<BlockDto> =
-                    created.iter().map(|block| block.to_dto(&page_id)).collect();
                 ok(json(200, Envelope::ok(items)))
             }
             (Method::Patch, false) => {
@@ -239,6 +240,7 @@ impl WorkspaceServer {
                         &edit,
                     );
                 }
+                self.prepare_mutation_response(200, &dto);
                 if let Err(error) = self.write_block(ChangeOp::Update, &page_id, id) {
                     return fail(v2_error(
                         500,
@@ -277,6 +279,7 @@ impl WorkspaceServer {
                     block.last_edited_by = Some(actor);
                     block.to_dto(&page_id)
                 };
+                self.prepare_mutation_response(200, &dto);
                 if let Err(error) = self.write_block(ChangeOp::Update, &page_id, id) {
                     return fail(v2_error(
                         500,

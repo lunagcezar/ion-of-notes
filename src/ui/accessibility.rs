@@ -79,8 +79,11 @@ enum Target {
     EncryptedSave,
     EncryptedTitle { page_id: String },
     EncryptedBlock { page_id: String, block_id: String },
+    EncryptedConflictCompare,
     EncryptedConflictSaveNew,
     EncryptedConflictReload,
+    EncryptedConflictConfirmReload,
+    EncryptedConflictCancelReload,
     EncryptedRecoverDevice { page_id: String, device_id: String },
 }
 
@@ -273,7 +276,15 @@ fn block_height(block: &crate::model::Block) -> f32 {
 fn find_block_text(blocks: &mut [crate::model::Block], id: &str, text: &str) -> bool {
     for block in blocks {
         if block.id == id {
-            block.apply_plain_text(text);
+            if !block.supports_plain_text_editing() {
+                return false;
+            }
+            if let Some(span) = block.rich_text.first_mut() {
+                span.set_plain_text(text);
+                block.text = text.to_string();
+            } else {
+                block.apply_plain_text(text);
+            }
             return true;
         }
         if find_block_text(&mut block.children, id, text) {
@@ -566,16 +577,45 @@ impl IonOfNotesApp {
                 ctx.request_repaint();
                 return true;
             }
+            (Action::Click, Target::EncryptedConflictCompare) => {
+                let changed = self.e2ee.editor.toggle_conflict_compare();
+                if changed {
+                    ctx.request_repaint();
+                }
+                return changed;
+            }
             (Action::Click, Target::EncryptedConflictSaveNew) => {
                 let now = ctx.input(|input| input.time);
-                self.e2ee.editor.save_conflict_draft_as_new_page(now);
-                ctx.request_repaint();
-                return true;
+                let unlocked = self.e2ee.unlocked();
+                let changed = self
+                    .e2ee
+                    .editor
+                    .save_conflict_draft_as_new_page(now, unlocked);
+                if changed {
+                    ctx.request_repaint();
+                }
+                return changed;
             }
             (Action::Click, Target::EncryptedConflictReload) => {
-                self.e2ee.editor.reload_conflict_remote_version();
-                ctx.request_repaint();
-                return true;
+                let changed = self.e2ee.editor.request_reload_conflict_remote_version();
+                if changed {
+                    ctx.request_repaint();
+                }
+                return changed;
+            }
+            (Action::Click, Target::EncryptedConflictConfirmReload) => {
+                let changed = self.e2ee.editor.confirm_reload_conflict_remote_version();
+                if changed {
+                    ctx.request_repaint();
+                }
+                return changed;
+            }
+            (Action::Click, Target::EncryptedConflictCancelReload) => {
+                let changed = self.e2ee.editor.cancel_reload_conflict_remote_version();
+                if changed {
+                    ctx.request_repaint();
+                }
+                return changed;
             }
             (Action::Click, Target::EncryptedRecoverDevice { page_id, device_id }) => {
                 self.apply_encrypted_editor_intent(
@@ -1147,7 +1187,8 @@ impl IonOfNotesApp {
                     }
                     _ => {
                         let label = format!("{kind_label} block");
-                        let id = if page_editable {
+                        let block_editable = page_editable && block.supports_plain_text_editing();
+                        let id = if block_editable {
                             tree.action_with(
                                 ActionSpec {
                                     key: &key,
@@ -1177,7 +1218,7 @@ impl IonOfNotesApp {
                             .iter_mut()
                             .find(|(candidate, _)| *candidate == id)
                         {
-                            if page_editable {
+                            if block_editable {
                                 node.set_value(block.text.as_str());
                             } else {
                                 node.set_read_only();
@@ -1501,7 +1542,7 @@ impl IonOfNotesApp {
                     continue;
                 }
                 let label = format!("{} block", block.kind.label());
-                let block_id = if page.editable {
+                let block_id = if block.editable {
                     tree.action_with(
                         ActionSpec {
                             key: &format!("main.encrypted.block.{}.{}", page.id, block.id),
@@ -1531,7 +1572,7 @@ impl IonOfNotesApp {
                     .iter_mut()
                     .find(|(candidate, _)| *candidate == block_id)
                 {
-                    if page.editable {
+                    if block.editable {
                         node.set_value(block.text.as_str());
                     } else {
                         node.set_read_only();
@@ -1625,25 +1666,129 @@ impl IonOfNotesApp {
             ));
             y += 36.0;
             children.push(tree.action(
-                "main.encrypted.conflict_save_new",
+                "main.encrypted.conflict_compare",
                 Role::Button,
-                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(200.0, ROW_HEIGHT)),
-                &crate::i18n::ui_text("Save draft as new page"),
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(180.0, ROW_HEIGHT)),
+                &crate::i18n::ui_text("Compare versions"),
                 None,
-                Target::EncryptedConflictSaveNew,
+                Target::EncryptedConflictCompare,
             ));
-            children.push(tree.action(
-                "main.encrypted.conflict_reload",
-                Role::Button,
-                Rect::from_min_size(
-                    Pos2::new(column_left + 208.0, y),
-                    egui::vec2(200.0, ROW_HEIGHT),
-                ),
-                &crate::i18n::ui_text("Reload remote version"),
-                None,
-                Target::EncryptedConflictReload,
-            ));
+            if projection.can_save_as_copy {
+                children.push(tree.action(
+                    "main.encrypted.conflict_save_new",
+                    Role::Button,
+                    Rect::from_min_size(
+                        Pos2::new(column_left + 188.0, y),
+                        egui::vec2(200.0, ROW_HEIGHT),
+                    ),
+                    &crate::i18n::ui_text("Save draft as new page"),
+                    None,
+                    Target::EncryptedConflictSaveNew,
+                ));
+            } else {
+                let id = tree.node(
+                    "main.encrypted.conflict_save_new",
+                    Role::Button,
+                    Rect::from_min_size(
+                        Pos2::new(column_left + 188.0, y),
+                        egui::vec2(200.0, ROW_HEIGHT),
+                    ),
+                    Some(&crate::i18n::ui_text("Save draft as new page")),
+                    None,
+                    Some("Unlock this workspace to save a private copy"),
+                );
+                if let Some((_, node)) = tree
+                    .nodes
+                    .iter_mut()
+                    .find(|(candidate, _)| *candidate == id)
+                {
+                    node.set_disabled();
+                }
+                children.push(id);
+            }
+            if projection.confirm_reload {
+                let id = tree.node(
+                    "main.encrypted.conflict_reload",
+                    Role::Button,
+                    Rect::from_min_size(
+                        Pos2::new(column_left + 396.0, y),
+                        egui::vec2(200.0, ROW_HEIGHT),
+                    ),
+                    Some(&crate::i18n::ui_text("Reload remote version")),
+                    None,
+                    None,
+                );
+                if let Some((_, node)) = tree
+                    .nodes
+                    .iter_mut()
+                    .find(|(candidate, _)| *candidate == id)
+                {
+                    node.set_disabled();
+                }
+                children.push(id);
+            } else {
+                children.push(tree.action(
+                    "main.encrypted.conflict_reload",
+                    Role::Button,
+                    Rect::from_min_size(
+                        Pos2::new(column_left + 396.0, y),
+                        egui::vec2(200.0, ROW_HEIGHT),
+                    ),
+                    &crate::i18n::ui_text("Reload remote version"),
+                    None,
+                    Target::EncryptedConflictReload,
+                ));
+            }
             y += ROW_HEIGHT + SPACE_8;
+            if projection.confirm_reload {
+                children.push(tree.node(
+                    "main.encrypted.conflict_reload_prompt",
+                    Role::Label,
+                    Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 28.0)),
+                    Some(&crate::i18n::ui_text(
+                        "Discard local changes and load the remote version?",
+                    )),
+                    None,
+                    None,
+                ));
+                y += 36.0;
+                children.push(tree.action(
+                    "main.encrypted.conflict_confirm_reload",
+                    Role::Button,
+                    Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(260.0, ROW_HEIGHT)),
+                    &crate::i18n::ui_text("Confirm reload remote version"),
+                    None,
+                    Target::EncryptedConflictConfirmReload,
+                ));
+                children.push(tree.action(
+                    "main.encrypted.conflict_cancel_reload",
+                    Role::Button,
+                    Rect::from_min_size(
+                        Pos2::new(column_left + 268.0, y),
+                        egui::vec2(120.0, ROW_HEIGHT),
+                    ),
+                    &crate::i18n::ui_text("Cancel"),
+                    None,
+                    Target::EncryptedConflictCancelReload,
+                ));
+                y += ROW_HEIGHT + SPACE_8;
+            }
+            if projection.conflict_compare {
+                for label in ["Local draft", "Remote version"] {
+                    children.push(tree.node(
+                        &format!("main.encrypted.conflict_preview.{label}"),
+                        Role::Label,
+                        Rect::from_min_size(
+                            Pos2::new(column_left, y),
+                            egui::vec2(column_width, 28.0),
+                        ),
+                        Some(&crate::i18n::ui_text(label)),
+                        None,
+                        None,
+                    ));
+                    y += 32.0;
+                }
+            }
         }
         if projection.can_save {
             children.push(tree.action(

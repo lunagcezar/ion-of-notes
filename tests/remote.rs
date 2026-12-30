@@ -1441,6 +1441,142 @@ fn idempotency_cache_bounds_and_durable_retention_are_explicit() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn typed_client_reuses_pending_comment_identity_after_receipt_failure() {
+    let dir = common::temp_dir("comment-typed-reconcile");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("comment-typed-reconcile");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let store = SqliteStore::open(&db).expect("store");
+    let workspace = store.load_workspace().expect("load").expect("workspace");
+    let collab = store.load_collab().expect("load").expect("collab");
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+    admin
+        .execute_batch(
+            "CREATE TRIGGER fail_receipt BEFORE INSERT ON cluster_mutations
+             WHEN NEW.mutation_id LIKE 'idempotent:%'
+             BEGIN SELECT RAISE(ABORT, 'receipt failed'); END;",
+        )
+        .expect("install receipt failure");
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Typed comment once")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    assert!(client.create_comment_v2(&input).is_err());
+    let comment = client
+        .create_comment_v2(&input)
+        .expect("retry reuses the original idempotency key");
+    assert_eq!(comment.rich_text[0].plain_text(), "Typed comment once");
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("list comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Typed comment once"))
+            .count(),
+        1,
+        "typed client retry must not duplicate the comment"
+    );
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn typed_client_reconciles_committed_comment_without_response() {
+    let dir = common::temp_dir("comment-typed-410");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("comment-typed-410");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let store = SqliteStore::open(&db).expect("store");
+    let workspace = store.load_workspace().expect("load").expect("workspace");
+    let collab = store.load_collab().expect("load").expect("collab");
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+    admin
+        .execute_batch(
+            "CREATE TRIGGER fail_receipt BEFORE INSERT ON cluster_mutations
+             WHEN NEW.mutation_id LIKE 'idempotent:%'
+             BEGIN SELECT RAISE(ABORT, 'receipt failed'); END;",
+        )
+        .expect("install receipt failure");
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Legacy committed comment")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    assert!(client.create_comment_v2(&input).is_err());
+    let mutation_id: String = admin
+        .query_row(
+            "SELECT mutation_id FROM cluster_mutations
+             WHERE mutation_id NOT LIKE 'idempotent:%'
+             ORDER BY rowid DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .expect("outcome row");
+    admin
+        .execute(
+            "UPDATE cluster_mutations
+             SET outcome_json = json_remove(outcome_json, '$.response')
+             WHERE mutation_id = ?1",
+            [&mutation_id],
+        )
+        .expect("remove prepared response");
+    let reconciled = client
+        .create_comment_v2(&input)
+        .expect("410 outcome must reconcile against the committed comment");
+    assert_eq!(
+        reconciled.rich_text[0].plain_text(),
+        "Legacy committed comment"
+    );
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("list comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Legacy committed comment"))
+            .count(),
+        1,
+        "410 reconciliation must not submit a second comment"
+    );
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn websocket_uses_the_shared_failover_endpoint_pool() {
     let workspace = Workspace::seed("failover-websocket");
@@ -4132,6 +4268,55 @@ async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page()
             save.is_disabled(),
             "accessibility must expose the blocked save"
         );
+        let click_accessible = |desktop: &mut ion_of_notes::ui::IonOfNotesApp,
+                                ctx: &egui::Context,
+                                time: &std::cell::Cell<f64>,
+                                label: &str| {
+            let tree = desktop.accessibility_tree(ctx.content_rect(), 1.0);
+            let id = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| {
+                    node.role() == egui::accesskit::Role::Button && node.label() == Some(label)
+                })
+                .map(|(id, _)| *id)
+                .unwrap_or_else(|| panic!("missing accessible button {label}"));
+            let request = egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: id,
+                data: None,
+            };
+            desktop.apply_accessibility_action(&request, ctx.content_rect(), time.get() as f32, ctx)
+        };
+        assert!(click_accessible(
+            &mut desktop,
+            &ctx,
+            &time,
+            "Reload remote version"
+        ));
+        let confirm_screen = render(&mut desktop, vec![], false);
+        assert!(
+            frame_shows(&confirm_screen, "Base title local")
+                && frame_shows(&confirm_screen, "Resolve encrypted page conflict"),
+            "accessible reload must request confirmation instead of discarding the draft: {:?}",
+            frame_texts(&confirm_screen)
+        );
+        assert!(frame_shows(
+            &confirm_screen,
+            "Discard local changes and load the remote version?"
+        ));
+        assert!(frame_shows(
+            &confirm_screen,
+            "Confirm reload remote version"
+        ));
+        assert!(click_accessible(&mut desktop, &ctx, &time, "Cancel"));
+        let cancelled = render(&mut desktop, vec![], false);
+        assert!(frame_shows(&cancelled, "Base title local"));
+        assert!(!frame_shows(
+            &cancelled,
+            "Discard local changes and load the remote version?"
+        ));
         click_desktop(&mut render, &mut desktop, "Save encrypted page");
         let after_save = render(&mut desktop, vec![], false);
         assert!(frame_shows(&after_save, "Resolve encrypted page conflict"));
