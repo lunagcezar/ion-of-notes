@@ -759,3 +759,14 @@ specs are implemented sequentially with one local commit per spec.
 | R22-06 a single response can exceed the cache byte budget | [0721](../spec/spec-0721-strict-idempotency-cache-budget.md) | Fixed | Oversized bodies bypass caching, existing eligible entries stay available, and reconfiguration enforces the limit for singletons |
 | R22-07 interrupted initial migration can remove a public package path | [0722](../spec/spec-0722-recoverable-initial-package-migration.md) | Fixed on Linux | Keep both legacy paths readable across a forced process exit, restart publication and verify the promoted pair |
 | R22-08 checkpoint microbenchmark does not exercise the MLS catalog refresh | [0723](../spec/spec-0723-mls-session-refresh-benchmark.md) | Fixed | Public sharing session benchmark validates a healthy cold/warm catalog and two pruned-history rates through the in-process adapter |
+## R23 disposition (specs 0724–0730)
+
+| Finding | Spec | Status | Evidence |
+| --- | --- | --- | --- |
+| R23-01 async persistence confirms a mutation without durable effect | [0724](../spec/spec-0724-durable-ack-async-keyed-mutations.md) | Fixed | Async keyed mutations wait for flush before receipt publication; failure recovers durable state and same-server/restart retries persist one page |
+| R23-02 accessibility reload discards conflict draft without confirmation | [0725](../spec/spec-0725-accessible-conflict-confirmation.md) | Fixed | Shared conflict actions; AccessKit reload requests confirmation, cancel preserves draft and confirm performs discard |
+| R23-03 accessibility edit removes encrypted rich-text formatting | [0726](../spec/spec-0726-encrypted-block-editing-capabilities.md) | Fixed | `Block::supports_plain_text_editing()` keeps formatted/multi-span blocks read-only with rejected SetValue in E2EE and general accessibility |
+| R23-04 Myers limit fallback shifts offline edit | [0727](../spec/spec-0727-anchor-preserving-bounded-text-diff.md) | Fixed | Recursive longest-common-anchor fallback preserves unchanged `Overview` anchor at distance 255/256/257 and concurrent offline insertion |
+| R23-05 HTTP 410 lacks client reconciliation and typed durable responses | [0728](../spec/spec-0728-typed-client-mutation-outcomes.md) | Fixed | Typed `CommittedWithoutResponse`, pending idempotency-key reuse, prepared typed responses for comments/blocks/uploads/pages/media/MLS and comment 410 reconciliation |
+| R23-06 fallback publisher leaves mixed distribution after abrupt exit | [0729](../spec/spec-0729-recoverable-fallback-publication.md) | Fixed | Journaled fallback generations recover/roll forward or back on next startup; abrupt-exit fixture exits 74 and recovery verifies V2 pair |
+| R23-07 conflict copy offered without content key | [0730](../spec/spec-0730-mls-aware-conflict-copy-capability.md) | Fixed | Explicit `can_save_as_private_copy` capability gates accessibility projection/action and graphical copy creation |

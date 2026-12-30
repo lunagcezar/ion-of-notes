@@ -97,7 +97,10 @@ zip archive is copied into `dist/`.
   directory and archive are stable paths through that pointer, so both switch
   together; a failed build or verification leaves the previous complete
   distribution intact. `--skip-build` / `-SkipBuild` reuses an existing Android
-  APK from the output directory without deleting it first.
+  APK from the output directory without deleting it first. The non-POSIX
+  fallback stages a verified generation and journals public-path moves so the
+  next publisher startup completes or rolls back an interrupted publication
+  (spec 0729).
 - Packages carry both the client and server artifacts in one directory and
   manifest; `scripts/package_manifest.py` writes `manifest.json` and
   `SHA256SUMS` and records platform, target triple, profile, version, source

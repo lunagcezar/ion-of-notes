@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-30)
 
-- **Specs:** `spec-0001` .. `spec-0723` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-0001` .. `spec-0730` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr/adr-025-authoritative-collaborative-generations.md)
@@ -175,7 +175,11 @@ toolchain, release evidence and spec history stay here.
   post-recovery catalogs, multi-range CRDT reconciliation, bounded receipt
   retention, incremental issue lifecycle and recoverable package publication;
   roadmap 0706–0712 added conformance/recovery/benchmark/operational evidence.
-  Only the independent cryptographic audit remains a release blocker. See `docs/operations/android-build.md` and the
+  R23 findings 0724–0730 fixed async durable acknowledgements, accessible
+  conflict confirmation and rich-text preservation, anchor-preserving CRDT
+  diff fallback, typed committed-without-response reconciliation and journaled
+  fallback package publication. Only the independent cryptographic audit
+  remains a release blocker. See `docs/operations/android-build.md` and the
   [Android release readiness matrix](operations/android-release-readiness.md).
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
   `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional

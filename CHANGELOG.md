@@ -6,6 +6,20 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0730. Gate accessible conflict Save draft as new page on an explicit private-copy capability requiring the workspace content key (R23-07).
+
+- Spec 0729. Stage fallback package publication in generations with a durable recovery journal so abrupt termination is completed or rolled back on next startup (R23-06).
+
+- Spec 0728. Add typed committed-without-response client outcomes, stable pending mutation identities, durable typed mutation responses and comment reconciliation on legacy 410 outcomes (R23-05).
+
+- Spec 0727. Add a hierarchical anchor-preserving fallback for bounded Myers text diffs beyond the edit-distance budget (R23-04).
+
+- Spec 0726. Unify plain-text block editing capabilities to preserve formatted and multi-span rich text in encrypted and general accessibility (R23-03).
+
+- Spec 0725. Centralize encrypted conflict actions and require confirmation before accessible reload discards a draft (R23-02).
+
+- Spec 0724. Require durable acknowledgement for asynchronous keyed mutations before publishing receipts, with state recovery and failure-latch cleanup (R23-01).
+
 - Spec 0723. Measure MLS catalog refresh through the public sharing session with cold, warm and mixed pruned-history scenarios (R22-08).
 
 - Spec 0722. Preserve verified package and archive paths during the first Linux generation migration and resume interrupted conversion (R22-07).

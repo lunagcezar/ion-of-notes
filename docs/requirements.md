@@ -1480,3 +1480,17 @@ versions from the same read transaction.
 - Spec 711. Exercise a keyed mutation across a real Axum listener and SQLite restart/replay with metrics and durable single-effect verification (roadmap 0711).
 
 - Spec 712. Stabilize cluster CRDT state-vector assertions by comparing decoded sorted entries instead of nondeterministic encoded map order (R21 verification follow-up).
+
+- Spec 724. Make asynchronous keyed mutations wait for durable acknowledgement before publishing receipts, recover durable state on failure, and clear previous worker failures before admission (R23-01).
+
+- Spec 725. Require confirmation for accessible encrypted conflict reloads and share compare/request/confirm/cancel actions between graphical and accessibility surfaces (R23-02).
+
+- Spec 726. Centralize plain-text block editability so formatted/multi-span rich text stays read-only in graphical, accessibility and programmatic edits (R23-03).
+
+- Spec 727. Preserve unchanged internal text anchors in the bounded Myers fallback for large REST-to-CRDT snapshot edits (R23-04).
+
+- Spec 728. Return typed committed-without-response client outcomes, retain pending mutation identities across retries, persist typed responses for keyed mutations and reconcile committed comments on legacy 410 outcomes (R23-05).
+
+- Spec 729. Make fallback package publication journaled and recoverable across abrupt termination (R23-06).
+
+- Spec 730. Gate conflict Save draft as new page on an explicit private-copy capability requiring the workspace content key (R23-07).
