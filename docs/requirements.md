@@ -1418,3 +1418,5 @@ versions from the same read transaction.
 - Spec 684. Unify page editability across visual, keyboard and TalkBack inputs; non-editable pages reject edits and announce read-only state (R20-05).
 
 - Spec 685. Publish packages transactionally with verified manifest/checksum/archive identity and reuse Android skip-build APKs without deleting them (R20-06/07).
+
+- Spec 686. Keep the official server smoke aligned with the v2 version-header contract (R20-08).

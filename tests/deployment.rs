@@ -272,6 +272,20 @@ fn packaging_scripts_stage_transactionally_and_verify_manifests() {
 }
 
 #[test]
+fn server_smoke_scripts_send_the_v2_version_header() {
+    let bash = read("scripts/bash/smoke-server.sh");
+    assert!(
+        bash.contains("ion-of-notes-version: 2026-11-08") && bash.contains("/api/v2/workspace"),
+        "bash smoke must send the required version header to v2 workspace"
+    );
+    let ps = read("scripts/powershell/smoke-server.ps1");
+    assert!(
+        ps.contains("ion-of-notes-version") && ps.contains("/api/v2/workspace"),
+        "PowerShell smoke must send the required version header"
+    );
+}
+
+#[test]
 fn release_publishes_multi_arch_container_image_to_ghcr() {
     let release = read(".github/workflows/release.yml");
     assert!(

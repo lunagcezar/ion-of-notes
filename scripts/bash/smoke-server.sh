@@ -80,7 +80,7 @@ curl -fsS -X POST "$base/api/v2/auth/login" -H 'ion-of-notes-version: 2026-11-08
 token="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["data"]["token"])' "$temp/login.json")"
 [ -n "$token" ] || fail "login did not return a session"
 printf 'Authorization: Bearer %s\n' "$token" >"$headers"
-curl -fsS -H "Authorization: Bearer $token" "$base/api/v2/workspace" >"$temp/workspace.json"
+curl -fsS -H "Authorization: Bearer $token" -H 'ion-of-notes-version: 2026-11-08' "$base/api/v2/workspace" >"$temp/workspace.json"
 python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["data"] is not None' "$temp/workspace.json" || fail "v2 workspace response has no data"
 echo "== create and read a page =="
 curl -fsS -X POST "$base/api/pages" -H "Authorization: Bearer $token" \

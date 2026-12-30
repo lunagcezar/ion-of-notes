@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0686. Send the required `ion-of-notes-version` header in the official Bash server smoke and verify the release smoke passes (R20-08).
+
 - Spec 0685. Make packaging transactional across Linux/Android/Windows, preserve Android `--skip-build` APKs on reuse/failure, and add a shared manifest/checksum/archive verifier with source, toolchain, feature and tested-artifact identity (R20-06/07).
 
 - Spec 0684. Centralize page editability with `Page::editable()`, reject TalkBack edits on locked/trashed/archived pages, and expose read-only/disabled accessibility nodes (R20-05).
