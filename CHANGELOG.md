@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0682. Reconcile MLS pending saves by content fingerprint, preserve newer drafts after a lost acknowledgement, and reconcile persisted pending saves during refresh after credential reopen (R20-02/03).
+
 - Spec 0681. Prevent duplicate mutations during endpoint failover: attach client `Idempotency-Key` headers to v2 mutations, replay stored responses across nodes/restarts, and restrict failover retries to reads or keyed mutations (R20-01).
 
 - Spec 0680. Close the Android TalkBack accessibility blocker with an AccessKit Android delegate (`accesskit_android` embedded dex), a semantic accessibility tree for page/sidebar/blocks/status/main buttons/settings/overlays, action dispatch to app commands and block editing, a keyboard-reopen ordering fix, physical SM-X230 TalkBack evidence and source/evidence guards.

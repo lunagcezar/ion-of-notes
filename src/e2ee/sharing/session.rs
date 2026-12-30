@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::client::{Client, ClientError};
 use crate::collab::{Access, Member};
@@ -52,6 +53,8 @@ struct PendingTransition {
 struct PendingSave {
     request: MlsRequest,
     checkpoint: HpkeEnvelope,
+    #[serde(default)]
+    page_fingerprint: String,
 }
 
 /// One desktop account and device's access to the signed MLS transport.
@@ -127,7 +130,27 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
         let mut pages = Vec::new();
         let mut issues = Vec::new();
         let mut changed = false;
-        for shared in self.client.list_mls_pages_v2()? {
+        let shared_pages = self.client.list_mls_pages_v2()?;
+        let device_id = device.identity().device_id.clone();
+        for shared in &shared_pages {
+            let page_id = shared.page.page_id.clone();
+            let pending_key = self.pending_save_key_for(&device_id, &page_id);
+            if let Some(value) = self.store.get_private_blob(&pending_key)? {
+                let pending: PendingSave = serde_json::from_str(&value)?;
+                let identity = self.identity()?;
+                match self.finish_pending_save(identity, &page_id, pending) {
+                    Ok((reconciled, _)) => device = reconciled,
+                    Err(error) => {
+                        issues.push(SharedPageIssue {
+                            page_id,
+                            state: EncryptedPageState::RecoveryRequired,
+                            message: error.to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        for shared in shared_pages {
             let page_id = shared.page.page_id.clone();
             if !shared.group.grants.contains_key(self.member) {
                 issues.push(SharedPageIssue {
@@ -190,26 +213,42 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
 
     pub fn save(&mut self, page: &Page, revision: u64, epoch: u64) -> SessionResult<MlsSharedPage> {
         let identity = self.identity()?;
+        let fingerprint = page_fingerprint(page)?;
         let pending_key = self.pending_save_key(&identity, &page.id);
+        let mut reconciled_device = None;
+        let mut effective_revision = revision;
         if let Some(value) = self.store.get_private_blob(&pending_key)? {
             let pending: PendingSave = serde_json::from_str(&value)?;
-            if pending_save_matches(&pending.request, &page.id, revision, epoch) {
+            let same_request = pending_save_matches(&pending.request, &page.id, revision, epoch)
+                && !pending.page_fingerprint.is_empty()
+                && pending.page_fingerprint == fingerprint;
+            if same_request {
                 return self
                     .finish_pending_save(identity, &page.id, pending)
                     .map(|(_, shared)| shared);
             }
-            return Err("another MLS page save is awaiting confirmation".into());
+            let same_content =
+                !pending.page_fingerprint.is_empty() && pending.page_fingerprint == fingerprint;
+            let (device, accepted) = self.finish_pending_save(identity, &page.id, pending)?;
+            if same_content && accepted.page.revision == revision {
+                return Ok(accepted);
+            }
+            effective_revision = accepted.page.revision.max(revision);
+            reconciled_device = Some(device);
         }
-        let device = self.load_device()?;
+        let device = match reconciled_device {
+            Some(device) => device,
+            None => self.load_device()?,
+        };
         if device.page_epoch(&page.id)? != epoch {
             return Err("MLS group changed while editing".into());
         }
-        let blob = device.seal_group_page(page, next_revision(revision)?)?;
+        let blob = device.seal_group_page(page, next_revision(effective_revision)?)?;
         let request = MlsRequest::sign(
             device.identity(),
             MlsAction::Save {
                 page_id: page.id.clone(),
-                expected_revision: revision,
+                expected_revision: effective_revision,
                 epoch,
                 blob,
             },
@@ -217,9 +256,11 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
         let pending = PendingSave {
             request,
             checkpoint: device.seal_checkpoint()?,
+            page_fingerprint: fingerprint,
         };
         self.store
             .set_private_blob(&pending_key, &serde_json::to_string(&pending)?)?;
+        let identity = self.identity()?;
         self.finish_pending_save(identity, &page.id, pending)
             .map(|(_, shared)| shared)
     }
@@ -257,9 +298,13 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
     }
 
     fn pending_save_key(&self, identity: &DeviceIdentity, page_id: &str) -> String {
+        self.pending_save_key_for(&identity.device_id, page_id)
+    }
+
+    fn pending_save_key_for(&self, device_id: &str, page_id: &str) -> String {
         format!(
             "ion-mls-pending-save-v1:{}:{}:{}:{}",
-            self.workspace, self.member, identity.device_id, page_id
+            self.workspace, self.member, device_id, page_id
         )
     }
 
@@ -610,6 +655,13 @@ fn pending_save_matches(request: &MlsRequest, page_id: &str, revision: u64, epoc
             ..
         } if saved_page == page_id && *expected_revision == revision && *saved_epoch == epoch
     )
+}
+
+fn page_fingerprint(page: &Page) -> SessionResult<String> {
+    let bytes = serde_json::to_vec(page)?;
+    let mut digest = Sha256::new();
+    digest.update(bytes);
+    Ok(format!("{:x}", digest.finalize()))
 }
 
 fn next_revision(revision: u64) -> SessionResult<u64> {

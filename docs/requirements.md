@@ -1410,3 +1410,5 @@ versions from the same read transaction.
 - Spec 680. Add the Android TalkBack accessibility bridge (AccessKit Android delegate, semantic tree/action dispatch, keyboard-reopen ordering) and verify TalkBack semantics and activation on the physical SM-X230 tablet.
 
 - Spec 681. Make v2 mutations idempotent across endpoint failover and server restarts with durable `Idempotency-Key` response replay (R20-01).
+
+- Spec 682. Reconcile MLS pending saves without confirming a different draft and reconcile persisted pending saves on catalog refresh (R20-02/03).
