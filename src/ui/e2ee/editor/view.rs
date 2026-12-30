@@ -7,7 +7,7 @@ use crate::model::{Block, BlockKind, Page};
 use crate::ui::commands::Command;
 use crate::ui::constants::SPACE_24;
 
-use super::{Editor, Entry, Failure};
+use super::{Editor, Entry, EntryState, Failure};
 
 impl Editor {
     pub(in crate::ui) fn render(
@@ -199,8 +199,14 @@ impl Editor {
                     }
                     ui.separator();
                     if let Some(entry) = self.entry() {
+                        if entry.state != EntryState::Current {
+                            ui.label(ui_text(
+                                "Showing the last available version of this encrypted page.",
+                            ));
+                        }
                         let page = &mut entry.page;
-                        let editable = entry.access.can_write() && page.editable();
+                        let editable =
+                            entry.access.can_write() && page.editable() && entry.state.editable();
                         let changed = ui
                             .add_enabled_ui(editable, |ui| render_page(ui, page))
                             .inner;

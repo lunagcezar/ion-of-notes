@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0703. Model encrypted catalog entry states, replace repeated incremental MLS page issues by page id, mark stale/recovery entries non-editable with a localized banner, and preserve drafts (R21-09).
+
 - Spec 0702. Bound idempotency responses by entries/bytes/TTL, enforce and prune durable receipt retention with SQLite/PostgreSQL support, expose cache metrics, and document/configure the retry window (R21-08).
 
 - Spec 0701. Apply minimal multi-range character diffs during REST-to-CRDT snapshot reseeds, preserving offline middle edits across changes at both ends and Unicode boundaries (R21-05).

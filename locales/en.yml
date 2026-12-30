@@ -1,4 +1,5 @@
 en:
+  ui_showing_the_last_available_version_of_this_encrypted_page: "Showing the last available version of this encrypted page."
   ui_checking_affected_encrypted_pages: "Checking affected encrypted pages…"
   ui_compare_versions: "Compare versions"
   ui_confirm_reload_remote_version: "Confirm reload remote version"

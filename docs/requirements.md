@@ -1452,3 +1452,5 @@ versions from the same read transaction.
 - Spec 701. Reconcile REST snapshot reseeds with a minimal multi-range character diff so offline middle edits keep their position across changes at both ends (R21-05).
 
 - Spec 702. Bound the in-memory idempotency response cache by entries, bytes and retention, enforce and prune durable receipt retention, and expose cache/retention metrics and environment configuration (R21-08).
+
+- Spec 703. Model encrypted catalog entry state (current/stale/recovery/conflict/removed), replace repeated incremental issues by page id, and disable stale/recovery entries while preserving drafts (R21-09).

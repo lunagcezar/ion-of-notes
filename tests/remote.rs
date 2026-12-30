@@ -3636,6 +3636,173 @@ async fn encrypted_editor_scheduled_refresh_uses_incremental_catalog() {
 
 #[cfg(feature = "desktop")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_editor_incremental_catalog_replaces_repeated_issue() {
+    use axum::extract::Request;
+    use axum::response::IntoResponse;
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::sharing::SharingSession;
+    use ion_of_notes::e2ee::{initialize_e2ee_workspace, store_workspace_key};
+    use ion_of_notes::model::{
+        EncryptedE2eePageInput, Page, derive_page_key, encrypt_page_content,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::time::Instant;
+
+    const WORKSPACE: &str = "remote-encrypted-issue-delta";
+    const PAGE: &str = "encrypted-page";
+    let mut workspace = Workspace::default();
+    workspace.settings.id = WORKSPACE.into();
+    workspace.settings.onboarding_completed = true;
+    let backing_store = Arc::new(MemoryCredentialStore::default());
+    let credentials: Arc<dyn CredentialStore> = backing_store.clone();
+    let mut local = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(workspace))));
+    let setup = initialize_e2ee_workspace(&mut local, WORKSPACE, "m-owner", backing_store.as_ref())
+        .unwrap();
+    let key = setup.content_key.clone();
+    let page_key = derive_page_key(&key, WORKSPACE, PAGE).unwrap();
+    let page = Page::new(PAGE, "Issue lifecycle page", "");
+    local
+        .put_e2ee_page_v2(
+            PAGE,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &page_key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    SharingSession::new(&mut local, backing_store.as_ref(), WORKSPACE, "m-owner")
+        .enable()
+        .unwrap();
+    store_workspace_key(backing_store.as_ref(), WORKSPACE, &key).unwrap();
+    let workspace = local.workspace().unwrap();
+    let DesktopApi::Local(local) = local.into_inner() else {
+        unreachable!()
+    };
+    let delta_calls = Arc::new(AtomicUsize::new(0));
+    let calls = delta_calls.clone();
+    let router = router(*local).layer(axum::middleware::from_fn(
+        move |req: Request, next: axum::middleware::Next| {
+            let calls = calls.clone();
+            async move {
+                if req.method() == axum::http::Method::GET
+                    && req.uri().path() == "/api/v2/e2ee/catalog"
+                {
+                    let cursor = calls.fetch_add(1, Ordering::SeqCst) as u64 + 1;
+                    let fake = serde_json::json!({
+                        "cursor": cursor,
+                        "reset_required": false,
+                        "changed_pages": [],
+                        "mls_pages": [{
+                            "page": {
+                                "page_id": "ghost-page",
+                                "blob": {"version": 1, "nonce": "AAAA", "ciphertext": "AAAA"},
+                                "revision": 1,
+                                "updated_at": "2026-12-30T00:00:00Z",
+                                "updated_by": "m-owner"
+                            },
+                            "group": {
+                                "epoch": 0,
+                                "grants": {"m-owner": "Full"},
+                                "devices": [],
+                                "transitions": [],
+                                "save_receipts": [],
+                                "history_floor": 0
+                            }
+                        }],
+                        "removed_pages": []
+                    });
+                    return axum::Json(serde_json::json!({"data": fake, "error": null}))
+                        .into_response();
+                }
+                next.run(req).await
+            }
+        },
+    ));
+    let (base, server) = start_router(router).await;
+    let desktop = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        desktop.set_e2ee_credential_store(credentials);
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = std::cell::Cell::new(1.);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let deadline = Instant::now() + Duration::from_secs(12);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Issue lifecycle page")
+                && frame_shows(&screen, "Refresh encrypted pages")
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "initial encrypted page missing: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        for _ in 0..20 {
+            let _ = render(&mut desktop, vec![], false);
+            std::thread::yield_now();
+        }
+        time.set(7.);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if delta_calls.load(Ordering::SeqCst) >= 1
+                && frame_texts(&screen)
+                    .iter()
+                    .any(|text| text.contains("ghost-page"))
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "first incremental issue missing: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        time.set(13.);
+        loop {
+            let _ = render(&mut desktop, vec![], false);
+            if delta_calls.load(Ordering::SeqCst) >= 2 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "second incremental poll missing");
+            std::thread::yield_now();
+        }
+        for _ in 0..20 {
+            let _ = render(&mut desktop, vec![], false);
+            std::thread::yield_now();
+        }
+        let screen = render(&mut desktop, vec![], false);
+        let occurrences = frame_texts(&screen)
+            .iter()
+            .filter(|text| text.contains("ghost-page"))
+            .count();
+        assert_eq!(
+            occurrences,
+            1,
+            "repeated issue updates must replace the page issue instead of accumulating: {:?}",
+            frame_texts(&screen)
+        );
+    })
+    .await;
+    server.abort();
+    desktop.unwrap();
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page() {
     use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
     use ion_of_notes::e2ee::{initialize_e2ee_workspace, store_workspace_key};

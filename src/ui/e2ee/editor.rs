@@ -28,6 +28,33 @@ const SAVE_DELAY: f64 = 0.45;
 const JOB_POLL: Duration = Duration::from_millis(30);
 const SHARED_REFRESH: f64 = 6.0;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EntryState {
+    Current,
+    Stale,
+    RecoveryRequired,
+    Conflict,
+    Removed,
+}
+
+impl EntryState {
+    fn from_issue(state: crate::e2ee::sharing::EncryptedPageState) -> Self {
+        use crate::e2ee::sharing::EncryptedPageState;
+        match state {
+            EncryptedPageState::Available => Self::Current,
+            EncryptedPageState::Unavailable => Self::Stale,
+            EncryptedPageState::RecoveryRequired
+            | EncryptedPageState::AwaitingEnrollment
+            | EncryptedPageState::AwaitingRotation => Self::RecoveryRequired,
+            EncryptedPageState::AccessRemoved => Self::Removed,
+        }
+    }
+
+    fn editable(self) -> bool {
+        !matches!(self, Self::Stale | Self::RecoveryRequired | Self::Removed)
+    }
+}
+
 #[derive(Clone)]
 struct Entry {
     /// Active local draft shown and edited in the desktop editor.
@@ -37,6 +64,7 @@ struct Entry {
     revision: u64,
     group: Option<MlsGroupState>,
     access: Access,
+    state: EntryState,
 }
 
 impl Entry {
@@ -47,6 +75,7 @@ impl Entry {
             revision,
             group: None,
             access: Access::Full,
+            state: EntryState::Current,
         }
     }
 
@@ -57,6 +86,7 @@ impl Entry {
             revision: 0,
             group: None,
             access: Access::Full,
+            state: EntryState::Current,
         }
     }
 
@@ -73,6 +103,7 @@ impl Entry {
             revision: record.page.revision,
             group: Some(record.group),
             access,
+            state: EntryState::Current,
         }
     }
 
@@ -244,7 +275,9 @@ impl Editor {
                             text: block.plain_text(),
                         })
                         .collect(),
-                    editable: entry.access.can_write() && entry.page.editable(),
+                    editable: entry.access.can_write()
+                        && entry.page.editable()
+                        && entry.state.editable(),
                     access: entry.access,
                     stale_devices,
                 }
@@ -314,7 +347,7 @@ impl Editor {
         else {
             return false;
         };
-        if !entry.access.can_write() || !entry.page.editable() {
+        if !entry.access.can_write() || !entry.page.editable() || !entry.state.editable() {
             return false;
         }
         entry.page.blocks.push(Block::new(
@@ -341,7 +374,7 @@ impl Editor {
         else {
             return false;
         };
-        if !entry.access.can_write() || !entry.page.editable() {
+        if !entry.access.can_write() || !entry.page.editable() || !entry.state.editable() {
             return false;
         }
         let changed = match block_id {
@@ -914,13 +947,24 @@ impl IonOfNotesApp {
                 devices,
             }) => {
                 editor.catalog_cursor = Some(cursor);
-                if let Some(issues) = issues {
-                    editor.issues.retain(|issue| {
+                let loaded_ids: std::collections::BTreeSet<String> =
+                    entries.iter().map(|entry| entry.page.id.clone()).collect();
+                let mut issue_map: std::collections::BTreeMap<String, SharedPageIssue> = editor
+                    .issues
+                    .iter()
+                    .filter(|issue| {
                         !removed_pages.contains(&issue.page_id)
-                            && !entries.iter().any(|entry| entry.page.id == issue.page_id)
-                    });
-                    editor.issues.extend(issues);
+                            && !loaded_ids.contains(&issue.page_id)
+                    })
+                    .cloned()
+                    .map(|issue| (issue.page_id.clone(), issue))
+                    .collect();
+                if let Some(issues) = issues {
+                    for issue in issues {
+                        issue_map.insert(issue.page_id.clone(), issue);
+                    }
                 }
+                editor.issues = issue_map.values().cloned().collect();
                 if let Some(members) = members {
                     editor.members = members;
                 }
@@ -936,10 +980,11 @@ impl IonOfNotesApp {
                 let mut conflict = false;
                 let mut merged: Vec<Entry> = previous
                     .into_iter()
-                    .filter_map(|old| {
+                    .filter_map(|mut old| {
                         if removed_pages.contains(&old.page.id) {
                             if old.has_draft() {
                                 conflict = true;
+                                old.state = EntryState::Conflict;
                                 Some(old)
                             } else {
                                 None
@@ -955,8 +1000,12 @@ impl IonOfNotesApp {
                         .find(|entry| entry.page.id == loaded.page.id)
                     {
                         if existing.has_draft() {
-                            if existing.remote != loaded.remote {
+                            let remote_changed = existing.remote != loaded.remote;
+                            if remote_changed {
                                 conflict = true;
+                                existing.state = EntryState::Conflict;
+                            } else {
+                                existing.state = EntryState::Current;
                             }
                             existing.remote = loaded.remote;
                             existing.revision = loaded.revision;
@@ -967,6 +1016,14 @@ impl IonOfNotesApp {
                         }
                     } else {
                         merged.push(loaded);
+                    }
+                }
+                for entry in &mut merged {
+                    if loaded_ids.contains(&entry.page.id) {
+                        continue;
+                    }
+                    if let Some(issue) = issue_map.get(&entry.page.id) {
+                        entry.state = EntryState::from_issue(issue.state);
                     }
                 }
                 merged.sort_by(|left, right| {

@@ -1,4 +1,5 @@
 pt-BR:
+  ui_showing_the_last_available_version_of_this_encrypted_page: "Mostrando a última versão disponível desta página criptografada."
   ui_checking_affected_encrypted_pages: "Verificando páginas criptografadas afetadas…"
   ui_compare_versions: "Comparar versões"
   ui_confirm_reload_remote_version: "Confirmar recarregamento da versão remota"
