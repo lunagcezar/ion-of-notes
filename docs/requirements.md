@@ -1424,3 +1424,5 @@ versions from the same read transaction.
 - Spec 687. Expose MLS delayed-device recovery actions in the desktop encrypted editor and track recovery through page refresh (R20-09).
 
 - Spec 688. Expose the E2EE editor projection, status, conflicts, read-only access and recovery actions to TalkBack (R20-12).
+
+- Spec 689. Process incremental MLS page changes without forcing a full encrypted catalog reload (R20-10).

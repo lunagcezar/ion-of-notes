@@ -126,6 +126,17 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
         self.refresh_catalog(devices, packages, shared_pages, members)
     }
 
+    /// Refresh only the changed MLS shared pages from an incremental delta.
+    pub fn refresh_changed(
+        &mut self,
+        shared_pages: Vec<MlsSharedPage>,
+    ) -> SessionResult<SharingCatalog> {
+        let devices = self.client.list_e2ee_devices_v2()?;
+        let packages = self.client.list_mls_packages_v2()?;
+        let members = self.client.list_members()?;
+        self.refresh_catalog(devices, packages, shared_pages, members)
+    }
+
     /// Refresh MLS pages from an already consistent catalog snapshot.
     pub fn refresh_from_parts(
         &mut self,

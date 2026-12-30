@@ -349,6 +349,7 @@ fn mls_history_retention_marks_stale_device_for_recovery_and_readmits_it() {
     use ion_of_notes::credential_store::MemoryCredentialStore;
     use ion_of_notes::e2ee::sharing::{EncryptedPageState, PermissionChange, SharingSession};
     use ion_of_notes::e2ee::{initialize_e2ee_workspace, load_active_device_identity};
+    use ion_of_notes::server::ApiResponse;
 
     const WORKSPACE: &str = "ws-sharing";
     const PAGE: &str = "p-home";
@@ -445,6 +446,40 @@ fn mls_history_retention_marks_stale_device_for_recovery_and_readmits_it() {
         .save(&edited, recovered.page.revision, recovered.group.epoch)
         .expect("save after recovery");
     assert_eq!(saved.page.revision, recovered.page.revision + 1);
+    drop(reader);
+
+    struct CountingMls {
+        server: WorkspaceServer,
+        calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    }
+    impl RequestTransport for CountingMls {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            if request.method == Method::Get && request.path == "/api/v2/e2ee/mls/pages" {
+                self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            self.server.handle(request)
+        }
+    }
+    let token = client.token().unwrap().to_string();
+    let shared = client.list_mls_pages_v2().unwrap();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut client = Client::with_token(
+        CountingMls {
+            server: client.into_inner(),
+            calls: calls.clone(),
+        },
+        token,
+    );
+    let catalog = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
+        .refresh_changed(shared)
+        .expect("changed MLS page opens incrementally");
+    assert_eq!(
+        calls.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "incremental MLS update must not list all shared pages"
+    );
+    assert_eq!(catalog.pages.len(), 1);
+    assert_eq!(catalog.pages[0].page.title, "Edited after history recovery");
 }
 
 #[test]

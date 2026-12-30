@@ -96,6 +96,9 @@ enum Outcome {
         cursor: u64,
         entries: Vec<Entry>,
         removed_pages: Vec<String>,
+        issues: Option<Vec<SharedPageIssue>>,
+        members: Option<Vec<Member>>,
+        devices: Option<Vec<DeviceRecord>>,
     },
     Saved(Entry),
     Recovered(Entry),
@@ -597,36 +600,59 @@ impl IonOfNotesApp {
             let delta = client
                 .encrypted_catalog_delta(since)
                 .map_err(Failure::save)?;
-            if delta.reset_required || !delta.mls_pages.is_empty() {
+            if delta.reset_required || (!shared && !delta.mls_pages.is_empty()) {
                 return load_full_catalog(client, &input, shared, key);
             }
-            if delta.changed_pages.is_empty() && delta.removed_pages.is_empty() {
+            if delta.changed_pages.is_empty()
+                && delta.mls_pages.is_empty()
+                && delta.removed_pages.is_empty()
+            {
                 return Ok(Outcome::CatalogUnchanged {
                     cursor: delta.cursor,
                 });
             }
-            if delta.changed_pages.is_empty() {
-                return Ok(Outcome::CatalogDelta {
-                    cursor: delta.cursor,
-                    entries: Vec::new(),
-                    removed_pages: delta.removed_pages,
-                });
+            let mut entries = Vec::new();
+            if !delta.changed_pages.is_empty() {
+                let key = key.ok_or_else(|| {
+                    Failure::Message(ui_text("Unlock this workspace to open encrypted pages."))
+                })?;
+                let records = delta.changed_pages;
+                let decrypted =
+                    decrypt_workspace_pages(&key, &input.workspace, &records).map_err(|_| {
+                        Failure::Message(ui_text("Could not decrypt the workspace pages."))
+                    })?;
+                entries.extend(
+                    decrypted
+                        .into_iter()
+                        .zip(records)
+                        .map(|(page, record)| Entry::private(page, record.revision)),
+                );
             }
-            let key = key.ok_or_else(|| {
-                Failure::Message(ui_text("Unlock this workspace to open encrypted pages."))
-            })?;
-            let records = delta.changed_pages;
-            let decrypted = decrypt_workspace_pages(&key, &input.workspace, &records)
-                .map_err(|_| Failure::Message(ui_text("Could not decrypt the workspace pages.")))?;
-            let entries = decrypted
-                .into_iter()
-                .zip(records)
-                .map(|(page, record)| Entry::private(page, record.revision))
-                .collect();
+            let mut issues = None;
+            let mut members = None;
+            let mut devices = None;
+            if shared && !delta.mls_pages.is_empty() {
+                let sharing = input
+                    .sharing(client)
+                    .refresh_changed(delta.mls_pages)
+                    .map_err(Failure::sharing)?;
+                entries.extend(
+                    sharing
+                        .pages
+                        .into_iter()
+                        .map(|record| Entry::managed(record.page, record.shared, &input.member)),
+                );
+                issues = Some(sharing.issues);
+                members = Some(sharing.members);
+                devices = Some(sharing.devices);
+            }
             Ok(Outcome::CatalogDelta {
                 cursor: delta.cursor,
                 entries,
                 removed_pages: delta.removed_pages,
+                issues,
+                members,
+                devices,
             })
         });
     }
@@ -855,8 +881,24 @@ impl IonOfNotesApp {
                 cursor,
                 entries,
                 removed_pages,
+                issues,
+                members,
+                devices,
             }) => {
                 editor.catalog_cursor = Some(cursor);
+                if let Some(issues) = issues {
+                    editor.issues.retain(|issue| {
+                        !removed_pages.contains(&issue.page_id)
+                            && !entries.iter().any(|entry| entry.page.id == issue.page_id)
+                    });
+                    editor.issues.extend(issues);
+                }
+                if let Some(members) = members {
+                    editor.members = members;
+                }
+                if let Some(devices) = devices {
+                    editor.devices = devices;
+                }
                 let selected = editor
                     .pages
                     .as_ref()

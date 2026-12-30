@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0689. Apply incremental MLS page deltas without rebuilding the full encrypted catalog, merging changed shared pages, issues, members and devices (R20-10).
+
 - Spec 0688. Project the E2EE editor state into the TalkBack accessibility tree with encrypted page selection, title/block values, read-only/conflict/recovery states, status and draft edit actions (R20-12).
 
 - Spec 0687. Add desktop recovery actions for delayed MLS devices: publish a recovery request from the stale device and recover a stale group device from a full-access device, updating the opened page and clearing its issue (R20-09).
