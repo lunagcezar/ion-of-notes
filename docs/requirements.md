@@ -1473,6 +1473,7 @@ versions from the same read transaction.
 - Spec 714. Bound text reconciliation search memory while preserving small multi-range edits and the shared edges of larger replacements.
 - Spec 715. Desktop, accessibility and lifecycle actions use the encrypted editor save policy. Conflict and catalog availability stay associated with the affected entry.
 - Spec 717. A primary click on a desktop title-bar control activates it directly. The empty title strip moves the window and the outer edge resizes it.
+- Spec 722. The Linux package publisher verifies the previous directory and archive together before converting their public paths to generation links. Publication can be retried after an interrupted conversion.
 
 - Spec 710. Re-evaluate storage boundaries after R21 and defer `ion-storage` extraction until transactional mutation, revision, retention and conformance contracts stabilize (roadmap 0710).
 

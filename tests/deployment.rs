@@ -349,6 +349,49 @@ fn package_publication_uses_one_generation_pointer_and_preserves_previous_on_fai
         String::from_utf8(output.stdout).unwrap()
     };
 
+    if cfg!(target_os = "linux") {
+        let (legacy, legacy_archive) = make_package("legacy");
+        fs::rename(legacy, &out).unwrap();
+        fs::rename(legacy_archive, &archive).unwrap();
+        let interruption = Command::new("python3")
+            .arg("-c")
+            .arg(
+                r#"
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+import package_publish
+
+out, archive = map(Path, sys.argv[2:])
+replace = package_publish.replace_symlink
+
+def interrupt(link, target):
+    if link == archive:
+        os._exit(81)
+    return replace(link, target)
+
+package_publish.replace_symlink = interrupt
+package_publish.migrate_legacy(out, archive, package_publish.release_root_for(out, archive))
+"#,
+            )
+            .args([&publisher, &out, &archive])
+            .output()
+            .unwrap();
+        assert_eq!(
+            interruption.status.code(),
+            Some(81),
+            "{}",
+            String::from_utf8_lossy(&interruption.stderr)
+        );
+        assert_eq!(
+            fs::read_to_string(out.join("payload.txt")).unwrap(),
+            "legacy"
+        );
+        assert_eq!(archive_payload(), "legacy");
+    }
+
     let (v1, v1_archive) = make_package("v1");
     let first = publish(&v1, &v1_archive);
     assert!(

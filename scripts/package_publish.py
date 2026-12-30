@@ -10,7 +10,9 @@ rollback publication with the same staged verification.
 """
 
 import argparse
+import ctypes
 import datetime
+import errno
 import hashlib
 import os
 import shutil
@@ -36,56 +38,88 @@ def relative_target(target: Path, link: Path) -> str:
     return os.path.relpath(target, start=link.parent)
 
 
+def exchange_directory(directory: Path, link: Path) -> None:
+    """Exchange a public directory and a sibling symlink in one filesystem operation."""
+    renameat2 = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    if not sys.platform.startswith("linux") or renameat2 is None:
+        raise OSError(errno.ENOTSUP, "atomic legacy directory migration is unavailable", directory)
+    renameat2.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+    renameat2.restype = ctypes.c_int
+    at_fdcwd = -100
+    rename_exchange = 2
+    if renameat2(at_fdcwd, os.fsencode(directory), at_fdcwd, os.fsencode(link), rename_exchange):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), directory)
+
+
 def replace_symlink(link: Path, target: Path) -> None:
     link.parent.mkdir(parents=True, exist_ok=True)
     temp = link.parent / f".{link.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
-    if temp.exists() or temp.is_symlink():
-        temp.unlink()
     os.symlink(relative_target(target, link), temp)
     try:
-        os.replace(temp, link)
-    except BaseException:
-        try:
+        if not link.is_symlink() and link.is_dir():
+            exchange_directory(link, temp)
+            shutil.rmtree(temp, ignore_errors=True)
+        else:
+            os.replace(temp, link)
+    finally:
+        if temp.is_symlink():
             temp.unlink()
-        except FileNotFoundError:
-            pass
-        raise
 
 
 def migrate_legacy(out: Path, archive: Path, root: Path) -> Path | None:
-    """Move an older real distribution into a generation and point stable paths at it."""
+    """Keep both public paths readable while converting the verified legacy pair."""
     if not out.exists() and not archive.exists():
         return None
     if out.is_symlink() and archive.is_symlink():
-        try:
-            out_target = out.resolve(strict=False)
-            archive_target = archive.resolve(strict=False)
-            if root in out_target.parents and root in archive_target.parents:
-                return None
-        except OSError:
-            pass
-    legacy = root / f"legacy-{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')}-{os.getpid()}"
-    legacy.mkdir(parents=True, exist_ok=False)
-    if out.exists() or out.is_symlink():
-        shutil.move(str(out), str(legacy / "package"))
-    if archive.exists() or archive.is_symlink():
-        shutil.move(str(archive), str(legacy / archive.name))
+        if root in out.resolve(strict=False).parents and root in archive.resolve(strict=False).parents:
+            return None
+
     current = root / "current"
-    if current.is_symlink() or current.exists():
-        if current.is_symlink() or current.is_file():
-            current.unlink()
-        else:
-            shutil.rmtree(current)
-    os.symlink(legacy.name, current)
+    if current.is_symlink():
+        legacy = current.resolve()
+        package_manifest.verify(legacy / "package", legacy / archive.name)
+    else:
+        # An older publisher could have moved one public path into a legacy
+        # directory before it stopped. Include the preserved file as a source.
+        interrupted = sorted(root.glob("legacy-*"), reverse=True)
+        source_dir = out if out.is_dir() else next(
+            (path / "package" for path in interrupted if (path / "package").is_dir()), None
+        )
+        source_archive = archive if archive.is_file() else next(
+            (path / archive.name for path in interrupted if (path / archive.name).is_file()), None
+        )
+        if source_dir is None or source_archive is None:
+            return None
+        legacy = root / f"legacy-{uuid.uuid4().hex}"
+        legacy.mkdir(parents=True, exist_ok=False)
+        try:
+            shutil.copytree(source_dir, legacy / "package", symlinks=True)
+            shutil.copy2(source_archive, legacy / archive.name)
+            package_manifest.verify(legacy / "package", legacy / archive.name)
+            replace_symlink(current, legacy)
+        except BaseException:
+            if current.resolve() != legacy:
+                shutil.rmtree(legacy, ignore_errors=True)
+            raise
+
     replace_symlink(out, current / "package")
     replace_symlink(archive, current / archive.name)
     return legacy
 
 
 def publish_posix(package: Path, archive_temp: Path, out: Path, archive: Path) -> None:
+    import fcntl
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with out.with_name(f".{out.name}.publish.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        publish_generation(package, archive_temp, out, archive)
+
+
+def publish_generation(package: Path, archive_temp: Path, out: Path, archive: Path) -> None:
     root = release_root_for(out, archive)
     root.mkdir(parents=True, exist_ok=True)
-    migrate_legacy(out, archive, root)
     generation_name = (
         f"gen-{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')}"
         f"-{os.getpid()}-{uuid.uuid4().hex[:8]}"
@@ -99,22 +133,15 @@ def publish_posix(package: Path, archive_temp: Path, out: Path, archive: Path) -
         shutil.move(str(package), str(published_package))
         shutil.move(str(archive_temp), str(published_archive))
         package_manifest.verify(published_package, published_archive)
-        # Stable paths already route through `current`; swapping this one
-        # symlink switches package and archive together.
+        migrate_legacy(out, archive, root)
+        if not current.is_symlink():
+            replace_symlink(current, generation)
+        # Once the aliases are installed, the single pointer promotes the pair.
         replace_symlink(out, current / "package")
         replace_symlink(archive, current / archive.name)
-        temp_current = root / f".current.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
-        os.symlink(generation_name, temp_current)
-        try:
-            os.replace(temp_current, current)
-        except BaseException:
-            try:
-                temp_current.unlink()
-            except FileNotFoundError:
-                pass
-            raise
+        replace_symlink(current, generation)
     except BaseException:
-        if generation.exists():
+        if current.resolve() != generation:
             shutil.rmtree(generation, ignore_errors=True)
         raise
     keep = {current.resolve().name}
