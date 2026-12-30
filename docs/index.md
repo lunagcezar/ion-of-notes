@@ -170,8 +170,12 @@ toolchain, release evidence and spec history stay here.
   the verified distribution archive. Spec 0696 fixed a REST snapshot reseed
   ordering defect exposed by the final remote-merge gate, stabilized the
   headless remote CRDT tests, and rebuilt/revalidated the package and physical
-  TalkBack evidence from the clean final source. Only the independent
-  cryptographic audit remains a release blocker. See `docs/operations/android-build.md` and the
+  TalkBack evidence from the clean final source. R21 findings 0697–0705 fixed
+  atomic idempotency outcomes, revision-safe MLS reconciliation, consistent
+  post-recovery catalogs, multi-range CRDT reconciliation, bounded receipt
+  retention, incremental issue lifecycle and recoverable package publication;
+  roadmap 0706–0712 added conformance/recovery/benchmark/operational evidence.
+  Only the independent cryptographic audit remains a release blocker. See `docs/operations/android-build.md` and the
   [Android release readiness matrix](operations/android-release-readiness.md).
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
   `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional
