@@ -20,6 +20,27 @@ use crate::store::{
     ClusterCrdtChanges, ClusterDocumentStore, CollabStore, SnapshotStore, WorkspaceStore,
 };
 
+/// One keyed request while the handler prepares its durable effect.
+pub(super) struct PendingMutation {
+    identity: ClusterMutationIdentity,
+    response: Option<super::ApiResponse>,
+}
+
+impl PendingMutation {
+    fn outcome(
+        &self,
+        workspace_revision: u64,
+        collaboration_revision: u64,
+    ) -> ClusterMutationOutcome {
+        ClusterMutationOutcome {
+            identity: self.identity.clone(),
+            workspace_revision,
+            collaboration_revision,
+            response: self.response.clone(),
+        }
+    }
+}
+
 /// The injected workspace and collaboration persistence ports.
 pub(super) struct Persistence {
     pub(super) workspace_store: Arc<dyn WorkspaceStore>,
@@ -342,11 +363,7 @@ impl WorkspaceServer {
             .cluster_mutation
             .lock_or_log()
             .as_ref()
-            .map(|identity| ClusterMutationOutcome {
-                identity: identity.clone(),
-                workspace_revision: self.workspace.version,
-                collaboration_revision,
-            })
+            .map(|pending| pending.outcome(self.workspace.version, collaboration_revision))
     }
 
     /// Use an adapter that can commit workspace and collaboration state
@@ -371,11 +388,21 @@ impl WorkspaceServer {
         identity: Option<ClusterMutationIdentity>,
         operation: impl FnOnce(&mut Self) -> T,
     ) -> T {
+        let mutation = identity.map(|identity| PendingMutation {
+            identity,
+            response: None,
+        });
         let previous =
-            std::mem::replace(&mut *self.runtime.cluster_mutation.lock_or_log(), identity);
+            std::mem::replace(&mut *self.runtime.cluster_mutation.lock_or_log(), mutation);
         let result = operation(self);
         *self.runtime.cluster_mutation.lock_or_log() = previous;
         result
+    }
+
+    pub(super) fn prepare_mutation_response(&self, status: u16, data: impl serde::Serialize) {
+        if let Some(pending) = self.runtime.cluster_mutation.lock_or_log().as_mut() {
+            pending.response = Some(super::response::json(status, super::Envelope::ok(data)));
+        }
     }
 
     pub(super) fn begin_cluster_write(
@@ -484,11 +511,7 @@ impl WorkspaceServer {
             .cluster_mutation
             .lock_or_log()
             .take()
-            .map(|identity| ClusterMutationOutcome {
-                identity,
-                workspace_revision: self.workspace.version,
-                collaboration_revision: collab.version,
-            });
+            .map(|pending| pending.outcome(self.workspace.version, collab.version));
         let baseline = if workspace.is_some() {
             self.runtime.persisted_workspace.lock_or_log().clone()
         } else {

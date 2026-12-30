@@ -304,6 +304,12 @@ shape. Repeating its method, URL and payload with the same key and member
 returns the stored response with `mutation_id` and `workspace_revision` added
 to object data (cluster replays use `200`), without executing the write again.
 A different request with the same key and member returns `409 conflict`.
+Page creation records the original response in the same transaction as the
+new page. If the separate response receipt is unavailable, the transaction
+outcome supplies the original page, including after a later edit. A committed
+outcome without an original response returns `410 mutation_response_unavailable`
+with the mutation ID and committed revisions in `additional_data`. The caller
+can use that information to reconcile the committed operation.
 Authentication still applies on every retry. Responses are stored in memory
 and durably in the existing `cluster_mutations` table for SQLite/PostgreSQL so
 another endpoint or a restart can replay them (specs 0429 and 0681). The

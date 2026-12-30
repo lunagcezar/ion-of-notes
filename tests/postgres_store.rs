@@ -96,6 +96,7 @@ fn postgres_roundtrip_when_configured() {
         },
         workspace_revision: workspace.version,
         collaboration_revision: collab.version,
+        response: None,
     };
     store
         .persist_cluster_documents(

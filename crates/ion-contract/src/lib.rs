@@ -39,6 +39,7 @@ pub const CODE_INTERNAL: &str = "internal_server_error";
 pub const CODE_RATE_LIMITED: &str = "rate_limited";
 pub const CODE_SERVICE_OVERLOAD: &str = "service_overload";
 pub const CODE_SERVICE_UNAVAILABLE: &str = "service_unavailable";
+pub const CODE_MUTATION_RESPONSE_UNAVAILABLE: &str = "mutation_response_unavailable";
 pub const CODE_CONFLICT: &str = "conflict_error";
 
 /// Structured error body for `/api/v2` responses.

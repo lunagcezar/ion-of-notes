@@ -27,4 +27,7 @@ pub struct ClusterMutationOutcome {
     pub identity: ClusterMutationIdentity,
     pub workspace_revision: u64,
     pub collaboration_revision: u64,
+    /// Original response, when the handler can prepare it before commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<ion_contract::ApiResponse>,
 }

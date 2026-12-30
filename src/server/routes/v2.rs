@@ -2,8 +2,8 @@
 //! resource handlers.
 
 use super::super::contract::{
-    CODE_CONFLICT, CODE_NOT_FOUND, CODE_SERVICE_UNAVAILABLE, CODE_VALIDATION_ERROR,
-    RequestLogEntry, new_request_id,
+    CODE_CONFLICT, CODE_MUTATION_RESPONSE_UNAVAILABLE, CODE_NOT_FOUND, CODE_SERVICE_UNAVAILABLE,
+    CODE_VALIDATION_ERROR, RequestLogEntry, new_request_id,
 };
 use super::super::error::handler_error;
 use super::super::response::{json, v2_error, write_timeout_response};
@@ -251,9 +251,25 @@ impl WorkspaceServer {
                         None,
                     ));
                 }
-                return Ok(json(
-                    200,
-                    Envelope::ok(serde_json::json!({
+                if let Some(response) = outcome.response {
+                    return self.replay_idempotent_response(
+                        &identity.id,
+                        &identity.fingerprint,
+                        crate::store::StoredIdempotentResponse {
+                            fingerprint: outcome.identity.fingerprint,
+                            status: response.status,
+                            body: response.body,
+                            created_at: 0,
+                        },
+                        request_id,
+                    );
+                }
+                return Err(v2_error(
+                    410,
+                    CODE_MUTATION_RESPONSE_UNAVAILABLE,
+                    "The mutation committed. Its original response is unavailable.",
+                    request_id,
+                    Some(serde_json::json!({
                         "mutation_id": identity.id,
                         "workspace_revision": outcome.workspace_revision,
                         "collaboration_revision": outcome.collaboration_revision,

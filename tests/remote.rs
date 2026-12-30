@@ -818,6 +818,7 @@ fn keyed_mutation_replay_covers_block_comment_and_upload_after_restart() {
 
 #[test]
 fn keyed_mutation_receipt_failure_replays_atomically_after_restart() {
+    use ion_of_notes::model::Page;
     use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
     let dir = common::temp_dir("keyed-receipt-atomic");
     let db = dir.join("shared.sqlite");
@@ -830,8 +831,8 @@ fn keyed_mutation_receipt_failure_replays_atomically_after_restart() {
     let open = || {
         let store = SqliteStore::open(&db).expect("store");
         let mut server = WorkspaceServer::with_stores(
-            workspace.clone(),
-            collab.clone(),
+            store.load_workspace().unwrap().unwrap(),
+            store.load_collab().unwrap().unwrap(),
             store.clone(),
             store.clone(),
         );
@@ -879,6 +880,23 @@ fn keyed_mutation_receipt_failure_replays_atomically_after_restart() {
         "the mutation effect is already durable"
     );
 
+    let original = persisted
+        .pages
+        .iter()
+        .find(|page| page.title == "Receipt atomic")
+        .unwrap()
+        .clone();
+    let mut later = open();
+    let mut revised = original.clone();
+    revised.title = "Edited after creation".into();
+    let edit = later.handle(&ApiRequest::new(
+        Method::Patch,
+        format!("/api/pages/{}", revised.id),
+        Some(serde_json::to_string(&revised).unwrap()),
+    ));
+    assert_eq!(edit.status, 200, "{}", edit.body);
+    drop(later);
+
     admin
         .execute_batch("DROP TRIGGER fail_receipt;")
         .expect("remove receipt failure");
@@ -889,7 +907,24 @@ fn keyed_mutation_receipt_failure_replays_atomically_after_restart() {
         "replay after restart must succeed: {}",
         replay.body
     );
+    let envelope: serde_json::Value = serde_json::from_str(&replay.body).unwrap();
+    let returned: Page =
+        serde_json::from_value(envelope["data"].clone()).expect("typed page replay");
+    assert_eq!(returned, original);
     drop(restarted);
+    admin
+        .execute(
+            "UPDATE cluster_mutations SET outcome_json = json_remove(outcome_json, '$.response')
+         WHERE mutation_id = ?1",
+            [key],
+        )
+        .unwrap();
+    let legacy = open().handle(&request);
+    assert_eq!(legacy.status, 410, "{}", legacy.body);
+    let error: ion_of_notes::server::ApiError = serde_json::from_str(&legacy.body).unwrap();
+    assert_eq!(error.code, "mutation_response_unavailable");
+    assert_eq!(error.additional_data.unwrap()["mutation_id"], key);
+
     let persisted = SqliteStore::open(&db)
         .expect("reopen")
         .load_workspace()
@@ -899,11 +934,13 @@ fn keyed_mutation_receipt_failure_replays_atomically_after_restart() {
         persisted
             .pages
             .iter()
-            .filter(|page| page.title == "Receipt atomic")
+            .filter(|page| page.id == original.id)
             .count(),
         1,
         "replaying a committed key must not duplicate the page"
     );
+    assert_eq!(persisted.page(&original.id).unwrap().title, revised.title);
+    assert_eq!(persisted.pages.len(), workspace.pages.len() + 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

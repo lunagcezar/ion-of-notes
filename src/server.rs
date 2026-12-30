@@ -9,9 +9,7 @@
 //! `server::handlers`; shared response shaping lives in `server::response`.
 
 use crate::auth::{self, AuthStore, NoAuthStore};
-use crate::cluster::{
-    ClusterMutationIdentity, consumption::EventConsumer, publication::PublicationQueue,
-};
+use crate::cluster::{consumption::EventConsumer, publication::PublicationQueue};
 use crate::collab::{ChangeOp, CollabState, Role};
 use crate::lock::LockExt;
 use crate::model::Workspace;
@@ -349,7 +347,7 @@ struct Runtime {
     block_count_baseline: u64,
     overloaded: bool,
     simulate_write_timeout: bool,
-    cluster_mutation: std::sync::Mutex<Option<ClusterMutationIdentity>>,
+    cluster_mutation: std::sync::Mutex<Option<persistence::PendingMutation>>,
     cluster_write: std::sync::Mutex<Option<crate::cluster::ClusterWriteContext>>,
     /// Last durable workspace snapshot accepted by the clustered store, used
     /// to compute page-level structural diffs via copy-on-write handles.

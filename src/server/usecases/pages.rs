@@ -52,6 +52,7 @@ pub(in crate::server) fn create_page(
     let page_id = page.id.clone();
     let actor = server.current_actor();
     server.collab.record_version(&page, &actor);
+    server.prepare_mutation_response(201, &page);
     server
         .write(ChangeOp::Create, &page_id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
