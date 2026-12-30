@@ -117,3 +117,20 @@ zip archive is copied into `dist/`.
   [Android physical validation](android-physical-validation.md); Windows
   cross-builds require the MinGW or Docker toolchain above because the
   default host has no Windows SDK.
+
+## Verified Android package (spec 0695)
+
+The final debug package built from clean source commit
+`20e06fb3c283d4c90c4dacf1a2c37c621dcc6305` passed
+`scripts/package_manifest.py verify` for both the directory and archive:
+
+- `dist/ion-of-notes-0.1.0-android-arm64-v8a-debug.tar.gz` SHA-256
+  `25cf31cd9c7945e5ac8ed38806a9a2066108b1709bf8dd256af36eae1ee9d9b0`
+- `ion-of-notes.apk` SHA-256
+  `d2f08275ad269e136a12b058363b3fde32048162ed163fcd6b511da326db144f`
+  (manifest, directory, archive member and extracted APK all matched)
+
+The archive was extracted to a clean directory, verified again, and the
+extracted APK was installed on the physical SM-X230 for TalkBack validation
+(see `target/android/physical/package-verification.txt` and the
+[Android physical validation protocol](android-physical-validation.md#spec-0695-packaged-apk-validation)).

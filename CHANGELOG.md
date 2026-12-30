@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0695. Rebuild and verify the Android distribution package, extract the APK from the published archive, and repeat TalkBack validation on the physical SM-X230 so tested and distributed artifacts have identical hashes (R20-06).
+
 - Spec 0694. Add combined restart/replay rehearsals for keyed block, comment and video-upload mutations alongside failover, offline merge and MLS recovery regressions (R20-01/03/09/10).
 
 - Spec 0693. Add an opt-in MLS refresh checkpoint scaling benchmark and record one-baseline versus legacy per-page timings for 10/50 groups (R20-11).

@@ -267,5 +267,25 @@ rebuilt with `accesskit_android` 0.10 (`embedded-dex`; SHA-256 in
   and unnamed-control absence; `tests/android.rs` guards the Java host view,
   AccessKit bridge wiring, keyboard-request ordering and evidence/docs.
 
+## Spec 0695 packaged APK validation
+
+The debug package built from clean source commit `20e06fb` was verified with
+`scripts/package_manifest.py` for the directory, archive and a clean extracted
+copy (`package-verification.txt`). The extracted APK SHA-256
+`d2f08275ad269e136a12b058363b3fde32048162ed163fcd6b511da326db144f` was
+installed on the same SM-X230 (`RXGL80HHHSP`, Android 17/API 37) and TalkBack
+was re-enabled. Evidence:
+
+- `package-talkback-tree.xml` — named page/sidebar/block/status/button nodes.
+- `package-talkback-status.txt` — TalkBack enabled and bound.
+- `package-talkback-actions.log` / `package-talkback-instrumentation.txt` —
+  Settings/General/close, Projects switch, Share open/close, to-do toggle and
+  block focus all passed.
+- `package-talkback-focus.txt` — block focused with `mInputShown=true`.
+- `package-talkback.png` — final screen capture.
+
+The packaged APK, directory manifest/checksum and archive now identify the
+same tested artifact; no separately rebuilt APK was used for this validation.
+
 **Remaining release blocker:** the independent third-party cryptographic
 audit.

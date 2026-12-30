@@ -2358,3 +2358,52 @@ from a placeholder to the named root, and why did the keyboard request need
 to be checked after `egui_wants_keyboard_input()`? Then trace a TalkBack click
 on the `Projects` sidebar link from `ActionRequest` to `SelectPage` and the
 resulting tree update.
+
+## 29. R20 stabilization: failover, pending saves, snapshots and packaging (specs 0681–0695)
+
+**Problem.** R20 found failure combinations that single-feature tests missed:
+a lost mutation response duplicated page creation on failover; an MLS pending
+save could confirm an older draft or block edits after reopen; a catalog cursor
+read after a page list could skip a concurrent edit; TalkBack could edit a
+locked page; packaging could test a different APK than the distributed
+manifest/archive; and the server smoke script missed the v2 version header.
+
+**Mechanism.** v2 mutations carry client-generated UUID `Idempotency-Key`
+headers; `WorkspaceServer` records successful responses in memory and in the
+existing `cluster_mutations` table for SQLite/PostgreSQL, and `RemoteRest`
+only fails over reads or keyed mutations. MLS pending saves store a content
+fingerprint and reconcile the previous signed request before saving a newer
+draft; refresh reconciles persisted pending saves. The encrypted catalog has
+an atomic snapshot endpoint returning pages, shared pages, directory state and
+the exact cursor. `Page::editable()` is the single editability rule used by
+renderers, commands and the accessibility tree. Packaging stages output in a
+sibling directory, reuses `--skip-build` APKs without deleting them, writes
+metadata-rich manifests via `scripts/package_manifest.py`, and verifies
+directory/checksum/archive identity before replacing the previous package.
+MLS refresh uses one baseline checkpoint plus replay on failure; incremental
+MLS deltas refresh only changed shared pages; the desktop editor exposes device
+recovery actions and the TalkBack tree projects the E2EE editor state.
+
+**Where to read.** [`src/server/routes/v2.rs`](../src/server/routes/v2.rs),
+[`src/remote/mod.rs`](../src/remote/mod.rs),
+[`src/e2ee/sharing/session.rs`](../src/e2ee/sharing/session.rs),
+[`src/e2ee/catalog.rs`](../src/e2ee/catalog.rs),
+[`src/ui/accessibility.rs`](../src/ui/accessibility.rs),
+[`src/ui/e2ee/editor.rs`](../src/ui/e2ee/editor.rs),
+[`scripts/package_manifest.py`](../scripts/package_manifest.py),
+[`tests/remote.rs`](../tests/remote.rs), [`tests/e2ee_sharing.rs`](../tests/e2ee_sharing.rs),
+[`tests/deployment.rs`](../tests/deployment.rs), [`tests/e2ee_perf.rs`](../tests/e2ee_perf.rs).
+
+**Limits.** The E2EE refresh benchmark is an opt-in single-sample debug
+measurement; independent cryptographic audit and external recovery drills
+remain outstanding verification items under the spec 0670 production decision.
+The `ion-storage` crate remains deferred per ADR-031; `ion-server` now also owns
+the mutation identity contract. Physical validation uses a debug APK and a
+loopback development server.
+
+**Exercises.** Trace a lost page-create response from `RemoteRest` through the
+idempotency key, stored replay response and SQLite reopen. Then trace an MLS
+pending save followed by a newer draft, and a failed MLS page after a valid
+page using the single baseline checkpoint. Finally run
+`python3 scripts/package_manifest.py verify` against a staged package and its
+archive and explain why the tested APK hash must match the manifest.
