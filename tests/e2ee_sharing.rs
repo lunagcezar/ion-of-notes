@@ -2382,3 +2382,206 @@ fn mls_recipients_cannot_access_the_owners_legacy_recovery_record() {
         original
     );
 }
+
+/// Measures the public catalog flow using a reproducible pruned-history view.
+#[test]
+fn mls_session_refresh_benchmark() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use ion_of_notes::e2ee::sharing::{
+        EncryptedPageState, MlsSharedPage, PermissionChange, SharingSession,
+    };
+    use ion_of_notes::e2ee::{
+        initialize_e2ee_workspace, load_active_device_identity, load_mls_device,
+        store_active_device_id, store_device_identity, store_mls_device,
+    };
+    use ion_of_notes::model::Page;
+    use ion_of_notes::server::ApiResponse;
+    use std::time::{Duration, Instant};
+
+    if std::env::var_os("ION_OF_NOTES_PERF_MLS_SESSION").as_deref()
+        != Some(std::ffi::OsStr::new("1"))
+    {
+        return;
+    }
+
+    fn page_index(page_id: &str) -> usize {
+        page_id.strip_prefix("perf-page-").unwrap().parse().unwrap()
+    }
+
+    struct CatalogTransport {
+        server: WorkspaceServer,
+        fail_every: Option<usize>,
+    }
+
+    impl RequestTransport for CatalogTransport {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.server.handle(request);
+            if request.path == "/api/v2/e2ee/mls/pages" && response.status == 200 {
+                // Decode and encode the fixture view in every scenario so
+                // only the selected delivery histories differ.
+                let mut list: Envelope<Vec<MlsSharedPage>> =
+                    serde_json::from_str(&response.body).unwrap();
+                if let Some(step) = self.fail_every {
+                    for shared in list.data.as_mut().unwrap() {
+                        if (page_index(&shared.page.page_id) + 1).is_multiple_of(step) {
+                            shared.group.transitions.clear();
+                            shared.group.history_floor = shared.group.epoch.max(1);
+                        }
+                    }
+                }
+                response.body = serde_json::to_string(&list).unwrap();
+            }
+            response
+        }
+    }
+
+    fn report(label: &str, groups: usize, mut samples: Vec<Duration>) {
+        samples.sort_unstable();
+        let percentile =
+            |rank: usize| samples[(samples.len() * rank).div_ceil(100) - 1].as_secs_f64() * 1000.0;
+        println!(
+            "MLS session refresh ({label}): groups={groups} samples={} p50_ms={:.2} p95_ms={:.2}",
+            samples.len(),
+            percentile(50),
+            percentile(95),
+        );
+    }
+
+    const WORKSPACE: &str = "ws-sharing";
+    const RECIPIENT: &str = "m-editor";
+    const SAMPLES: usize = 20;
+    let groups = std::env::var("ION_OF_NOTES_PERF_MLS_SESSION_GROUPS")
+        .map(|input| input.parse::<usize>().expect("numeric group count"))
+        .unwrap_or(50);
+    assert!(
+        groups >= 10,
+        "the 10 percent case must have at least one failed page"
+    );
+    let mut server = sharing_server();
+    server.configure_rate_limits(1_000_000, 1_000_000, Duration::from_secs(60));
+    let owner_token = login(&mut server, "owner@workspace.local");
+    let recipient_token = login(&mut server, "editor@workspace.local");
+    let mut client = Client::with_token(server, owner_token.clone());
+    let owner_store = MemoryCredentialStore::default();
+    let recipient_store = MemoryCredentialStore::default();
+    let setup = initialize_e2ee_workspace(&mut client, WORKSPACE, "m-owner", &owner_store).unwrap();
+    SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .enable()
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), recipient_token.clone());
+    SharingSession::new(&mut client, &recipient_store, WORKSPACE, RECIPIENT)
+        .enable()
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), owner_token.clone());
+    for index in 0..groups {
+        let id = format!("perf-page-{index}");
+        let page = Page::new(&id, format!("Catalog page {index}"), "");
+        let key = derive_page_key(&setup.content_key, WORKSPACE, &id).unwrap();
+        let record = client
+            .put_e2ee_page_v2(
+                &id,
+                &EncryptedE2eePageInput {
+                    blob: encrypt_page_content(&page, &key, WORKSPACE).unwrap(),
+                    expected_revision: Some(0),
+                },
+            )
+            .unwrap();
+        SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+            .set_permission(
+                &page,
+                record.revision,
+                PermissionChange::Set {
+                    member_id: RECIPIENT.into(),
+                    access: Access::View,
+                },
+            )
+            .unwrap();
+        // A share consumes one KeyPackage. Replenish it without joining any
+        // group so every sample starts from the same recipient checkpoint.
+        let mut recipient_client = Client::with_token(client.into_inner(), recipient_token.clone());
+        SharingSession::new(
+            &mut recipient_client,
+            &recipient_store,
+            WORKSPACE,
+            RECIPIENT,
+        )
+        .enable()
+        .unwrap();
+        client = Client::with_token(recipient_client.into_inner(), owner_token.clone());
+    }
+
+    let recipient = load_active_device_identity(&recipient_store, WORKSPACE, RECIPIENT)
+        .unwrap()
+        .unwrap();
+    let initial_device = load_mls_device(&recipient_store, recipient).unwrap();
+    let recipient = initial_device.identity();
+
+    let mut client = Client::with_token(
+        CatalogTransport {
+            server: client.into_inner(),
+            fail_every: None,
+        },
+        recipient_token,
+    );
+    for failure_percent in [0usize, 10, 50] {
+        let fail_every = 100usize.checked_div(failure_percent);
+        client.api_mut().fail_every = fail_every;
+        let expected_failure =
+            |index: usize| fail_every.is_some_and(|step| (index + 1).is_multiple_of(step));
+        let failures = (0..groups).filter(|&index| expected_failure(index)).count();
+        let mut cold = Vec::with_capacity(SAMPLES);
+        let mut warm = Vec::with_capacity(SAMPLES);
+        for sample in 0..=SAMPLES {
+            let sample_store = MemoryCredentialStore::default();
+            store_device_identity(&sample_store, recipient).unwrap();
+            store_active_device_id(&sample_store, WORKSPACE, RECIPIENT, &recipient.device_id)
+                .unwrap();
+            store_mls_device(&sample_store, &initial_device).unwrap();
+            let mut session = SharingSession::new(&mut client, &sample_store, WORKSPACE, RECIPIENT);
+            let started = Instant::now();
+            let catalog = session.refresh().unwrap();
+            let elapsed = started.elapsed();
+
+            assert_eq!(catalog.pages.len(), groups - failures);
+            assert_eq!(catalog.issues.len(), failures);
+            let mut seen = std::collections::BTreeSet::new();
+            for draft in catalog.pages {
+                let index = page_index(&draft.page.id);
+                assert!(!expected_failure(index));
+                assert_eq!(draft.page.title, format!("Catalog page {index}"));
+                assert!(seen.insert(index));
+            }
+            for issue in catalog.issues {
+                let index = page_index(&issue.page_id);
+                assert!(expected_failure(index));
+                assert_eq!(issue.state, EncryptedPageState::RecoveryRequired);
+                assert!(seen.insert(index));
+            }
+            assert_eq!(
+                seen.into_iter().collect::<Vec<_>>(),
+                (0..groups).collect::<Vec<_>>()
+            );
+            if sample > 0 {
+                cold.push(elapsed);
+            }
+            if failures == 0 {
+                let started = Instant::now();
+                let reopened =
+                    SharingSession::new(&mut client, &sample_store, WORKSPACE, RECIPIENT)
+                        .refresh()
+                        .unwrap();
+                let elapsed = started.elapsed();
+                assert!(reopened.issues.is_empty());
+                assert_eq!(reopened.pages.len(), groups);
+                if sample > 0 {
+                    warm.push(elapsed);
+                }
+            }
+        }
+        report(&format!("cold, {failures}/{groups} pruned"), groups, cold);
+        if failures == 0 {
+            report("warm, healthy catalog", groups, warm);
+        }
+    }
+}

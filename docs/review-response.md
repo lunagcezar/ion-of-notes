@@ -7,6 +7,8 @@ single place to check whether a finding was fixed, mitigated or planned.
 See [current open findings](#current-open-findings) for the current status. Earlier dated assessments below describe their original checkouts and remain historical evidence.
 
 ## Current open findings
+
+The nine R22 findings are tracked in the [R22 disposition](#r22-disposition).
 **E2EE production status (spec 0670, clarified by spec 0691):** E2EE is
 supported for production use by project decision with the README production
 disclaimer and no absolute security guarantee; independent third-party
@@ -756,3 +758,4 @@ specs are implemented sequentially with one local commit per spec.
 | R22-05 durable outcomes remain after receipt expiry | [0720](../spec/spec-0720-durable-mutation-retention.md) | Fixed | Share the acceptance timestamp, maintain the cache deadline, and verify key reuse after queued publication completes |
 | R22-06 a single response can exceed the cache byte budget | [0721](../spec/spec-0721-strict-idempotency-cache-budget.md) | Fixed | Oversized bodies bypass caching, existing eligible entries stay available, and reconfiguration enforces the limit for singletons |
 | R22-07 interrupted initial migration can remove a public package path | [0722](../spec/spec-0722-recoverable-initial-package-migration.md) | Fixed on Linux | Keep both legacy paths readable across a forced process exit, restart publication and verify the promoted pair |
+| R22-08 checkpoint microbenchmark does not exercise the MLS catalog refresh | [0723](../spec/spec-0723-mls-session-refresh-benchmark.md) | Fixed | Public sharing session benchmark validates a healthy cold/warm catalog and two pruned-history rates through the in-process adapter |

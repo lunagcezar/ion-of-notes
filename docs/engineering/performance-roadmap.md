@@ -972,7 +972,7 @@ These numbers are debug-build context for relative regression checks, not a
 release SLA.
 
 
-## MLS mixed-failure refresh benchmark (spec 0708)
+## MLS checkpoint and lookup microbenchmark (spec 0708)
 
 Opt-in harness:
 
@@ -994,3 +994,36 @@ replay operations and peak RSS (`VmHWM` on Linux). A local debug run limited to
 The 10/50% figures show restore-plus-replay growth; larger 200/1000-group
 scenarios remain opt-in because the benchmark is intentionally diagnostic and
 not part of the default gate.
+
+
+## MLS sharing session refresh (spec 0723)
+
+```sh
+ION_OF_NOTES_PERF_MLS_SESSION=1 ION_OF_NOTES_PERF_MLS_SESSION_GROUPS=10 \
+  cargo test --locked --no-default-features --test e2ee_sharing mls_session_refresh_benchmark -- --nocapture
+```
+
+The default catalog contains 50 groups. The timed interval covers
+`SharingSession::refresh` through the in-process adapter, catalog reads,
+delivery replay, decryption and the credential checkpoint. The adapter
+normalizes the catalog response in every scenario. The fixture
+simulates pruned history for known pages and verifies the resulting page and
+issue sets. Group creation and checkpoint setup for each cold sample are
+outside the interval. Each row discards one warm-up and summarizes 20
+samples with nearest-rank percentiles. Warm samples reopen the healthy
+catalog with the recipient's saved checkpoint.
+
+The debug smoke run used 10 groups on Linux x86_64, Intel Core i5-12450H and
+Rust 1.100.1. The command above reports the following service-level timings
+in milliseconds.
+
+| Catalog state | P50 | P95 |
+| --- | ---: | ---: |
+| Cold, healthy | 286.45 | 293.50 |
+| Warm, healthy | 109.38 | 112.12 |
+| Cold, 10% pruned | 448.61 | 454.76 |
+| Cold, 50% pruned | 520.02 | 530.74 |
+
+The timed adapter is in-process. The test is opt-in so the default suite
+can skip the repeated MLS catalog setup. These observations cover the
+10-group debug fixture.

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0723. Measure MLS catalog refresh through the public sharing session with cold, warm and mixed pruned-history scenarios (R22-08).
+
 - Spec 0722. Preserve verified package and archive paths during the first Linux generation migration and resume interrupted conversion (R22-07).
 
 - Spec 0721. Keep the idempotency response cache within its byte budget for oversized writes and budget reductions (R22-06).
