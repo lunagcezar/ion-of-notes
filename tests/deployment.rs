@@ -178,9 +178,9 @@ fn package_manifest_verifies_directory_and_archive_identity() {
     let manifest: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(package.join("manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest["platform"], "android");
-    assert_eq!(manifest["source_commit"].as_str().is_some(), true);
-    assert_eq!(manifest["source_dirty"].is_boolean(), true);
-    assert_eq!(manifest["toolchain"].as_str().is_some(), true);
+    assert!(manifest["source_commit"].as_str().is_some());
+    assert!(manifest["source_dirty"].is_boolean());
+    assert!(manifest["toolchain"].as_str().is_some());
     assert_eq!(manifest["features"], "postgres,redis");
     assert_eq!(manifest["tested_artifact_sha256"], "abc123");
     assert!(

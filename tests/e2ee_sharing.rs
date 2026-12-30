@@ -446,7 +446,6 @@ fn mls_history_retention_marks_stale_device_for_recovery_and_readmits_it() {
         .save(&edited, recovered.page.revision, recovered.group.epoch)
         .expect("save after recovery");
     assert_eq!(saved.page.revision, recovered.page.revision + 1);
-    drop(reader);
 
     struct CountingMls {
         server: WorkspaceServer,
@@ -1592,7 +1591,6 @@ fn mls_refresh_reconciles_pending_save_after_credentials_reopen() {
     let mut edited = received.pages[0].page.clone();
     edited.title = "Saved despite lost acknowledgement".into();
     assert!(first_session.save(&edited, 2, 1).is_err());
-    drop(first_session);
 
     let mut client = Client::with_token(client.into_inner(), editor);
     let reopened_store = FileCredentialStore::new(credentials);
