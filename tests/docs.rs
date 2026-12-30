@@ -1357,6 +1357,28 @@ fn e2ee_status_matrix_is_current_and_non_contradictory() {
 }
 
 #[test]
+fn r20_release_policy_and_documentation_are_consistent() {
+    let agents = fs::read_to_string(root().join("AGENTS.md")).unwrap();
+    assert!(
+        !agents.contains("browser UI served from Axum at `/app`"),
+        "AGENTS.md must describe the administrative portal, not the retired editor"
+    );
+    assert!(agents.contains("administrative portal assets and security headers"));
+    let e2ee = fs::read_to_string(root().join("docs/security/e2ee.md")).unwrap();
+    assert!(e2ee.contains("Product support vs technical verification (spec 0691)"));
+    assert!(e2ee.contains("not a deployment gate under the spec 0670 decision"));
+    let adr =
+        fs::read_to_string(root().join("docs/adr/adr-030-e2ee-final-architecture.md")).unwrap();
+    assert!(adr.contains("Amendment (spec 0691)"));
+    let review = fs::read_to_string(root().join("docs/review-response.md")).unwrap();
+    assert!(
+        review.contains("Historical R18 gate (superseded by spec 0670; clarified by spec 0691)")
+    );
+    let readme = fs::read_to_string(root().join("README.md")).unwrap();
+    assert!(!readme.contains("IME preedit, TalkBack, unacknowledged-edit recovery"));
+}
+
+#[test]
 fn e2ee_threat_model_and_protocol_decision_are_documented() {
     let e2ee = fs::read_to_string(root().join("docs/security/e2ee.md"))
         .expect("docs/security/e2ee.md exists");

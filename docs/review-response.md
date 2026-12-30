@@ -7,10 +7,17 @@ single place to check whether a finding was fixed, mitigated or planned.
 See [current open findings](#current-open-findings) for the current status. Earlier dated assessments below describe their original checkouts and remain historical evidence.
 
 ## Current open findings
-**E2EE production status (spec 0670):** E2EE is supported for production use by
-project decision with the README production disclaimer and no absolute security
-guarantee; independent third-party cryptographic audit and external recovery
-drills remain outstanding verification items. See the [R18 evidence and remaining release requirements](review-response.md#r18-verification-and-release-decision) for specs 617–636. Desktop titles and text blocks can now be edited through the encrypted API. See [spec 0638](../spec/spec-0638-encrypted-desktop-editor.md). MLS sharing for desktop page snapshots is implemented across [spec 0639](../spec/spec-0639-durable-mls-device-state.md), [spec 0640](../spec/spec-0640-atomic-mls-sharing.md), [spec 0641](../spec/spec-0641-desktop-mls-sharing.md), [spec 0642](../spec/spec-0642-desktop-mls-revocation.md) and [spec 0643](../spec/spec-0643-mls-recipient-pairing.md). Legacy attachment and sync-log migration and production approval remain pending. The R19 findings are tracked in the [R19 disposition](#r19-disposition) below.
+**E2EE production status (spec 0670, clarified by spec 0691):** E2EE is
+supported for production use by project decision with the README production
+disclaimer and no absolute security guarantee; independent third-party
+cryptographic audit and external recovery drills remain outstanding
+verification items, not a deployment gate under that decision. Legacy
+attachment and sync-log flows were retired by spec 0654. See the
+[R18 evidence and remaining release requirements](review-response.md#r18-verification-and-release-decision)
+for historical specs 617–636. Desktop titles and text blocks can be edited
+through the encrypted API ([spec 0638](../spec/spec-0638-encrypted-desktop-editor.md));
+MLS sharing is implemented across specs 0639–0643. The R19 findings are tracked
+in the [R19 disposition](#r19-disposition) below.
 
 
 Stable entry point for agents and operators (spec 520). The seventeenth deep
@@ -591,7 +598,11 @@ items keep their residual limitations visible.
 
 ## R18 verification and release decision
 
-**Production gate remains blocked.** The [spec 611 checklist](security/e2ee.md#security-verification-and-release-gate-spec-611) applies. Spec 636 records local results and outstanding work. It grants no production approval.
+**Historical R18 gate (superseded by spec 0670; clarified by spec 0691).**
+**Production gate remains blocked** at R18 pending independent review; spec 0670 later
+recorded the project production decision with the README disclaimer, while the
+[spec 611 checklist](security/e2ee.md#security-verification-and-release-gate-spec-611)
+remains verification guidance and the independent audit stays outstanding.
 
 ### Disposition by finding
 
@@ -658,7 +669,7 @@ specs are implemented sequentially with one local commit per spec.
 | R19-07 sharing can publish an unsaved draft | [0649](../spec/spec-0649-share-confirmed-revision.md) | Fixed | Access controls gate on clean confirmed revision; UI test decrypts shared snapshot matching the saved draft |
 | R19-06 revoking last administering device lacks impact | [0650](../spec/spec-0650-revocation-impact.md) | Fixed | Server impact test plus headless UI test; emergency revocation remains possible and signed remote DELETE bodies now transmit |
 | R19-10 module/domain boundaries and legacy E2EE model | [0651](../spec/spec-0651-e2ee-architecture.md) | Decided | ADR-030 fixes the E2EE model and retirement; crate extraction follows specs 0655–0659 |
-| R19 recovery / device-loss policy gap | [0652](../spec/spec-0652-recovery-policy.md) | Fixed (policy) | Per-incident matrix in `docs/security/e2ee.md`; production gate remains blocked on independent review/drills |
+| R19 recovery / device-loss policy gap | [0652](../spec/spec-0652-recovery-policy.md) | Fixed (policy) | Per-incident matrix in `docs/security/e2ee.md`; product support decided by spec 0670 with disclaimer, independent audit/drills remain outstanding verification |
 | R19 duplicate encrypted page model/write paths | [0653](../spec/spec-0653-consolidate-encrypted-pages.md) | Fixed | Single revisioned snapshot writer serves both private and MLS pages |
 | R19 legacy E2EE flows and formats | [0654](../spec/spec-0654-remove-legacy-e2ee-flows.md) | Fixed | Retired vault, attachment and sync-log routes/catalog fields removed |
 | R19-10 client/server contract coupling | [0655](../spec/spec-0655-extract-ion-contract.md) | Fixed | `ion-contract` crate with dependency guard; client imports shared contracts |

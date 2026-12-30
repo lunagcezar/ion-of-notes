@@ -58,8 +58,10 @@ and in `docs/adr/adr-002-architecture-guidelines.md`.
 Dependencies are kept deliberately small. No web view and no browser engine.
 The desktop connects to a self-hosted API or uses the in-process transport.
 The optional services include Ollama (`OLLAMA_HOST`, default `127.0.0.1:11434`),
-the browser UI served from Axum at `/app` (spec-153), outbound webhooks and
-optional Resend or authenticated SMTP delivery and account links (specs 347–348).
+the minimal administrative portal served from Axum at `/` and `/admin`
+(specs 0664–0669; the historical `/app` editor is retired), outbound webhooks
+and optional Resend or authenticated SMTP delivery and account links
+(specs 347–348).
 
 ### Current deployment and review boundaries
 
@@ -303,7 +305,7 @@ src/
       http.rs   Axum request/response adapter, snapshot reads and binary upload limits
       mod.rs   router, AppState, snapshot cache
       operations.rs   health, ready and metrics
-      web_app.rs   embedded browser UI and security headers (spec-153)
+      web_app.rs   administrative portal assets and security headers (specs 0664–0669)
       websocket.rs   WebSocket session, CRDT lease path and message budget
     authentication.rs   bearer/local authentication seam shared by HTTP adapters
     authorization.rs   owning-page resolution, resource access and projections

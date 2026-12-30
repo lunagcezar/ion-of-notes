@@ -1,4 +1,5 @@
 # Spec 611 — E2EE security verification, recovery drills and release gate
+> Historical note (spec 0691): spec 0670 later recorded the project production decision with the README disclaimer; this checklist remains verification guidance and the independent audit is still outstanding verification, not a deployment gate under that decision.
 
 ## Scope and evidence
 

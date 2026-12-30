@@ -59,3 +59,13 @@ clients while the browser is only an administrative portal.
 
 - [Spec 0651](../../spec/spec-0651-e2ee-architecture.md)
 - [ADR-029](adr-029-e2ee-protocol.md)
+
+## Amendment (spec 0691)
+
+Spec 0670 separated **product support** from **technical verification**: the
+project decided E2EE may be used in production with the README E2EE production
+disclaimer, while independent third-party cryptographic review and external
+recovery drills remain outstanding verification items rather than a deployment
+gate. The historical wording in decision 5 ("must be tested before any
+production claim") is retained as the original R19 record; current status is
+tracked in `docs/security/e2ee.md` and `docs/review-response.md`.

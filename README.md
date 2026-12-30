@@ -809,12 +809,14 @@ Architecture decisions and topic guides are listed in the
 - Registration is invite-first. Email verification and self-service reset
   require configured delivery for account links.
 - Android native clients have emulator editing/reconnection coverage and
-  physical Galaxy Tab A11+ ADB smoke evidence (clean install, first frame,
+  physical Galaxy Tab A11+ ADB validation evidence: clean install, first frame,
   touch/soft-keyboard edit, local persistence, system-bar safe area, color
-  emoji picker and Linux + Android server-node failover; specs 0675–0677).
-  IME preedit, TalkBack, unacknowledged-edit recovery, offline conflict,
-  history restore and export/backup checks still need manual physical
-  [validation](docs/operations/android-release-readiness.md).
+  emoji picker, Linux + Android server-node failover, IME preedit/rotation, keyboard
+  insets, unacknowledged-edit recovery, offline conflict merge, history
+  restore, export/backup and TalkBack accessibility (specs 0675–0680).
+  Packaging is staged and verified against manifest/checksum/archive identity;
+  only the independent cryptographic audit remains external. See the
+  [Android release readiness matrix](docs/operations/android-release-readiness.md).
 - The minimal administrative portal at `/` and `/admin` covers login/register,
   account/session/password management, invitations, server status and read-only
   device metadata; document editing, search, uploads, E2EE keys and push were

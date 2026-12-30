@@ -1331,7 +1331,7 @@ versions from the same read transaction.
 - Spec 651 (R19 legacy model). Adopt two explicit workspace modes, E2EE native snapshot model and retirement of legacy vault/sharing/attachment/sync paths (ADR-030).
 
 
-- Spec 652 (R19 recovery risk). Document the per-incident E2EE recovery and device-loss matrix and keep production approval gated on independent review and drills.
+- Spec 652 (R19 recovery risk). Document the per-incident E2EE recovery and device-loss matrix and keep production approval gated on independent review and drills (historical gate; product support later decided by spec 0670 with disclaimer, independent audit remains outstanding verification).
 
 
 - Spec 653 (R19 page model). Route private and MLS encrypted page snapshot writes through one revisioned page-record path while preserving legacy bypass guards.
@@ -1364,7 +1364,7 @@ versions from the same read transaction.
 - Spec 662 (R19 benchmarks). Add an opt-in E2EE catalog/device/history benchmark with recorded measurements and correctness assertions.
 
 
-- Spec 663 (R19-11). Consolidate E2EE status matrix, editor/sharing docs and recovery evidence; production E2EE remains blocked on independent review and drills.
+- Spec 663 (R19-11). Consolidate E2EE status matrix, editor/sharing docs and recovery evidence; production E2EE remained blocked at that point (later superseded by spec 0670 production decision with disclaimer).
 
 
 - Spec 664 (R19 web strategy). Adopt native-first clients and a minimal administrative web portal; retire web document editing (ADR-032).
@@ -1428,3 +1428,5 @@ versions from the same read transaction.
 - Spec 689. Process incremental MLS page changes without forcing a full encrypted catalog reload (R20-10).
 
 - Spec 690. Bound MLS refresh checkpoint work to one baseline per refresh while preserving failure isolation (R20-11).
+
+- Spec 691. Document product support separately from technical verification and reconcile historical E2EE release-gate wording with spec 0670 (R20-14).

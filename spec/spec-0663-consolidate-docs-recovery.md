@@ -1,4 +1,5 @@
 # Spec 0663 — Consolidate E2EE documentation, recovery evidence and release status
+> Historical note (spec 0691): the production-blocked status recorded here was superseded by spec 0670 (production supported by project decision with disclaimer; independent audit remains outstanding verification).
 
 ## Purpose and evidence
 

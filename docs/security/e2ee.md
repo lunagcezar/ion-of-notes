@@ -71,7 +71,8 @@ workspace-wide key handed to every member, so granular page permissions remain
 enforced: only devices of members with access to that page are added to the
 page's MLS group. Leaving/removal triggers an MLS commit that rotates the epoch.
 HPKE protects key packages/envelopes and recovery material. Libraries must be
-pinned, audited and reviewed before production; spec 611 is the release gate.
+pinned and audited; independent review remains outstanding verification under
+the spec 0670 production decision (see the status matrix below).
 
 ## Key hierarchy
 
@@ -120,7 +121,8 @@ Specs 604-611 implement this in stages: threat model/ADR; device identity and
 recovery; optional encrypted workspace/local persistence; encrypted
 attachments; permission-aware sharing/rotation; encrypted CRDT sync with
 rollback detection; local search/history/export/AI/webhooks plus the web
-notice; and security verification/recovery gates before any production claim.
+notice; and security verification/recovery gates (spec 0670 later recorded
+the project production decision with disclaimer and outstanding audit).
 
 ## Desktop workspace workflow (spec 614)
 
@@ -239,6 +241,15 @@ Local implementation evidence includes:
   across page/MLS/recovery envelopes (specs 0644–0662);
 - local ciphertext caches and status/metrics files use private permissions and
   never store keys/plaintext; webhook payloads are redacted in E2EE mode.
+
+### Product support vs technical verification (spec 0691)
+
+| Dimension | Current status |
+| --- | --- |
+| Product support | Supported for production by project decision with the README **E2EE production disclaimer** (spec 0670) |
+| Local/integration verification | Implemented and covered by `tests/e2ee_*.rs`; R20 fixes add idempotent failover, pending-save reconciliation, consistent catalog snapshots and incremental MLS updates |
+| Independent cryptographic audit | Not completed; outstanding external verification item, not a deployment gate under the spec 0670 decision |
+| External recovery drills | Recommended/outstanding operational verification; local SQLite recovery drills pass |
 
 ### Feature status matrix (spec 0663)
 

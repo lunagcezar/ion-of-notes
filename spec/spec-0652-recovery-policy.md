@@ -1,4 +1,5 @@
 # Spec 0652 — Full recovery and device-loss policy
+> Historical note (spec 0691): spec 0670 later recorded the project production decision with the README disclaimer; the recovery policy remains current and independent audit/drills remain outstanding verification.
 
 ## Purpose and evidence
 
