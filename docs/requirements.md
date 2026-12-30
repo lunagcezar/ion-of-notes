@@ -1464,3 +1464,5 @@ versions from the same read transaction.
 - Spec 707. Rehearse lost MLS acknowledgement, peer-confirmed revision, conflict rejection, consistent refresh, recovery save and SQLite/device restart in one combined test (roadmap 0707).
 
 - Spec 708. Add an opt-in MLS mixed-failure refresh benchmark over 50/200/1000 groups and 0/10/50% page failures with duration, replay and peak RSS reporting (roadmap 0708).
+
+- Spec 709. Surface encrypted entry conflict/stale/recovery state in editor and accessibility status while preserving drafts and conflict resolution actions (roadmap 0709).

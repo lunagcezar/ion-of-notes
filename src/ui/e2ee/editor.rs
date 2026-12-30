@@ -282,9 +282,23 @@ impl Editor {
                     stale_devices,
                 }
             });
+        let selected_state = self
+            .pages
+            .as_ref()
+            .and_then(|pages| pages.get(self.selected))
+            .map(|entry| entry.state);
         let error = self.error();
         let status = if let Some(error) = &error {
             error.clone()
+        } else if let Some(state) = selected_state
+            && state != EntryState::Current
+        {
+            match state {
+                EntryState::Conflict => ui_text(
+                    "This encrypted page changed on another device. Your edits are still here.",
+                ),
+                _ => ui_text("Showing the last available version of this encrypted page."),
+            }
         } else if self.pending_write() {
             ui_text("Saving encrypted page")
         } else if self.dirty() {
