@@ -761,26 +761,9 @@ fn replace_page_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Resul
     let desired_rows = desired_row_entries(workspace, &page.id)?;
 
     let mut txn = doc.transact_mut();
-    if current_title != page.title {
-        if !current_title.is_empty() {
-            // Yrs documents use OffsetKind::Bytes by default: remove by UTF-8
-            // byte length, not character count (spec-444).
-            title.remove_range(&mut txn, 0, current_title.len() as u32);
-        }
-        if !page.title.is_empty() {
-            title.insert(&mut txn, 0, &page.title);
-        }
-    }
+    apply_text_snapshot(&title, &mut txn, &current_title, &page.title);
     for ((_, text, value), (_, current)) in texts.iter().zip(current_texts.iter()) {
-        if current == value {
-            continue;
-        }
-        if !current.is_empty() {
-            text.remove_range(&mut txn, 0, current.len() as u32);
-        }
-        if !value.is_empty() {
-            text.insert(&mut txn, 0, value);
-        }
+        apply_text_snapshot(text, &mut txn, current, value);
     }
     for key in current_structure.keys() {
         if !desired_structure.contains_key(key) {
@@ -814,6 +797,40 @@ fn replace_page_snapshot(doc: &Doc, page: &Page, workspace: &Workspace) -> Resul
     }
     drop(txn);
     Ok(())
+}
+
+/// Apply the minimal character edit from `current` to `desired` so concurrent
+/// insertions keep their position across a REST snapshot reseed instead of
+/// being anchored before a delete-all/reinsert pair (spec 0696).
+fn apply_text_snapshot(
+    text: &TextRef,
+    txn: &mut yrs::TransactionMut<'_>,
+    current: &str,
+    desired: &str,
+) {
+    if current == desired {
+        return;
+    }
+    let Some(edit) = crate::model::TextEdit::between(current, desired) else {
+        return;
+    };
+    let start = char_byte_index(current, edit.at);
+    let end = char_byte_index(current, edit.at.saturating_add(edit.delete));
+    if end > start {
+        // Yrs documents use OffsetKind::Bytes by default: remove by UTF-8
+        // byte length, not character count (spec-444).
+        text.remove_range(txn, start as u32, (end - start) as u32);
+    }
+    if !edit.insert.is_empty() {
+        text.insert(txn, start as u32, &edit.insert);
+    }
+}
+
+fn char_byte_index(text: &str, char_index: usize) -> usize {
+    text.char_indices()
+        .nth(char_index)
+        .map(|(index, _)| index)
+        .unwrap_or(text.len())
 }
 
 fn collect_structure_entries(

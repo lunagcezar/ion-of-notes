@@ -454,6 +454,11 @@ impl IonOfNotesApp {
         self.workspace.settings.content_mode == crate::model::WorkspaceContentMode::E2ee
     }
 
+    /// Whether an initial or incremental remote CRDT sync is still in flight.
+    pub fn remote_crdt_syncing(&self) -> bool {
+        self.remote.crdt_sync_in_flight.is_some()
+    }
+
     /// Open Settings → Encryption (used by the share dialog and tests).
     pub fn open_encryption_settings(&mut self) {
         self.settings.open = true;

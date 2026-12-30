@@ -2279,7 +2279,14 @@ On the sync side, failed text CRDT updates are requeued and retried on the
 debounce timer; structural CRDT updates keep an optimistic baseline that is
 restored on failure; text-only diffs wait for CRDT retry/recovery instead of
 falling back to a page-replacing REST `PATCH`; and a successful retried update
-triggers a CRDT sync so the merged server state reaches the UI.
+triggers a CRDT sync so the merged server state reaches the UI. On the server,
+a REST snapshot reseed applies the minimal character diff between the current
+and desired text (`apply_text_snapshot` in `src/server/crdt.rs`, spec 0696)
+instead of deleting the whole range and reinserting it. Deleting and
+reinserting gives the remote text new CRDT item identities, so a concurrent
+offline append anchored after the old text can land before the new prefix
+(` TabletServer Overview`); the minimal diff preserves the original character
+identities and yields `Server Overview Tablet`.
 
 **Where to read.** [`src/android.rs`](../src/android.rs),
 [`android/java/com/ionofnotes/app/IonActivity.java`](../android/java/com/ionofnotes/app/IonActivity.java),
@@ -2288,6 +2295,9 @@ triggers a CRDT sync so the merged server state reaches the UI.
 [`src/ui/apply/remote.rs`](../src/ui/apply/remote.rs),
 [`src/ui/apply.rs`](../src/ui/apply.rs),
 [`src/ui/remote_worker.rs`](../src/ui/remote_worker.rs),
+[`src/server/crdt.rs`](../src/server/crdt.rs),
+[`tests/crdt.rs`](../tests/crdt.rs)
+(`rest_snapshot_reseed_preserves_offline_append_order`),
 [`tests/remote.rs`](../tests/remote.rs)
 (`remote_crdt_update_failure_is_retried_until_saved`,
 `remote_structural_crdt_update_failure_is_retried_until_saved`,

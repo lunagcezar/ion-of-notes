@@ -717,3 +717,9 @@ specs are implemented sequentially with one local commit per spec.
 | R20-12 TalkBack tree diverges from E2EE editor | [0688](../spec/spec-0688-encrypted-editor-accessibility-projection.md) | Fixed | Encrypted projection exposes pages/title/blocks/status/conflicts/read-only/recovery and draft edit actions |
 | R20-13 crate boundaries partially coupled | [0692](../spec/spec-0692-server-mutation-contract-and-coordinator-boundaries.md) | Addressed | Mutation identity/outcome moved into `ion-server` with root facade; coordinator/presentation guards; `ion-storage` re-evaluation recorded |
 | R20-14 production policy/docs inconsistent | [0691](../spec/spec-0691-release-policy-documentation-consistency.md) | Fixed | Product support separated from technical verification; stale `/app`/Android-pending wording removed; ADR/historical supersession notes |
+
+## Post-R20 verification follow-up (spec 0696)
+
+| Item | Spec | Status | Evidence |
+| --- | --- | --- | --- |
+| REST snapshot reseed moved concurrent offline append before remote text | [0696](../spec/spec-0696-rest-snapshot-crdt-order.md) | Fixed | Snapshot reseed applies a minimal CRDT text diff; deterministic `rest_snapshot_reseed_preserves_offline_append_order` red/green test; remote CRDT harness waits for initial sync completion and gates the snapshot endpoint |

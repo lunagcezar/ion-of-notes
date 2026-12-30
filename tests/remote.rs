@@ -1613,11 +1613,28 @@ fn type_at_end(
     heading: &str,
     text: &str,
 ) {
+    fn title_end(shape: &egui::Shape, label: &str) -> Option<(f32, egui::Pos2)> {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes
+                .iter()
+                .filter_map(|child| title_end(child, label))
+                .max_by(|a, b| a.0.total_cmp(&b.0)),
+            egui::Shape::Text(text) if text.galley.text() == label => Some((
+                text.galley.size().y,
+                text.pos
+                    + egui::vec2(
+                        text.galley.size().x.max(1.0) - 1.0,
+                        text.galley.size().y / 2.0,
+                    ),
+            )),
+            _ => None,
+        }
+    }
     let screen = render(desktop, vec![], false);
     let (_, target) = screen
         .shapes
         .iter()
-        .filter_map(|shape| title_center(&shape.shape, heading))
+        .filter_map(|shape| title_end(&shape.shape, heading))
         .max_by(|a, b| a.0.total_cmp(&b.0))
         .unwrap_or_else(|| panic!("missing field {heading}: {:?}", frame_texts(&screen)));
     for pressed in [true, false] {
@@ -1645,10 +1662,17 @@ fn type_at_end(
                 repeat: false,
                 modifiers: egui::Modifiers::NONE,
             },
-            egui::Event::Text(text.into()),
+            egui::Event::Key {
+                key: egui::Key::End,
+                physical_key: None,
+                pressed: false,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
         ],
         false,
     );
+    render(desktop, vec![egui::Event::Text(text.into())], false);
 }
 
 #[cfg(feature = "desktop")]
@@ -2845,7 +2869,7 @@ async fn encrypted_editor_refresh_preserves_typing_during_manual_refresh() {
             );
             async move {
                 if req.method() == Method::GET
-                    && req.uri().path() == "/api/v2/e2ee/pages"
+                    && req.uri().path() == "/api/v2/e2ee/catalog/snapshot"
                     && armed.load(Ordering::SeqCst)
                     && !entered.swap(true, Ordering::SeqCst)
                 {
@@ -4058,10 +4082,13 @@ async fn remote_crdt_update_failure_is_retried_until_saved() {
         }
         loop {
             let _ = render(&mut desktop, vec![], false);
-            if observed_syncs.load(Ordering::SeqCst) > 0 {
+            if observed_syncs.load(Ordering::SeqCst) > 0 && !desktop.remote_crdt_syncing() {
                 break;
             }
-            assert!(Instant::now() < deadline, "initial CRDT sync did not run");
+            assert!(
+                Instant::now() < deadline,
+                "initial CRDT sync did not complete"
+            );
             std::thread::yield_now();
         }
         for _ in 0..4 {
@@ -4336,10 +4363,13 @@ async fn remote_offline_text_edit_merges_with_concurrent_remote_edit() {
         }
         loop {
             let _ = render(&mut desktop, vec![], false);
-            if observed_syncs.load(Ordering::SeqCst) > 0 {
+            if observed_syncs.load(Ordering::SeqCst) > 0 && !desktop.remote_crdt_syncing() {
                 break;
             }
-            assert!(Instant::now() < deadline, "initial CRDT sync did not run");
+            assert!(
+                Instant::now() < deadline,
+                "initial CRDT sync did not complete"
+            );
             std::thread::yield_now();
         }
         for _ in 0..4 {
@@ -4354,6 +4384,11 @@ async fn remote_offline_text_edit_merges_with_concurrent_remote_edit() {
         loop {
             let screen = render(&mut desktop, vec![], false);
             if frame_shows(&screen, "Could not save all edits. Retrying.") {
+                assert!(
+                    frame_shows(&screen, "Overview Tablet"),
+                    "local offline text was not appended at end: {:?}",
+                    frame_texts(&screen)
+                );
                 break;
             }
             assert!(

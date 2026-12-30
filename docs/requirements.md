@@ -948,7 +948,9 @@ capabilities) is implemented; the rest are planned.
   publication, restoration verifies the database's physical integrity,
   supported schema, application records and hierarchy (spec-382).
 - NFR-27: CRDT updates converge, are ordered per document and never replace the
-  REST-owned block structure (ADR-011, spec-042).
+  REST-owned block structure (ADR-011, spec-042). A REST snapshot reseed applies
+  a minimal text diff so a concurrent offline append keeps its position after
+  the new remote text instead of moving before it (spec-0696).
 - NFR-28: Client CRDT edits do not trigger whole-page REST writes that would
   reset the server CRDT document (ADR-012, spec-043).
 - NFR-29: Remote mode preserves the local `Client`/`WorkspaceApi` behavior and

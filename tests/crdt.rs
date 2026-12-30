@@ -318,6 +318,66 @@ fn rest_edit_reseeds_crdt_without_reusing_the_previous_client_id() {
 }
 
 #[test]
+fn rest_snapshot_reseed_preserves_offline_append_order() {
+    use ion_of_notes::server::{ApiRequest, OWNER_TOKEN};
+
+    let mut server = WorkspaceServer::new(Workspace::seed("crdt-snapshot-order"));
+    let page_id = server.workspace.pages[0].id.clone();
+    let block_id = "h2".to_string();
+    let (initial, _) = server.crdt_sync(&page_id, None).expect("initial sync");
+    let client = Doc::new();
+    apply(&client, &initial);
+    let text = client.get_or_insert_text(format!("block:{block_id}"));
+    let end = text.get_string(&client.transact()).len();
+    let offline_append = edit(&client, &block_id, end, " Tablet");
+
+    let mut page = server.workspace.page(&page_id).unwrap().clone();
+    page.blocks
+        .iter_mut()
+        .find(|block| block.id == block_id)
+        .expect("heading block")
+        .text = "Server Overview".into();
+    let response = server.handle(
+        &ApiRequest::new(
+            Method::Patch,
+            format!("/api/pages/{page_id}"),
+            Some(serde_json::to_string(&page).unwrap()),
+        )
+        .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
+    );
+    assert_eq!(response.status, 200, "{}", response.body);
+
+    server
+        .apply_crdt_update(&page_id, &offline_append, "m-owner")
+        .expect("retry offline append after REST snapshot reseed");
+    let projected = server
+        .workspace
+        .page(&page_id)
+        .unwrap()
+        .blocks
+        .iter()
+        .find(|block| block.id == block_id)
+        .expect("heading block")
+        .text
+        .clone();
+    assert_eq!(
+        projected, "Server Overview Tablet",
+        "REST snapshot reseed must preserve the offline append position"
+    );
+
+    let (update, _) = server
+        .crdt_sync(&page_id, None)
+        .expect("sync after merged retry");
+    apply(&client, &update);
+    assert_eq!(
+        client
+            .get_or_insert_text(format!("block:{block_id}"))
+            .get_string(&client.transact()),
+        "Server Overview Tablet"
+    );
+}
+
+#[test]
 fn two_nodes_seed_different_revisions_without_client_id_collisions() {
     use ion_of_notes::server::OWNER_TOKEN;
 
