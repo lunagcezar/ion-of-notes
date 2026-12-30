@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0681. Prevent duplicate mutations during endpoint failover: attach client `Idempotency-Key` headers to v2 mutations, replay stored responses across nodes/restarts, and restrict failover retries to reads or keyed mutations (R20-01).
+
 - Spec 0680. Close the Android TalkBack accessibility blocker with an AccessKit Android delegate (`accesskit_android` embedded dex), a semantic accessibility tree for page/sidebar/blocks/status/main buttons/settings/overlays, action dispatch to app commands and block editing, a keyboard-reopen ordering fix, physical SM-X230 TalkBack evidence and source/evidence guards.
 
 - Spec 0679. Complete physical Android validation on SM-X230 (IME preedit/commit/rotation, keyboard insets and focused-block scroll, remembered session, background/force-stop durability, offline retry and merge, history restore, Markdown/CSV export, complete backup/restore), fix failed CRDT update retry/merge resync and Windows Docker packaging PATH/cleanup/archive, and document TalkBack and independent-audit release blockers.

@@ -303,13 +303,17 @@ impl RemoteRest {
     ) -> Result<(u16, Option<String>, String), String> {
         let candidates = self.pool.candidates();
         let count = candidates.len();
+        let retryable = matches!(method, Method::Get)
+            || headers
+                .keys()
+                .any(|name| name.eq_ignore_ascii_case("idempotency-key"));
         let mut last_error = None;
         let mut last_response = None;
         for (position, (index, base)) in candidates.into_iter().enumerate() {
             let url = format!("{base}{path}");
             match execute(&self.agent, method, &url, headers, body, body_bytes) {
                 Ok((status, request_id, text)) => {
-                    if matches!(status, 502..=504) && position + 1 < count {
+                    if retryable && matches!(status, 502..=504) && position + 1 < count {
                         last_response = Some((status, request_id, text));
                         continue;
                     }
@@ -317,6 +321,9 @@ impl RemoteRest {
                     return Ok((status, request_id, text));
                 }
                 Err(error) => {
+                    if !retryable {
+                        return Err(error);
+                    }
                     last_error = Some(error);
                     continue;
                 }
@@ -375,6 +382,10 @@ impl RemoteRest {
         let body = serde_json::to_string(value).map_err(|error| error.to_string())?;
         let mut headers = Self::json_headers(true);
         headers.insert(AUTH_HEADER.to_string(), format!("Bearer {}", self.token));
+        headers.insert(
+            crate::server::IDEMPOTENCY_HEADER.to_string(),
+            crate::server::new_idempotency_key(),
+        );
         let (status, _, text) =
             self.execute_with_failover(Method::Post, path, &headers, Some(&body), None)?;
         if !(200..300).contains(&status) {

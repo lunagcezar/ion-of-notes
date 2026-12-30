@@ -15,7 +15,7 @@ use ion_of_notes::remote::{
 use ion_of_notes::server::WorkspaceServer;
 use ion_of_notes::server::realtime::{Awareness, ServerMessage};
 use ion_of_notes::server::web::router;
-use ion_of_notes::store::{NoCollabStore, NoStore};
+use ion_of_notes::store::{NoCollabStore, NoStore, SnapshotStore, SqliteStore};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 
@@ -593,6 +593,68 @@ async fn runtime_rest_and_media_transport_fail_over_to_a_live_node() {
     assert_eq!(media, expected_b);
     handle_unavailable.abort();
     handle_b.abort();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn failover_create_page_after_lost_commit_ack_is_idempotent() {
+    let dir = common::temp_dir("failover-idempotent");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("failover-idempotent");
+    let collab = CollabState::new();
+    let seed = SqliteStore::open(&db).expect("seed store");
+    seed.persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let mut first = WorkspaceServer::with_stores(
+        workspace.clone(),
+        collab.clone(),
+        seed.clone(),
+        seed.clone(),
+    );
+    first.use_snapshot_store(seed.clone());
+    let second_store = SqliteStore::open(&db).expect("second store");
+    let mut second = WorkspaceServer::with_stores(
+        workspace,
+        collab,
+        second_store.clone(),
+        second_store.clone(),
+    );
+    second.use_snapshot_store(second_store);
+    first.simulate_write_timeout(true);
+    let (base_first, first_handle) = start_server(first).await;
+    let (base_second, second_handle) = start_server(second).await;
+    let active = tokio::task::spawn_blocking(move || {
+        let rest = RemoteRest::connect_endpoints(&[base_first, base_second], "owner-token");
+        let mut client = Client::with_token(rest.clone(), "owner-token");
+        let page = client
+            .create_page_v2(&PageDraft {
+                title: "Only once".into(),
+                icon: String::new(),
+                parent: None,
+            })
+            .expect("create page across failover");
+        assert_eq!(page.title, "Only once");
+        rest.base_url()
+    })
+    .await
+    .expect("create task");
+    assert!(active.contains("127.0.0.1"));
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen store")
+        .load_workspace()
+        .expect("load workspace")
+        .expect("persisted workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Only once")
+            .count(),
+        1,
+        "failover must not duplicate a committed page create"
+    );
+    first_handle.abort();
+    second_handle.abort();
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

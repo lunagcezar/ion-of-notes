@@ -89,8 +89,9 @@ pub use ion_contract::{
     CODE_INVALID_CURSOR, CODE_INVALID_JSON, CODE_MISSING_VERSION, CODE_NOT_FOUND,
     CODE_RATE_LIMITED, CODE_RESTRICTED_RESOURCE, CODE_SERVICE_OVERLOAD, CODE_SERVICE_UNAVAILABLE,
     CODE_UNAUTHORIZED, CODE_UNSUPPORTED_VERSION, CODE_VALIDATION_ERROR, Capability, Connection,
-    ConnectionKind, Envelope, ListResponse, Method, OWNER_TOKEN, RequestLogEntry, RequestTransport,
-    SUPPORTED_VERSIONS, VERSION_HEADER, new_request_id, parse_bearer, version_supported,
+    ConnectionKind, Envelope, IDEMPOTENCY_HEADER, ListResponse, Method, OWNER_TOKEN,
+    RequestLogEntry, RequestTransport, SUPPORTED_VERSIONS, VERSION_HEADER, new_idempotency_key,
+    new_request_id, parse_bearer, version_supported,
 };
 pub use limits::{
     FREE_MULTI_MEMBER_BLOCK_LIMIT, LimitViolation, MAX_ARRAY_ITEMS, MAX_BLOCK_ELEMENTS,
@@ -373,6 +374,9 @@ struct Runtime {
     session_cache: std::sync::Mutex<SessionCache>,
     realtime_tickets: std::sync::Mutex<TicketStore>,
     media_tickets: std::sync::Mutex<MediaTicketStore>,
+    idempotent_responses: std::sync::Mutex<
+        std::collections::BTreeMap<String, crate::store::StoredIdempotentResponse>,
+    >,
 }
 
 /// Bounded, short-lived cache of resolved bearer sessions (spec-145).
@@ -696,6 +700,7 @@ impl WorkspaceServer {
                 session_cache: std::sync::Mutex::new(SessionCache::new()),
                 realtime_tickets: std::sync::Mutex::new(TicketStore::new()),
                 media_tickets: std::sync::Mutex::new(MediaTicketStore::new()),
+                idempotent_responses: std::sync::Mutex::new(std::collections::BTreeMap::new()),
             },
             webhooks: services::WebhookService::new(),
             notification_emails: None,

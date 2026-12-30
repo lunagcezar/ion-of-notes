@@ -6,8 +6,8 @@
 //! server and, later, a remote transport.
 
 use ion_contract::{
-    API_VERSION, AUTH_HEADER, ApiError, ApiRequest, Envelope, ListResponse, Method,
-    RequestTransport, VERSION_HEADER, url_encode,
+    API_VERSION, AUTH_HEADER, ApiError, ApiRequest, Envelope, IDEMPOTENCY_HEADER, ListResponse,
+    Method, RequestTransport, VERSION_HEADER, new_idempotency_key, url_encode,
 };
 use ion_model::{
     BlockChildrenRequest, BlockDto, BlockInput, DataSource, DataSourceInput, Database,
@@ -120,6 +120,9 @@ impl<A: RequestTransport> Client<A> {
         // token; the server decides whether one is required (spec-175).
         let mut request =
             ApiRequest::new(method, path, body).with_header(VERSION_HEADER, API_VERSION);
+        if method != Method::Get {
+            request = request.with_header(IDEMPOTENCY_HEADER, new_idempotency_key());
+        }
         if let Some(token) = &self.token {
             request = request.with_header(AUTH_HEADER, format!("Bearer {token}"));
         }

@@ -211,10 +211,10 @@ impl WorkspaceServer {
         self.set_actor(&connection.member_id);
         pipeline::check_runtime(self, &connection, request, path, request_id, rate_charged)?;
         pipeline::check_capability(&connection, request, path, request_id)?;
-        let identity = self.v2_cluster_mutation_identity(request, path, &connection, request_id)?;
+        let identity = self.v2_mutation_identity(request, path, &connection, request_id)?;
         if let Some(identity) = &identity {
-            let outcome = self.cluster_mutation_outcome(identity).map_err(|error| {
-                tracing::warn!(%error, "cannot read cluster mutation outcome");
+            let stored = self.load_idempotent_response(identity).map_err(|error| {
+                tracing::warn!(%error, "cannot read idempotent mutation response");
                 v2_error(
                     503,
                     CODE_SERVICE_UNAVAILABLE,
@@ -223,30 +223,160 @@ impl WorkspaceServer {
                     None,
                 )
             })?;
-            if let Some(outcome) = outcome {
-                if outcome.identity.fingerprint != identity.fingerprint {
-                    return Err(v2_error(
-                        409,
-                        CODE_CONFLICT,
-                        "This idempotency key belongs to a different request.",
+            if let Some(stored) = stored {
+                return self.replay_idempotent_response(
+                    &identity.id,
+                    &identity.fingerprint,
+                    stored,
+                    request_id,
+                );
+            }
+            if self.has_cluster() {
+                let outcome = self.cluster_mutation_outcome(identity).map_err(|error| {
+                    tracing::warn!(%error, "cannot read cluster mutation outcome");
+                    v2_error(
+                        503,
+                        CODE_SERVICE_UNAVAILABLE,
+                        "The mutation outcome is unavailable.",
                         request_id,
                         None,
+                    )
+                })?;
+                if let Some(outcome) = outcome {
+                    if outcome.identity.fingerprint != identity.fingerprint {
+                        return Err(v2_error(
+                            409,
+                            CODE_CONFLICT,
+                            "This idempotency key belongs to a different request.",
+                            request_id,
+                            None,
+                        ));
+                    }
+                    return Ok(json(
+                        200,
+                        Envelope::ok(serde_json::json!({
+                            "mutation_id": identity.id,
+                            "workspace_revision": outcome.workspace_revision,
+                            "collaboration_revision": outcome.collaboration_revision,
+                        })),
                     ));
                 }
-                return Ok(json(
-                    200,
-                    Envelope::ok(serde_json::json!({
-                        "mutation_id": identity.id,
-                        "workspace_revision": outcome.workspace_revision,
-                        "collaboration_revision": outcome.collaboration_revision,
-                    })),
-                ));
             }
         }
         pipeline::check_authorization(self, &connection, request, path, request_id)?;
         self.reject_plaintext_e2ee_route(path, request_id)?;
-        self.with_cluster_mutation(identity, |server| {
+        let response = self.with_cluster_mutation(identity.clone(), |server| {
             server.dispatch_v2_resource(request, path, query, request_id, connection)
+        })?;
+        if let Some(identity) = &identity
+            && (200..300).contains(&response.status)
+        {
+            self.remember_idempotent_response(identity, &response)
+                .map_err(|error| {
+                    tracing::warn!(%error, "cannot persist idempotent mutation response");
+                    v2_error(
+                        503,
+                        CODE_SERVICE_UNAVAILABLE,
+                        "The mutation outcome could not be recorded.",
+                        request_id,
+                        None,
+                    )
+                })?;
+        }
+        Ok(response)
+    }
+
+    fn idempotent_response_key(identity: &ClusterMutationIdentity) -> String {
+        format!(
+            "{}:{}:{}",
+            identity.member_id, identity.id, identity.fingerprint
+        )
+    }
+
+    fn load_idempotent_response(
+        &self,
+        identity: &ClusterMutationIdentity,
+    ) -> std::io::Result<Option<crate::store::StoredIdempotentResponse>> {
+        let key = Self::idempotent_response_key(identity);
+        if let Ok(map) = self.runtime.idempotent_responses.lock()
+            && let Some(stored) = map.get(&key)
+        {
+            return Ok(Some(stored.clone()));
+        }
+        let Some(store) = self.persistence.snapshot_store.as_ref() else {
+            return Ok(None);
+        };
+        store.load_idempotent_response(
+            &self.workspace.settings.id,
+            &identity.member_id,
+            &identity.id,
+        )
+    }
+
+    fn remember_idempotent_response(
+        &self,
+        identity: &ClusterMutationIdentity,
+        response: &ApiResponse,
+    ) -> std::io::Result<()> {
+        let stored = crate::store::StoredIdempotentResponse {
+            fingerprint: identity.fingerprint.clone(),
+            status: response.status,
+            body: response.body.clone(),
+        };
+        let key = Self::idempotent_response_key(identity);
+        if let Ok(mut map) = self.runtime.idempotent_responses.lock() {
+            map.insert(key, stored.clone());
+        }
+        if let Some(store) = self.persistence.snapshot_store.as_ref() {
+            store.store_idempotent_response(
+                &self.workspace.settings.id,
+                &identity.member_id,
+                &identity.id,
+                &stored,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn replay_idempotent_response(
+        &self,
+        mutation_id: &str,
+        fingerprint: &str,
+        stored: crate::store::StoredIdempotentResponse,
+        request_id: &str,
+    ) -> Result<ApiResponse, ApiResponse> {
+        if stored.fingerprint != fingerprint {
+            return Err(v2_error(
+                409,
+                CODE_CONFLICT,
+                "This idempotency key belongs to a different request.",
+                request_id,
+                None,
+            ));
+        }
+        let mut body = stored.body;
+        if let Ok(mut envelope) = serde_json::from_str::<serde_json::Value>(&body)
+            && let Some(data) = envelope
+                .get_mut("data")
+                .and_then(|value| value.as_object_mut())
+        {
+            data.insert("mutation_id".into(), serde_json::json!(mutation_id));
+            data.insert(
+                "workspace_revision".into(),
+                serde_json::json!(self.workspace.version),
+            );
+            if let Ok(updated) = serde_json::to_string(&envelope) {
+                body = updated;
+            }
+        }
+        Ok(ApiResponse {
+            status: if self.has_cluster() {
+                200
+            } else {
+                stored.status
+            },
+            body,
+            request_id: None,
         })
     }
 
@@ -346,44 +476,18 @@ impl WorkspaceServer {
         ))
     }
 
-    fn v2_cluster_mutation_identity(
+    fn v2_mutation_identity(
         &self,
         request: &ApiRequest,
-        path: &str,
+        _path: &str,
         connection: &Connection,
         request_id: &str,
     ) -> Result<Option<ClusterMutationIdentity>, ApiResponse> {
         let Some(key) = request.header(IDEMPOTENCY_HEADER) else {
             return Ok(None);
         };
-        if !self.has_cluster() || request.method == Method::Get {
+        if request.method == Method::Get {
             return Ok(None);
-        }
-        let resource = path
-            .strip_prefix("/api/v2/")
-            .and_then(|path| path.split('/').next());
-        if !matches!(
-            resource,
-            Some(
-                "workspace"
-                    | "pages"
-                    | "blocks"
-                    | "databases"
-                    | "data_sources"
-                    | "views"
-                    | "comments"
-                    | "shares"
-                    | "templates"
-            )
-        ) && path != "/api/v2/crdt/update"
-        {
-            return Err(v2_error(
-                400,
-                CODE_VALIDATION_ERROR,
-                "Idempotency keys are supported on clustered document writes.",
-                request_id,
-                None,
-            ));
         }
         let id = uuid::Uuid::parse_str(key).map_err(|_| {
             v2_error(

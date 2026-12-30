@@ -1408,3 +1408,5 @@ versions from the same read transaction.
 - Spec 679. Complete the remaining Android physical protocol checks with evidence and fix offline CRDT retry/merge resync and Windows Docker packaging output handling; record TalkBack and independent-audit release blockers honestly.
 
 - Spec 680. Add the Android TalkBack accessibility bridge (AccessKit Android delegate, semantic tree/action dispatch, keyboard-reopen ordering) and verify TalkBack semantics and activation on the physical SM-X230 tablet.
+
+- Spec 681. Make v2 mutations idempotent across endpoint failover and server restarts with durable `Idempotency-Key` response replay (R20-01).

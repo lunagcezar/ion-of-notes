@@ -11,7 +11,7 @@ use crate::collab::CollabState;
 use crate::model::Workspace;
 use crate::store::{
     ClusterPageMarker, ClusterPageSnapshot, ClusterProjectionDelta, ClusterProjectionSnapshot,
-    ClusterRevisions, ClusterSnapshot, SnapshotStore,
+    ClusterRevisions, ClusterSnapshot, SnapshotStore, StoredIdempotentResponse,
 };
 use std::collections::HashMap;
 use std::io;
@@ -318,5 +318,47 @@ impl SnapshotStore for PostgresStore {
         }
         write_collab(&mut transaction, collab)?;
         transaction.commit().map_err(io::Error::other)
+    }
+
+    fn load_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<Option<StoredIdempotentResponse>> {
+        let key = format!("idempotent:{mutation_id}");
+        let mut client = self.pool.checkout()?;
+        let json: Option<String> = client
+            .query_opt(
+                "SELECT outcome_json FROM cluster_mutations
+                 WHERE workspace_id = $1 AND member_id = $2 AND mutation_id = $3",
+                &[&workspace_id, &member_id, &key],
+            )
+            .map_err(io::Error::other)?
+            .map(|row| row.get(0));
+        json.map(|json| serde_json::from_str(&json).map_err(io::Error::other))
+            .transpose()
+    }
+
+    fn store_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+        response: &StoredIdempotentResponse,
+    ) -> io::Result<()> {
+        let key = format!("idempotent:{mutation_id}");
+        let json = serde_json::to_string(response).map_err(io::Error::other)?;
+        let mut client = self.pool.checkout()?;
+        client
+            .execute(
+                "INSERT INTO cluster_mutations
+                 (workspace_id, member_id, mutation_id, outcome_json)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (workspace_id, member_id, mutation_id) DO NOTHING",
+                &[&workspace_id, &member_id, &key, &json],
+            )
+            .map_err(io::Error::other)?;
+        Ok(())
     }
 }

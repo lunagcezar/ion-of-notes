@@ -15,8 +15,8 @@ use crate::model::{
 };
 use crate::store::{
     ClusterCrdtChanges, ClusterDocumentStore, CollabStore, HistoryDelta, RateLimitHit,
-    RateLimitStore, SnapshotStore, StoredHistory, WorkspaceStore, history_conflict,
-    validate_history,
+    RateLimitStore, SnapshotStore, StoredHistory, StoredIdempotentResponse, WorkspaceStore,
+    history_conflict, validate_history,
 };
 use rusqlite::{Connection, ErrorCode, OptionalExtension, Statement, TransactionBehavior, params};
 use std::collections::{HashMap, HashSet};
@@ -1773,6 +1773,47 @@ impl SnapshotStore for SqliteStore {
                 }
                 None => delete_block_subtree(transaction, page_id, block_id)?,
             }
+            Ok(())
+        })
+    }
+
+    fn load_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<Option<StoredIdempotentResponse>> {
+        let key = format!("idempotent:{mutation_id}");
+        let json: Option<String> = self.with_connection(|connection| {
+            connection
+                .query_row(
+                    "SELECT outcome_json FROM cluster_mutations
+                     WHERE workspace_id = ?1 AND member_id = ?2 AND mutation_id = ?3",
+                    params![workspace_id, member_id, key],
+                    |row| row.get(0),
+                )
+                .optional()
+        })?;
+        json.map(|json| serde_json::from_str(&json).map_err(io::Error::other))
+            .transpose()
+    }
+
+    fn store_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+        response: &StoredIdempotentResponse,
+    ) -> io::Result<()> {
+        let key = format!("idempotent:{mutation_id}");
+        let json = serde_json::to_string(response).map_err(io::Error::other)?;
+        self.with_connection(|connection| {
+            connection.execute(
+                "INSERT OR IGNORE INTO cluster_mutations
+                 (workspace_id, member_id, mutation_id, outcome_json)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![workspace_id, member_id, key, json],
+            )?;
             Ok(())
         })
     }

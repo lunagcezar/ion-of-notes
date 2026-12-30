@@ -2,6 +2,8 @@
 
 use std::io;
 
+use serde::{Deserialize, Serialize};
+
 use crate::collab::CollabState;
 use crate::model::{Page, Workspace};
 
@@ -34,6 +36,14 @@ pub trait CollabStore: Send + Sync {
     }
 }
 
+/// Stored response for a retry-safe v2 mutation (spec 0681).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredIdempotentResponse {
+    pub fingerprint: String,
+    pub status: u16,
+    pub body: String,
+}
+
 /// Atomic snapshot port for adapters that can commit both documents together.
 pub trait SnapshotStore: Send + Sync {
     /// Persist workspace and collaboration state in one durable commit.
@@ -64,6 +74,31 @@ pub trait SnapshotStore: Send + Sync {
     ) -> io::Result<()> {
         let _ = block_id;
         self.persist_page(workspace, collab, page_id)
+    }
+
+    /// Load a previously stored idempotent mutation response when the
+    /// adapter supports durable retry receipts (spec 0681).
+    fn load_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<Option<StoredIdempotentResponse>> {
+        let _ = (workspace_id, member_id, mutation_id);
+        Ok(None)
+    }
+
+    /// Store one idempotent mutation response so another node or a restart
+    /// can replay it without repeating the write (spec 0681).
+    fn store_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+        response: &StoredIdempotentResponse,
+    ) -> io::Result<()> {
+        let _ = (workspace_id, member_id, mutation_id, response);
+        Ok(())
     }
 }
 

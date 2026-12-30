@@ -17,6 +17,9 @@ pub const SUPPORTED_VERSIONS: &[&str] = &[API_VERSION];
 /// Required header for `/api/v2` requests.
 pub const VERSION_HEADER: &str = "ion-of-notes-version";
 
+/// Optional idempotency key header for retry-safe v2 mutations.
+pub const IDEMPOTENCY_HEADER: &str = "idempotency-key";
+
 /// Standard authorization header.
 pub const AUTH_HEADER: &str = "authorization";
 
@@ -239,6 +242,11 @@ pub struct RequestLogEntry {
 
 pub fn new_request_id() -> String {
     format!("req_{}", uuid::Uuid::new_v4())
+}
+
+/// Generate a UUID v4 idempotency key for one logical mutation.
+pub fn new_idempotency_key() -> String {
+    uuid::Uuid::new_v4().to_string()
 }
 
 pub fn version_supported(version: &str) -> bool {

@@ -296,15 +296,19 @@ Clustered `PUT /api/workspace` preserves the active workspace ID and advances
 its server revision when replacing the content. The revision supplied in the
 body describes the imported snapshot (spec-427).
 
-Clustered v2 writes to workspace, pages, blocks, databases, data sources,
-views, comments, shares, templates or CRDT update can carry an optional
-`Idempotency-Key` UUID. The response to the first accepted write keeps its
-normal shape. Repeating its method, URL and payload with the same key and
-member returns `200` with `mutation_id`, `workspace_revision` and
-`collaboration_revision` in the `data` envelope. A different request with
-the same key and member returns `409 conflict`. Authentication still applies
-on every retry. The caller can use the original key after a transport timeout
-or uncertain database response (spec-429).
+v2 writes (workspace, pages, blocks, databases, data sources, views,
+comments, shares, templates, media uploads, E2EE/MLS and CRDT update) carry an
+optional `Idempotency-Key` UUID; the client attaches one automatically to every
+non-GET v2 request. The response to the first accepted write keeps its normal
+shape. Repeating its method, URL and payload with the same key and member
+returns the stored response with `mutation_id` and `workspace_revision` added
+to object data (cluster replays use `200`), without executing the write again.
+A different request with the same key and member returns `409 conflict`.
+Authentication still applies on every retry. Responses are stored in memory
+and durably in the existing `cluster_mutations` table for SQLite/PostgreSQL so
+another endpoint or a restart can replay them (specs 0429 and 0681). The
+remote transport only fails over on transport errors or 502/503/504 for GET
+requests or mutations carrying an idempotency key.
 | `WS` | `/ws/workspace/{id}?ticket=` | Real-time co-editing frames |
 
 ### 7.1 Auth and permissions (decided)
