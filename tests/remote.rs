@@ -1142,6 +1142,43 @@ fn idempotency_key_reused_with_different_payload_conflicts_after_restart() {
 }
 
 #[test]
+fn in_memory_mutation_identity_survives_response_eviction() {
+    use ion_of_notes::server::{API_VERSION, ApiError, ApiRequest, Method, RequestTransport};
+
+    let mut server = WorkspaceServer::new(Workspace::seed("mutation-identity"));
+    server.configure_idempotency_cache(1, 4096, Duration::from_secs(3600));
+    let create = |index, title| {
+        ApiRequest::new(
+            Method::Post,
+            "/api/v2/pages",
+            Some(serde_json::json!({"title": title, "icon": ""}).to_string()),
+        )
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header(
+            "Idempotency-Key",
+            format!("2a1b8e31-6f3e-4d8b-9a9f-00000000000{index}"),
+        )
+    };
+    let first = create(1, "First accepted page");
+    assert_eq!(server.handle(&first).status, 201);
+    assert_eq!(
+        server.handle(&create(2, "Second accepted page")).status,
+        201
+    );
+    assert_eq!(server.idempotency_cache_stats().entries, 1);
+    assert_eq!(server.idempotency_cache_stats().evictions, 1);
+
+    let before_retry = server.workspace.clone();
+    let replay = server.handle(&first);
+    assert_eq!(replay.status, 410, "{}", replay.body);
+    let outcome: ApiError = serde_json::from_str(&replay.body).unwrap();
+    assert_eq!(outcome.code, "mutation_response_unavailable");
+    assert_eq!(server.handle(&create(1, "Changed retry")).status, 409);
+    assert_eq!(server.workspace, before_retry);
+}
+
+#[test]
 fn idempotency_cache_bounds_and_durable_retention_are_explicit() {
     use ion_of_notes::cluster::ClusterMutationIdentity;
     use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};

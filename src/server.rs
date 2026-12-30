@@ -446,6 +446,7 @@ impl TicketStore {
 }
 
 const DEFAULT_IDEMPOTENCY_CACHE_ENTRIES: usize = 1024;
+const MEMORY_MUTATION_IDENTITY_LIMIT: usize = 16_384;
 const DEFAULT_IDEMPOTENCY_CACHE_BYTES: usize = 8 * 1024 * 1024;
 const DEFAULT_IDEMPOTENCY_RETENTION_SECS: u64 = 24 * 60 * 60;
 pub(super) const IDEMPOTENCY_PRUNE_INTERVAL: u64 = 64;
@@ -457,6 +458,8 @@ struct IdempotencyCacheEntry {
 }
 
 struct IdempotencyCache {
+    memory_outcomes: std::collections::BTreeMap<String, crate::cluster::ClusterMutationOutcome>,
+    memory_outcome_order: std::collections::VecDeque<(String, std::time::Instant)>,
     entries: std::collections::BTreeMap<String, IdempotencyCacheEntry>,
     order: std::collections::VecDeque<String>,
     bytes: usize,
@@ -483,6 +486,8 @@ pub struct IdempotencyCacheStats {
 impl IdempotencyCache {
     fn new() -> Self {
         Self {
+            memory_outcomes: std::collections::BTreeMap::new(),
+            memory_outcome_order: std::collections::VecDeque::new(),
             entries: std::collections::BTreeMap::new(),
             order: std::collections::VecDeque::new(),
             bytes: 0,
@@ -508,6 +513,34 @@ impl IdempotencyCache {
 
     fn retention(&self) -> Duration {
         self.retention
+    }
+
+    fn admit_memory_mutation(
+        &mut self,
+        key: &str,
+        now: std::time::Instant,
+    ) -> Result<Option<crate::cluster::ClusterMutationOutcome>, ()> {
+        while let Some((expired, _)) = self
+            .memory_outcome_order
+            .pop_front_if(|(_, committed)| now.duration_since(*committed) >= self.retention)
+        {
+            self.memory_outcomes.remove(&expired);
+        }
+        let outcome = self.memory_outcomes.get(key).cloned();
+        if outcome.is_none() && self.memory_outcomes.len() >= MEMORY_MUTATION_IDENTITY_LIMIT {
+            return Err(());
+        }
+        Ok(outcome)
+    }
+
+    fn remember_memory_mutation(
+        &mut self,
+        key: &str,
+        outcome: crate::cluster::ClusterMutationOutcome,
+        now: std::time::Instant,
+    ) {
+        self.memory_outcomes.insert(key.to_owned(), outcome);
+        self.memory_outcome_order.push_back((key.to_owned(), now));
     }
 
     fn entry_bytes(stored: &crate::store::StoredIdempotentResponse) -> usize {

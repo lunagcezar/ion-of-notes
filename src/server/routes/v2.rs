@@ -2,14 +2,15 @@
 //! resource handlers.
 
 use super::super::contract::{
-    CODE_CONFLICT, CODE_MUTATION_RESPONSE_UNAVAILABLE, CODE_NOT_FOUND, CODE_SERVICE_UNAVAILABLE,
-    CODE_VALIDATION_ERROR, RequestLogEntry, new_request_id,
+    CODE_CONFLICT, CODE_MUTATION_RESPONSE_UNAVAILABLE, CODE_NOT_FOUND, CODE_SERVICE_OVERLOAD,
+    CODE_SERVICE_UNAVAILABLE, CODE_VALIDATION_ERROR, RequestLogEntry, new_request_id,
 };
 use super::super::error::handler_error;
 use super::super::response::{json, v2_error, write_timeout_response};
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use super::pipeline;
-use crate::cluster::ClusterMutationIdentity;
+use crate::cluster::{ClusterMutationIdentity, ClusterMutationOutcome};
+use crate::lock::LockExt;
 
 const IDEMPOTENCY_HEADER: &str = "idempotency-key";
 
@@ -231,50 +232,9 @@ impl WorkspaceServer {
                     request_id,
                 );
             }
-            let outcome = self.cluster_mutation_outcome(identity).map_err(|error| {
-                tracing::warn!(%error, "cannot read mutation outcome");
-                v2_error(
-                    503,
-                    CODE_SERVICE_UNAVAILABLE,
-                    "The mutation outcome is unavailable.",
-                    request_id,
-                    None,
-                )
-            })?;
+            let outcome = self.load_committed_mutation(identity, request_id)?;
             if let Some(outcome) = outcome {
-                if outcome.identity.fingerprint != identity.fingerprint {
-                    return Err(v2_error(
-                        409,
-                        CODE_CONFLICT,
-                        "This idempotency key belongs to a different request.",
-                        request_id,
-                        None,
-                    ));
-                }
-                if let Some(response) = outcome.response {
-                    return self.replay_idempotent_response(
-                        &identity.id,
-                        &identity.fingerprint,
-                        crate::store::StoredIdempotentResponse {
-                            fingerprint: outcome.identity.fingerprint,
-                            status: response.status,
-                            body: response.body,
-                            created_at: 0,
-                        },
-                        request_id,
-                    );
-                }
-                return Err(v2_error(
-                    410,
-                    CODE_MUTATION_RESPONSE_UNAVAILABLE,
-                    "The mutation committed. Its original response is unavailable.",
-                    request_id,
-                    Some(serde_json::json!({
-                        "mutation_id": identity.id,
-                        "workspace_revision": outcome.workspace_revision,
-                        "collaboration_revision": outcome.collaboration_revision,
-                    })),
-                ));
+                return self.replay_committed_mutation(identity, outcome, request_id);
             }
         }
         pipeline::check_authorization(self, &connection, request, path, request_id)?;
@@ -298,6 +258,81 @@ impl WorkspaceServer {
                 })?;
         }
         Ok(response)
+    }
+
+    fn load_committed_mutation(
+        &self,
+        identity: &ClusterMutationIdentity,
+        request_id: &str,
+    ) -> Result<Option<ClusterMutationOutcome>, ApiResponse> {
+        if self.persistence.snapshot_store.is_none() && !self.has_cluster() {
+            let key = Self::idempotent_response_key(&self.workspace.settings.id, identity);
+            return self
+                .runtime
+                .idempotent_responses
+                .lock_or_log()
+                .admit_memory_mutation(&key, std::time::Instant::now())
+                .map_err(|()| {
+                    v2_error(
+                        529,
+                        CODE_SERVICE_OVERLOAD,
+                        "The server has reached its in-memory mutation identity limit.",
+                        request_id,
+                        None,
+                    )
+                });
+        }
+        self.cluster_mutation_outcome(identity).map_err(|error| {
+            tracing::warn!(%error, "cannot read mutation outcome");
+            v2_error(
+                503,
+                CODE_SERVICE_UNAVAILABLE,
+                "The mutation outcome is unavailable.",
+                request_id,
+                None,
+            )
+        })
+    }
+
+    fn replay_committed_mutation(
+        &self,
+        identity: &ClusterMutationIdentity,
+        outcome: ClusterMutationOutcome,
+        request_id: &str,
+    ) -> Result<ApiResponse, ApiResponse> {
+        if outcome.identity.fingerprint != identity.fingerprint {
+            return Err(v2_error(
+                409,
+                CODE_CONFLICT,
+                "This idempotency key belongs to a different request.",
+                request_id,
+                None,
+            ));
+        }
+        if let Some(response) = outcome.response {
+            return self.replay_idempotent_response(
+                &identity.id,
+                &identity.fingerprint,
+                crate::store::StoredIdempotentResponse {
+                    fingerprint: outcome.identity.fingerprint,
+                    status: response.status,
+                    body: response.body,
+                    created_at: 0,
+                },
+                request_id,
+            );
+        }
+        Err(v2_error(
+            410,
+            CODE_MUTATION_RESPONSE_UNAVAILABLE,
+            "The mutation committed. Its original response is unavailable.",
+            request_id,
+            Some(serde_json::json!({
+                "mutation_id": identity.id,
+                "workspace_revision": outcome.workspace_revision,
+                "collaboration_revision": outcome.collaboration_revision,
+            })),
+        ))
     }
 
     fn idempotent_response_key(workspace_id: &str, identity: &ClusterMutationIdentity) -> String {
@@ -367,8 +402,22 @@ impl WorkspaceServer {
             )?;
         }
         let key = Self::idempotent_response_key(&self.workspace.settings.id, identity);
-        if let Ok(mut cache) = self.runtime.idempotent_responses.lock() {
-            cache.insert(key, stored, std::time::Instant::now());
+        {
+            let now = std::time::Instant::now();
+            let mut cache = self.runtime.idempotent_responses.lock_or_log();
+            if self.persistence.snapshot_store.is_none() && !self.has_cluster() {
+                cache.remember_memory_mutation(
+                    &key,
+                    ClusterMutationOutcome {
+                        identity: identity.clone(),
+                        workspace_revision: self.workspace.version,
+                        collaboration_revision: self.collab.version,
+                        response: None,
+                    },
+                    now,
+                );
+            }
+            cache.insert(key, stored, now);
         }
         let writes = self
             .runtime
