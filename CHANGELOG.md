@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0697. Persist mutation effects and idempotency outcomes atomically across SQLite/PostgreSQL transactions, replay durable outcomes after restart, and cache response bodies only after durable storage succeeds (R21-01).
+
 - Spec 0696. Preserve concurrent offline text ordering during REST snapshot CRDT reseeds by applying a minimal character diff, add a deterministic ordering regression test, stabilize the remote CRDT and encrypted-refresh test harnesses, and rebuild/revalidate the Android package and physical TalkBack evidence from the clean final source.
 
 - Spec 0695. Rebuild and verify the Android distribution package, extract the APK from the published archive, and repeat TalkBack validation on the physical SM-X230 so tested and distributed artifacts have identical hashes (R20-06).

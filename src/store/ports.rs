@@ -76,6 +76,56 @@ pub trait SnapshotStore: Send + Sync {
         self.persist_page(workspace, collab, page_id)
     }
 
+    /// Persist a workspace/collaboration snapshot together with an optional
+    /// retryable mutation outcome in one durable transaction (spec 0697).
+    ///
+    /// `page_id`/`block_id` narrow the workspace write like `persist_page` and
+    /// `persist_block`. Adapters that can commit the outcome atomically
+    /// override this method; the default preserves old adapters by storing the
+    /// outcome after the snapshot write.
+    fn persist_with_outcome(
+        &self,
+        workspace: &Workspace,
+        collab: &CollabState,
+        page_id: Option<&str>,
+        block_id: Option<&str>,
+        outcome: Option<&crate::cluster::ClusterMutationOutcome>,
+    ) -> io::Result<()> {
+        match (page_id, block_id) {
+            (Some(page_id), Some(block_id)) => {
+                self.persist_block(workspace, collab, page_id, block_id)?
+            }
+            (Some(page_id), None) => self.persist_page(workspace, collab, page_id)?,
+            _ => self.persist_snapshots(workspace, collab)?,
+        }
+        if let Some(outcome) = outcome {
+            self.store_mutation_outcome(&workspace.settings.id, outcome)?;
+        }
+        Ok(())
+    }
+
+    /// Load a previously stored retryable mutation outcome (spec 0697).
+    fn load_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<Option<crate::cluster::ClusterMutationOutcome>> {
+        let _ = (workspace_id, member_id, mutation_id);
+        Ok(None)
+    }
+
+    /// Store one retryable mutation outcome when the adapter does not override
+    /// the atomic `persist_with_outcome` path (spec 0697).
+    fn store_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        outcome: &crate::cluster::ClusterMutationOutcome,
+    ) -> io::Result<()> {
+        let _ = (workspace_id, outcome);
+        Ok(())
+    }
+
     /// Load a previously stored idempotent mutation response when the
     /// adapter supports durable retry receipts (spec 0681).
     fn load_idempotent_response(

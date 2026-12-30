@@ -1657,27 +1657,19 @@ impl CollabStore for SqliteStore {
     }
 }
 
-impl SnapshotStore for SqliteStore {
-    fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
-        let meta = WorkspaceMeta::from_workspace(workspace);
-        let now = now_iso();
-        self.with_collab_write(collab, &now, |transaction| {
-            write_meta(transaction, &meta, &now)?;
-            write_all_pages(transaction, workspace, &now)
-        })
-    }
-
-    fn persist_page(
-        &self,
-        workspace: &Workspace,
-        collab: &CollabState,
-        page_id: &str,
-    ) -> io::Result<()> {
-        let meta = WorkspaceMeta::from_workspace(workspace);
-        let now = now_iso();
-        self.with_collab_write(collab, &now, |transaction| {
-            write_meta(transaction, &meta, &now)?;
-            let existing_position: Option<i64> = transaction
+fn write_snapshot_scope(
+    connection: &Connection,
+    workspace: &Workspace,
+    page_id: Option<&str>,
+    block_id: Option<&str>,
+    now: &str,
+) -> rusqlite::Result<()> {
+    let meta = WorkspaceMeta::from_workspace(workspace);
+    write_meta(connection, &meta, now)?;
+    match (page_id, block_id) {
+        (None, _) => write_all_pages(connection, workspace, now),
+        (Some(page_id), None) => {
+            let existing_position: Option<i64> = connection
                 .query_row(
                     "SELECT position FROM workspace_pages WHERE id = ?1",
                     params![page_id],
@@ -1688,47 +1680,33 @@ impl SnapshotStore for SqliteStore {
             match page_position {
                 Some(position) => {
                     let page = &workspace.pages[position];
-                    write_page(transaction, page, position, &now)?;
-                    write_page_blocks_diff(transaction, page_id, &page.blocks, &now)?;
+                    write_page(connection, page, position, now)?;
+                    write_page_blocks_diff(connection, page_id, &page.blocks, now)?;
                 }
                 None => {
-                    delete_blocks_for_page(transaction, page_id)?;
-                    transaction.execute(
+                    delete_blocks_for_page(connection, page_id)?;
+                    connection.execute(
                         "DELETE FROM workspace_pages WHERE id = ?1",
                         params![page_id],
                     )?;
                 }
             }
-            // A text edit keeps its position. Only a create, delete or reorder
-            // needs the O(pages) position refresh.
             let new_position = page_position.map(|position| position as i64);
             if existing_position != new_position {
-                refresh_positions(transaction, workspace)?;
+                refresh_positions(connection, workspace)?;
             }
             Ok(())
-        })
-    }
-
-    fn persist_block(
-        &self,
-        workspace: &Workspace,
-        collab: &CollabState,
-        page_id: &str,
-        block_id: &str,
-    ) -> io::Result<()> {
-        let meta = WorkspaceMeta::from_workspace(workspace);
-        let now = now_iso();
-        let Some(page_position) = workspace.pages.iter().position(|page| page.id == page_id) else {
-            // Data-source rows and unknown ids are not part of this table.
-            return self.with_connection(|connection| write_meta(connection, &meta, &now));
-        };
-        let page = &workspace.pages[page_position];
-        self.with_collab_write(collab, &now, |transaction| {
-            write_meta(transaction, &meta, &now)?;
-            write_page(transaction, page, page_position, &now)?;
+        }
+        (Some(page_id), Some(block_id)) => {
+            let Some(page_position) = workspace.pages.iter().position(|page| page.id == page_id)
+            else {
+                return Ok(());
+            };
+            let page = &workspace.pages[page_position];
+            write_page(connection, page, page_position, now)?;
             match find_block_slot(&page.blocks, block_id, None) {
                 Some((parent_id, position, block)) => {
-                    let existing: Option<(String, Option<String>, i64, String)> = transaction
+                    let existing: Option<(String, Option<String>, i64, String)> = connection
                         .query_row(
                             "SELECT page_id, parent_id, position, json
                              FROM workspace_blocks WHERE id = ?1",
@@ -1753,7 +1731,7 @@ impl SnapshotStore for SqliteStore {
                     });
                     if same_stored {
                         if !same_slot {
-                            transaction.execute(
+                            connection.execute(
                                 "UPDATE workspace_blocks
                                  SET page_id = ?1, parent_id = ?2, position = ?3, updated_at = ?4
                                  WHERE id = ?5",
@@ -1762,19 +1740,112 @@ impl SnapshotStore for SqliteStore {
                         }
                     } else {
                         write_block_row(
-                            transaction,
+                            connection,
                             page_id,
                             parent_id.as_deref(),
                             position,
                             block,
-                            &now,
+                            now,
                         )?;
                     }
                 }
-                None => delete_block_subtree(transaction, page_id, block_id)?,
+                None => delete_block_subtree(connection, page_id, block_id)?,
+            }
+            Ok(())
+        }
+    }
+}
+
+fn write_mutation_outcome(
+    connection: &Connection,
+    workspace_id: &str,
+    outcome: &ClusterMutationOutcome,
+) -> rusqlite::Result<()> {
+    let json = serde_json::to_string(outcome)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    connection.execute(
+        "INSERT INTO cluster_mutations (workspace_id, member_id, mutation_id, outcome_json)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(workspace_id, member_id, mutation_id)
+         DO UPDATE SET outcome_json = excluded.outcome_json",
+        params![
+            workspace_id,
+            outcome.identity.member_id,
+            outcome.identity.id,
+            json
+        ],
+    )?;
+    Ok(())
+}
+
+impl SnapshotStore for SqliteStore {
+    fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
+        self.persist_with_outcome(workspace, collab, None, None, None)
+    }
+
+    fn persist_page(
+        &self,
+        workspace: &Workspace,
+        collab: &CollabState,
+        page_id: &str,
+    ) -> io::Result<()> {
+        self.persist_with_outcome(workspace, collab, Some(page_id), None, None)
+    }
+
+    fn persist_block(
+        &self,
+        workspace: &Workspace,
+        collab: &CollabState,
+        page_id: &str,
+        block_id: &str,
+    ) -> io::Result<()> {
+        self.persist_with_outcome(workspace, collab, Some(page_id), Some(block_id), None)
+    }
+
+    fn persist_with_outcome(
+        &self,
+        workspace: &Workspace,
+        collab: &CollabState,
+        page_id: Option<&str>,
+        block_id: Option<&str>,
+        outcome: Option<&ClusterMutationOutcome>,
+    ) -> io::Result<()> {
+        let now = now_iso();
+        self.with_collab_write(collab, &now, |transaction| {
+            write_snapshot_scope(transaction, workspace, page_id, block_id, &now)?;
+            if let Some(outcome) = outcome {
+                write_mutation_outcome(transaction, &workspace.settings.id, outcome)?;
             }
             Ok(())
         })
+    }
+
+    fn load_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<Option<ClusterMutationOutcome>> {
+        let json: Option<String> = self.with_connection(|connection| {
+            connection
+                .query_row(
+                    "SELECT outcome_json FROM cluster_mutations
+                     WHERE workspace_id = ?1 AND member_id = ?2 AND mutation_id = ?3",
+                    params![workspace_id, member_id, mutation_id],
+                    |row| row.get(0),
+                )
+                .optional()
+        })?;
+        json.map(|json| serde_json::from_str(&json).map_err(io::Error::other))
+            .transpose()
+    }
+
+    fn store_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        outcome: &ClusterMutationOutcome,
+    ) -> io::Result<()> {
+        self.with_connection(|connection| write_mutation_outcome(connection, workspace_id, outcome))
     }
 
     fn load_idempotent_response(

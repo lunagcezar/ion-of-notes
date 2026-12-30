@@ -58,6 +58,7 @@ struct PersistWrite {
     collab: CollabState,
     page_id: Option<String>,
     block_id: Option<String>,
+    outcome: Option<ClusterMutationOutcome>,
 }
 
 pub(super) struct AsyncPersist {
@@ -326,7 +327,26 @@ impl WorkspaceServer {
             collab: self.collab.clone(),
             page_id,
             block_id,
+            outcome: self.pending_mutation_outcome_for(self.collab.version),
         })
+    }
+
+    fn pending_mutation_outcome_for(
+        &self,
+        collaboration_revision: u64,
+    ) -> Option<ClusterMutationOutcome> {
+        if self.cluster.is_some() {
+            return None;
+        }
+        self.runtime
+            .cluster_mutation
+            .lock_or_log()
+            .as_ref()
+            .map(|identity| ClusterMutationOutcome {
+                identity: identity.clone(),
+                workspace_revision: self.workspace.version,
+                collaboration_revision,
+            })
     }
 
     /// Use an adapter that can commit workspace and collaboration state
@@ -402,13 +422,20 @@ impl WorkspaceServer {
         &self,
         identity: &ClusterMutationIdentity,
     ) -> Result<Option<ClusterMutationOutcome>, ClusterFailure> {
-        let store = self
-            .persistence
-            .cluster_documents
-            .as_ref()
-            .ok_or(ClusterFailure::InvalidDocumentStore)?;
+        if let Some(store) = self.persistence.cluster_documents.as_ref() {
+            return store
+                .cluster_mutation_outcome(
+                    &self.workspace.settings.id,
+                    &identity.member_id,
+                    &identity.id,
+                )
+                .map_err(ClusterFailure::MutationOutcomeUnavailable);
+        }
+        let Some(store) = self.persistence.snapshot_store.as_ref() else {
+            return Ok(None);
+        };
         store
-            .cluster_mutation_outcome(
+            .load_mutation_outcome(
                 &self.workspace.settings.id,
                 &identity.member_id,
                 &identity.id,
@@ -640,6 +667,10 @@ impl WorkspaceServer {
                 &ClusterCrdtChanges::default(),
                 &crate::cluster::ClusterWriteScope::Full,
             )
+        } else if let Some(store) = self.persistence.snapshot_store.as_ref() {
+            let outcome = self.pending_mutation_outcome_for(collab.version);
+            store.persist_with_outcome(&self.workspace, collab, None, None, outcome.as_ref())?;
+            Ok(None)
         } else {
             self.persist_collab_state(collab)?;
             Ok(None)
@@ -737,6 +768,16 @@ impl WorkspaceServer {
                 },
             );
         }
+        if let Some(store) = self.persistence.snapshot_store.as_ref() {
+            let outcome = self.pending_mutation_outcome_for(self.collab.version);
+            return store.persist_with_outcome(
+                &self.workspace,
+                &self.collab,
+                None,
+                None,
+                outcome.as_ref(),
+            );
+        }
         self.persist_collab_state(&self.collab)
     }
 
@@ -750,6 +791,7 @@ impl WorkspaceServer {
     }
 
     fn persist_workspace(&self, page_id: Option<&str>, block_id: Option<&str>) -> io::Result<()> {
+        let outcome = self.pending_mutation_outcome_for(self.collab.version);
         persist_workspace(
             self.persistence.workspace_store.as_ref(),
             self.persistence.collab_store.as_ref(),
@@ -758,6 +800,7 @@ impl WorkspaceServer {
             &self.collab,
             page_id,
             block_id,
+            outcome.as_ref(),
         )
     }
 }
@@ -771,6 +814,7 @@ fn run_persist_job(stores: &PersistStores, job: &PersistWrite) -> io::Result<()>
         &job.collab,
         job.page_id.as_deref(),
         job.block_id.as_deref(),
+        job.outcome.as_ref(),
     )
 }
 
@@ -782,17 +826,15 @@ fn persist_workspace(
     collab: &CollabState,
     page_id: Option<&str>,
     block_id: Option<&str>,
+    outcome: Option<&ClusterMutationOutcome>,
 ) -> io::Result<()> {
     if let Some(store) = snapshot {
-        return match (page_id, block_id) {
-            (Some(page_id), Some(block_id)) => {
-                store.persist_block(workspace, collab, page_id, block_id)
-            }
-            (Some(page_id), None) if page_id != "*" => {
-                store.persist_page(workspace, collab, page_id)
-            }
-            _ => store.persist_snapshots(workspace, collab),
+        let (page_id, block_id) = if page_id == Some("*") {
+            (None, None)
+        } else {
+            (page_id, block_id)
         };
+        return store.persist_with_outcome(workspace, collab, page_id, block_id, outcome);
     }
     workspace_store.persist(workspace)?;
     collab_store.persist(collab)

@@ -231,36 +231,34 @@ impl WorkspaceServer {
                     request_id,
                 );
             }
-            if self.has_cluster() {
-                let outcome = self.cluster_mutation_outcome(identity).map_err(|error| {
-                    tracing::warn!(%error, "cannot read cluster mutation outcome");
-                    v2_error(
-                        503,
-                        CODE_SERVICE_UNAVAILABLE,
-                        "The mutation outcome is unavailable.",
+            let outcome = self.cluster_mutation_outcome(identity).map_err(|error| {
+                tracing::warn!(%error, "cannot read mutation outcome");
+                v2_error(
+                    503,
+                    CODE_SERVICE_UNAVAILABLE,
+                    "The mutation outcome is unavailable.",
+                    request_id,
+                    None,
+                )
+            })?;
+            if let Some(outcome) = outcome {
+                if outcome.identity.fingerprint != identity.fingerprint {
+                    return Err(v2_error(
+                        409,
+                        CODE_CONFLICT,
+                        "This idempotency key belongs to a different request.",
                         request_id,
                         None,
-                    )
-                })?;
-                if let Some(outcome) = outcome {
-                    if outcome.identity.fingerprint != identity.fingerprint {
-                        return Err(v2_error(
-                            409,
-                            CODE_CONFLICT,
-                            "This idempotency key belongs to a different request.",
-                            request_id,
-                            None,
-                        ));
-                    }
-                    return Ok(json(
-                        200,
-                        Envelope::ok(serde_json::json!({
-                            "mutation_id": identity.id,
-                            "workspace_revision": outcome.workspace_revision,
-                            "collaboration_revision": outcome.collaboration_revision,
-                        })),
                     ));
                 }
+                return Ok(json(
+                    200,
+                    Envelope::ok(serde_json::json!({
+                        "mutation_id": identity.id,
+                        "workspace_revision": outcome.workspace_revision,
+                        "collaboration_revision": outcome.collaboration_revision,
+                    })),
+                ));
             }
         }
         pipeline::check_authorization(self, &connection, request, path, request_id)?;
@@ -323,10 +321,6 @@ impl WorkspaceServer {
             status: response.status,
             body: response.body.clone(),
         };
-        let key = Self::idempotent_response_key(identity);
-        if let Ok(mut map) = self.runtime.idempotent_responses.lock() {
-            map.insert(key, stored.clone());
-        }
         if let Some(store) = self.persistence.snapshot_store.as_ref() {
             store.store_idempotent_response(
                 &self.workspace.settings.id,
@@ -334,6 +328,10 @@ impl WorkspaceServer {
                 &identity.id,
                 &stored,
             )?;
+        }
+        let key = Self::idempotent_response_key(identity);
+        if let Ok(mut map) = self.runtime.idempotent_responses.lock() {
+            map.insert(key, stored);
         }
         Ok(())
     }

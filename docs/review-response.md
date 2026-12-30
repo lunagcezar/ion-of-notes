@@ -723,3 +723,8 @@ specs are implemented sequentially with one local commit per spec.
 | Item | Spec | Status | Evidence |
 | --- | --- | --- | --- |
 | REST snapshot reseed moved concurrent offline append before remote text | [0696](../spec/spec-0696-rest-snapshot-crdt-order.md) | Fixed | Snapshot reseed applies a minimal CRDT text diff; deterministic `rest_snapshot_reseed_preserves_offline_append_order` red/green test; remote CRDT harness waits for initial sync completion and gates the snapshot endpoint; final package rebuilt from clean `3640ac2` and SM-X230 TalkBack revalidated |
+## R21 disposition (specs 0697–)
+
+| Finding | Spec | Status | Evidence |
+| --- | --- | --- | --- |
+| R21-01 mutation persisted separately from idempotency receipt | [0697](../spec/spec-0697-atomic-mutation-idempotency-persistence.md) | Fixed | SQLite/PostgreSQL `SnapshotStore::persist_with_outcome` commits workspace, collaboration and mutation outcome in one transaction; receipt failure replays without duplicate page; outcome failure rolls back effect |

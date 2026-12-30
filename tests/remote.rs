@@ -816,6 +816,187 @@ fn keyed_mutation_replay_covers_block_comment_and_upload_after_restart() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn keyed_mutation_receipt_failure_replays_atomically_after_restart() {
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
+    let dir = common::temp_dir("keyed-receipt-atomic");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("keyed-receipt-atomic");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let open = || {
+        let store = SqliteStore::open(&db).expect("store");
+        let mut server = WorkspaceServer::with_stores(
+            workspace.clone(),
+            collab.clone(),
+            store.clone(),
+            store.clone(),
+        );
+        server.use_snapshot_store(store);
+        server
+    };
+    let key = "6e1a86c5-1b73-4e6d-9a84-6f75e3e00001";
+    let request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Receipt atomic", "icon": ""}).to_string()),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", key);
+
+    let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+    admin
+        .execute_batch(
+            "CREATE TRIGGER fail_receipt BEFORE INSERT ON cluster_mutations
+             WHEN NEW.mutation_id LIKE 'idempotent:%'
+             BEGIN SELECT RAISE(ABORT, 'receipt failed'); END;",
+        )
+        .expect("install receipt failure");
+    let mut server = open();
+    let failed = server.handle(&request);
+    assert!(
+        !(200..300).contains(&failed.status),
+        "receipt failure must be reported: {}",
+        failed.body
+    );
+    drop(server);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Receipt atomic")
+            .count(),
+        1,
+        "the mutation effect is already durable"
+    );
+
+    admin
+        .execute_batch("DROP TRIGGER fail_receipt;")
+        .expect("remove receipt failure");
+    let mut restarted = open();
+    let replay = restarted.handle(&request);
+    assert!(
+        (200..300).contains(&replay.status),
+        "replay after restart must succeed: {}",
+        replay.body
+    );
+    drop(restarted);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Receipt atomic")
+            .count(),
+        1,
+        "replaying a committed key must not duplicate the page"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keyed_mutation_outcome_failure_rolls_back_effect() {
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
+    let dir = common::temp_dir("keyed-outcome-atomic");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("keyed-outcome-atomic");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let open = || {
+        let store = SqliteStore::open(&db).expect("store");
+        let mut server = WorkspaceServer::with_stores(
+            workspace.clone(),
+            collab.clone(),
+            store.clone(),
+            store.clone(),
+        );
+        server.use_snapshot_store(store);
+        server
+    };
+    let key = "6e1a86c5-1b73-4e6d-9a84-6f75e3e00002";
+    let request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Outcome atomic", "icon": ""}).to_string()),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", key);
+
+    let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+    admin
+        .execute_batch(
+            "CREATE TRIGGER fail_outcome BEFORE INSERT ON cluster_mutations
+             BEGIN SELECT RAISE(ABORT, 'outcome failed'); END;",
+        )
+        .expect("install outcome failure");
+    let mut server = open();
+    let failed = server.handle(&request);
+    assert!(
+        !(200..300).contains(&failed.status),
+        "outcome failure must be reported: {}",
+        failed.body
+    );
+    drop(server);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Outcome atomic")
+            .count(),
+        0,
+        "the workspace effect must roll back with the failed outcome"
+    );
+
+    admin
+        .execute_batch("DROP TRIGGER fail_outcome;")
+        .expect("remove outcome failure");
+    let mut retry = open();
+    let ok = retry.handle(&request);
+    assert!(
+        (200..300).contains(&ok.status),
+        "retry must succeed: {}",
+        ok.body
+    );
+    drop(retry);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Outcome atomic")
+            .count(),
+        1,
+        "retry after rolled-back outcome must persist one page"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn websocket_uses_the_shared_failover_endpoint_pool() {
     let workspace = Workspace::seed("failover-websocket");

@@ -1440,3 +1440,5 @@ versions from the same read transaction.
 - Spec 694. Exercise keyed block/comment/upload replay after restart and combined failover/offline/MLS recovery rehearsals (R20-01/03/09/10).
 
 - Spec 695. Validate the physical Android TalkBack flow with the APK extracted from the verified distribution package (R20-06).
+
+- Spec 697. Persist keyed v2 mutation effects and retryable mutation outcomes in one SQLite/PostgreSQL transaction, replay durable outcomes after restart, and cache full response bodies only after durable success (R21-01).

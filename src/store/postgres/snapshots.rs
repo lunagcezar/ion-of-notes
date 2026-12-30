@@ -7,6 +7,7 @@ use super::workspace::{
     read_pages_with_blocks, read_workspace, read_workspace_head, refresh_positions,
     write_all_pages, write_block_row, write_blocks_recursive, write_meta, write_page,
 };
+use crate::cluster::ClusterMutationOutcome;
 use crate::collab::CollabState;
 use crate::model::Workspace;
 use crate::store::{
@@ -237,14 +238,101 @@ impl PostgresStore {
     }
 }
 
+fn write_snapshot_scope(
+    transaction: &mut postgres::Transaction<'_>,
+    workspace: &Workspace,
+    collab: &CollabState,
+    page_id: Option<&str>,
+    block_id: Option<&str>,
+) -> io::Result<()> {
+    write_meta(transaction, &WorkspaceMeta::from_workspace(workspace))?;
+    match (page_id, block_id) {
+        (None, _) => {
+            write_all_pages(transaction, workspace)?;
+            write_collab(transaction, collab)?;
+        }
+        (Some(page_id), None) => {
+            match workspace.pages.iter().position(|page| page.id == page_id) {
+                Some(position) => {
+                    write_page(transaction, &workspace.pages[position], position)?;
+                    transaction
+                        .execute(
+                            "DELETE FROM workspace_blocks WHERE page_id = $1",
+                            &[&page_id],
+                        )
+                        .map_err(io::Error::other)?;
+                    write_blocks_recursive(
+                        transaction,
+                        page_id,
+                        None,
+                        &workspace.pages[position].blocks,
+                    )?;
+                }
+                None => {
+                    transaction
+                        .execute(
+                            "DELETE FROM workspace_blocks WHERE page_id = $1",
+                            &[&page_id],
+                        )
+                        .map_err(io::Error::other)?;
+                    transaction
+                        .execute("DELETE FROM workspace_pages WHERE id = $1", &[&page_id])
+                        .map_err(io::Error::other)?;
+                }
+            }
+            refresh_positions(transaction, workspace)?;
+            write_collab(transaction, collab)?;
+        }
+        (Some(page_id), Some(block_id)) => {
+            let Some(position) = workspace.pages.iter().position(|page| page.id == page_id) else {
+                return Ok(());
+            };
+            write_page(transaction, &workspace.pages[position], position)?;
+            match find_block_slot(&workspace.pages[position].blocks, block_id, None) {
+                Some((parent_id, block_position, block)) => {
+                    write_block_row(
+                        transaction,
+                        page_id,
+                        parent_id.as_deref(),
+                        block_position,
+                        block,
+                    )?;
+                }
+                None => delete_block_subtree(transaction, page_id, block_id)?,
+            }
+            write_collab(transaction, collab)?;
+        }
+    }
+    Ok(())
+}
+
+fn write_mutation_outcome(
+    client: &mut impl postgres::GenericClient,
+    workspace_id: &str,
+    outcome: &ClusterMutationOutcome,
+) -> io::Result<()> {
+    let json = serde_json::to_string(outcome).map_err(io::Error::other)?;
+    client
+        .execute(
+            "INSERT INTO cluster_mutations
+             (workspace_id, member_id, mutation_id, outcome_json)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (workspace_id, member_id, mutation_id)
+             DO UPDATE SET outcome_json = EXCLUDED.outcome_json",
+            &[
+                &workspace_id,
+                &outcome.identity.member_id,
+                &outcome.identity.id,
+                &json,
+            ],
+        )
+        .map_err(io::Error::other)?;
+    Ok(())
+}
+
 impl SnapshotStore for PostgresStore {
     fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
-        let mut client = self.pool.checkout()?;
-        let mut transaction = client.transaction().map_err(io::Error::other)?;
-        write_meta(&mut transaction, &WorkspaceMeta::from_workspace(workspace))?;
-        write_all_pages(&mut transaction, workspace)?;
-        write_collab(&mut transaction, collab)?;
-        transaction.commit().map_err(io::Error::other)
+        self.persist_with_outcome(workspace, collab, None, None, None)
     }
 
     fn persist_page(
@@ -253,40 +341,7 @@ impl SnapshotStore for PostgresStore {
         collab: &CollabState,
         page_id: &str,
     ) -> io::Result<()> {
-        let mut client = self.pool.checkout()?;
-        let mut transaction = client.transaction().map_err(io::Error::other)?;
-        write_meta(&mut transaction, &WorkspaceMeta::from_workspace(workspace))?;
-        match workspace.pages.iter().position(|page| page.id == page_id) {
-            Some(position) => {
-                write_page(&mut transaction, &workspace.pages[position], position)?;
-                transaction
-                    .execute(
-                        "DELETE FROM workspace_blocks WHERE page_id = $1",
-                        &[&page_id],
-                    )
-                    .map_err(io::Error::other)?;
-                write_blocks_recursive(
-                    &mut transaction,
-                    page_id,
-                    None,
-                    &workspace.pages[position].blocks,
-                )?;
-            }
-            None => {
-                transaction
-                    .execute(
-                        "DELETE FROM workspace_blocks WHERE page_id = $1",
-                        &[&page_id],
-                    )
-                    .map_err(io::Error::other)?;
-                transaction
-                    .execute("DELETE FROM workspace_pages WHERE id = $1", &[&page_id])
-                    .map_err(io::Error::other)?;
-            }
-        }
-        refresh_positions(&mut transaction, workspace)?;
-        write_collab(&mut transaction, collab)?;
-        transaction.commit().map_err(io::Error::other)
+        self.persist_with_outcome(workspace, collab, Some(page_id), None, None)
     }
 
     fn persist_block(
@@ -296,28 +351,51 @@ impl SnapshotStore for PostgresStore {
         page_id: &str,
         block_id: &str,
     ) -> io::Result<()> {
+        self.persist_with_outcome(workspace, collab, Some(page_id), Some(block_id), None)
+    }
+
+    fn persist_with_outcome(
+        &self,
+        workspace: &Workspace,
+        collab: &CollabState,
+        page_id: Option<&str>,
+        block_id: Option<&str>,
+        outcome: Option<&ClusterMutationOutcome>,
+    ) -> io::Result<()> {
         let mut client = self.pool.checkout()?;
         let mut transaction = client.transaction().map_err(io::Error::other)?;
-        write_meta(&mut transaction, &WorkspaceMeta::from_workspace(workspace))?;
-        let Some(position) = workspace.pages.iter().position(|page| page.id == page_id) else {
-            transaction.commit().map_err(io::Error::other)?;
-            return Ok(());
-        };
-        write_page(&mut transaction, &workspace.pages[position], position)?;
-        match find_block_slot(&workspace.pages[position].blocks, block_id, None) {
-            Some((parent_id, block_position, block)) => {
-                write_block_row(
-                    &mut transaction,
-                    page_id,
-                    parent_id.as_deref(),
-                    block_position,
-                    block,
-                )?;
-            }
-            None => delete_block_subtree(&mut transaction, page_id, block_id)?,
+        write_snapshot_scope(&mut transaction, workspace, collab, page_id, block_id)?;
+        if let Some(outcome) = outcome {
+            write_mutation_outcome(&mut transaction, &workspace.settings.id, outcome)?;
         }
-        write_collab(&mut transaction, collab)?;
         transaction.commit().map_err(io::Error::other)
+    }
+
+    fn load_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<Option<ClusterMutationOutcome>> {
+        let mut client = self.pool.checkout()?;
+        client
+            .query_opt(
+                "SELECT outcome_json FROM cluster_mutations
+                 WHERE workspace_id = $1 AND member_id = $2 AND mutation_id = $3",
+                &[&workspace_id, &member_id, &mutation_id],
+            )
+            .map_err(io::Error::other)?
+            .map(|row| serde_json::from_str(row.get(0)).map_err(io::Error::other))
+            .transpose()
+    }
+
+    fn store_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        outcome: &ClusterMutationOutcome,
+    ) -> io::Result<()> {
+        let mut client = self.pool.checkout()?;
+        write_mutation_outcome(&mut *client, workspace_id, outcome)
     }
 
     fn load_idempotent_response(
