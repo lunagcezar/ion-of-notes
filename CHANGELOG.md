@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0690. Replace per-page MLS refresh checkpoints with one baseline checkpoint plus replay of successful pages on failure, preserving isolation without quadratic checkpoint cost (R20-11).
+
 - Spec 0689. Apply incremental MLS page deltas without rebuilding the full encrypted catalog, merging changed shared pages, issues, members and devices (R20-10).
 
 - Spec 0688. Project the E2EE editor state into the TalkBack accessibility tree with encrypted page selection, title/block values, read-only/conflict/recovery states, status and draft edit actions (R20-12).

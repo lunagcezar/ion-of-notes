@@ -1426,3 +1426,5 @@ versions from the same read transaction.
 - Spec 688. Expose the E2EE editor projection, status, conflicts, read-only access and recovery actions to TalkBack (R20-12).
 
 - Spec 689. Process incremental MLS page changes without forcing a full encrypted catalog reload (R20-10).
+
+- Spec 690. Bound MLS refresh checkpoint work to one baseline per refresh while preserving failure isolation (R20-11).

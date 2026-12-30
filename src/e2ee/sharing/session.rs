@@ -183,6 +183,14 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
                 }
             }
         }
+        // Take one baseline checkpoint per refresh instead of copying the
+        // complete device state before every page. On a failure restore the
+        // baseline and replay only the pages that already succeeded, preserving
+        // failure isolation without quadratic checkpoint cost (spec 0690).
+        let baseline = device
+            .seal_checkpoint()
+            .map_err(|error| error.to_string())?;
+        let mut applied: Vec<MlsSharedPage> = Vec::new();
         for shared in shared_pages {
             let page_id = shared.page.page_id.clone();
             if !shared.group.grants.contains_key(self.member) {
@@ -203,14 +211,10 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
                 });
                 continue;
             }
-            // Synchronize each page transactionally so one bad page cannot
-            // discard valid progress or block other pages.
-            let checkpoint = device
-                .seal_checkpoint()
-                .map_err(|error| error.to_string())?;
             match synchronize(&mut device, self.workspace, &shared, &devices) {
                 Ok(page_changed) => {
                     changed |= page_changed;
+                    applied.push(shared.clone());
                     match device.open_group_page(&shared.page) {
                         Ok(page) => pages.push(SharedPageDraft { page, shared }),
                         Err(error) => issues.push(SharedPageIssue {
@@ -223,8 +227,13 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
                 Err(error) => {
                     let message = error.to_string();
                     device = device
-                        .restore_checkpoint(&checkpoint)
+                        .restore_checkpoint(&baseline)
                         .map_err(|restore| restore.to_string())?;
+                    for previous in &applied {
+                        let replayed = synchronize(&mut device, self.workspace, previous, &devices)
+                            .map_err(|replay| replay.to_string())?;
+                        changed |= replayed;
+                    }
                     issues.push(SharedPageIssue {
                         page_id,
                         state: EncryptedPageState::RecoveryRequired,

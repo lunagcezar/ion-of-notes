@@ -1645,13 +1645,19 @@ fn mls_refresh_isolates_invalid_pages_and_persists_valid_progress() {
     let mut client = Client::with_token(server, owner.clone());
     let setup = initialize_e2ee_workspace(&mut client, WORKSPACE, "m-owner", &owner_store).unwrap();
     let page_a = Workspace::seed("source").page("p-home").unwrap().clone();
+    let mut page_0 = ion_of_notes::model::Page::new("page-0", "Valid page 0", "");
+    page_0.blocks.push(ion_of_notes::model::Block::new(
+        "block-0",
+        ion_of_notes::model::BlockKind::Paragraph,
+        "Processed before the invalid page.",
+    ));
     let mut page_b = ion_of_notes::model::Page::new("page-b", "Valid page B", "");
     page_b.blocks.push(ion_of_notes::model::Block::new(
         "block-b",
         ion_of_notes::model::BlockKind::Paragraph,
         "Still available while another page recovers.",
     ));
-    for page in [&page_a, &page_b] {
+    for page in [&page_a, &page_0, &page_b] {
         let key = derive_page_key(&setup.content_key, WORKSPACE, &page.id).unwrap();
         client
             .put_e2ee_page_v2(
@@ -1691,6 +1697,23 @@ fn mls_refresh_isolates_invalid_pages_and_persists_valid_progress() {
         1
     );
     let mut client = Client::with_token(client.into_inner(), owner.clone());
+    let mut manager = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner");
+    manager
+        .set_permission(
+            &page_0,
+            1,
+            PermissionChange::Set {
+                member_id: "m-editor".into(),
+                access: Access::Edit,
+            },
+        )
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), editor.clone());
+    let two_pages = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
+        .refresh()
+        .unwrap();
+    assert_eq!(two_pages.pages.len(), 2);
+    let mut client = Client::with_token(client.into_inner(), owner.clone());
     SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
         .set_permission(
             &page_b,
@@ -1706,7 +1729,7 @@ fn mls_refresh_isolates_invalid_pages_and_persists_valid_progress() {
     let initial = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
         .refresh()
         .unwrap();
-    assert_eq!(initial.pages.len(), 2);
+    assert_eq!(initial.pages.len(), 3);
     assert!(initial.issues.is_empty());
 
     let mut client = Client::with_token(client.into_inner(), owner.clone());
@@ -1721,9 +1744,25 @@ fn mls_refresh_isolates_invalid_pages_and_persists_valid_progress() {
     let isolated = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
         .refresh()
         .expect("one invalid page must not fail the catalog");
-    assert_eq!(isolated.pages.len(), 1);
-    assert_eq!(isolated.pages[0].page.title, "Valid page B");
-    assert_eq!(isolated.pages[0].shared.group.epoch, 2);
+    assert_eq!(isolated.pages.len(), 2);
+    let titles: Vec<&str> = isolated
+        .pages
+        .iter()
+        .map(|page| page.page.title.as_str())
+        .collect();
+    assert!(titles.contains(&"Valid page 0"));
+    assert!(titles.contains(&"Valid page B"));
+    assert_eq!(
+        isolated
+            .pages
+            .iter()
+            .find(|page| page.page.id == page_b.id)
+            .unwrap()
+            .shared
+            .group
+            .epoch,
+        2
+    );
     assert_eq!(isolated.issues.len(), 1);
     assert_eq!(isolated.issues[0].page_id, page_a.id);
     assert_eq!(
