@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0711. Add a real-listener SQLite restart/replay operational recovery smoke test with idempotency metrics and single-page durability assertions (roadmap 0711).
+
 - Spec 0710. Record the R21 storage architecture decision, deferring `ion-storage` extraction with explicit transactional/retention/conformance criteria (roadmap 0710).
 
 - Spec 0709. Expose encrypted entry conflict/stale/recovery state in the accessibility status and consolidate draft-preserving conflict/recovery UX (roadmap 0709).

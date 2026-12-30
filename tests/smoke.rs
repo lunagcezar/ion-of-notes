@@ -169,3 +169,71 @@ async fn real_listener_queues_a_test_email_and_reports_the_worker_result() {
     handle.abort();
     let _ = handle.await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn real_listener_keyed_mutation_survives_restart_and_replays() {
+    use ion_of_notes::collab::CollabState;
+    use ion_of_notes::server::{ApiRequest, Method, RequestTransport};
+    use ion_of_notes::store::{SnapshotStore, SqliteStore};
+
+    let dir = common::temp_dir("smoke-keyed-restart");
+    let db = dir.join("shared.sqlite");
+    let seed_store = SqliteStore::open(&db).expect("seed store");
+    let workspace = Workspace::seed("smoke-keyed-restart");
+    let collab = CollabState::new();
+    seed_store
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let open = || {
+        let store = SqliteStore::open(&db).expect("store");
+        let workspace = store.load_workspace().expect("load").expect("workspace");
+        let collab = store.load_collab().expect("load").expect("collab");
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server
+    };
+    let key = "9a8b7c6d-5e4f-4a3b-8c2d-000000000011";
+    let request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Restart-safe page", "icon": ""}).to_string()),
+    )
+    .with_header(VERSION_HEADER, API_VERSION)
+    .with_header(AUTH_HEADER, format!("Bearer {OWNER_TOKEN}"))
+    .with_header("Idempotency-Key", key);
+    let (base, handle) = start(open()).await;
+    let mut rest = ion_of_notes::remote::RemoteRest::connect(&base, OWNER_TOKEN);
+    let first = rest.handle(&request);
+    assert_eq!(first.status, 201, "{}", first.body);
+    let (_, _, metrics) = get(&format!("{base}/metrics"));
+    assert!(metrics.contains("ion_of_notes_idempotency_cache_entries 1"));
+    handle.abort();
+    let _ = handle.await;
+
+    let (base, handle) = start(open()).await;
+    let mut restarted = ion_of_notes::remote::RemoteRest::connect(&base, OWNER_TOKEN);
+    let replay = restarted.handle(&request);
+    assert!(
+        (200..300).contains(&replay.status),
+        "replay after real listener restart failed: {}",
+        replay.body
+    );
+    handle.abort();
+    let _ = handle.await;
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Restart-safe page")
+            .count(),
+        1,
+        "restart replay over HTTP must not duplicate the page"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

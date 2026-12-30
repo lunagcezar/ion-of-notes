@@ -1468,3 +1468,5 @@ versions from the same read transaction.
 - Spec 709. Surface encrypted entry conflict/stale/recovery state in editor and accessibility status while preserving drafts and conflict resolution actions (roadmap 0709).
 
 - Spec 710. Re-evaluate storage boundaries after R21 and defer `ion-storage` extraction until transactional mutation, revision, retention and conformance contracts stabilize (roadmap 0710).
+
+- Spec 711. Exercise a keyed mutation across a real Axum listener and SQLite restart/replay with metrics and durable single-effect verification (roadmap 0711).
