@@ -1448,3 +1448,5 @@ versions from the same read transaction.
 - Spec 699. Re-read MLS shared pages after pending-save reconciliation and reload cursor-bound catalogs when recovery invalidates the snapshot/delta cursor (R21-03).
 
 - Spec 700. Use one idempotency identity (workspace, member, operation id) in memory and durable adapters and return 409 when an existing operation id is reused with a different payload (R21-04).
+
+- Spec 701. Reconcile REST snapshot reseeds with a minimal multi-range character diff so offline middle edits keep their position across changes at both ends (R21-05).

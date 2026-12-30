@@ -62,10 +62,134 @@ impl TextEdit {
         })
     }
 
+    /// Derive a minimal sequence of character edits between two strings,
+    /// preserving unchanged substrings in the middle (spec 0701).
+    pub fn diff_between(old: &str, new: &str) -> Vec<Self> {
+        if old == new {
+            return Vec::new();
+        }
+        let old_chars: Vec<char> = old.chars().collect();
+        let new_chars: Vec<char> = new.chars().collect();
+        let ops = shortest_edit(&old_chars, &new_chars);
+        let mut edits = Vec::new();
+        let mut old_pos = 0usize;
+        let mut pending: Option<Self> = None;
+        let flush = |edits: &mut Vec<Self>, pending: &mut Option<Self>| {
+            if let Some(edit) = pending.take() {
+                edits.push(edit);
+            }
+        };
+        for op in ops {
+            match op {
+                DiffOp::Equal => {
+                    flush(&mut edits, &mut pending);
+                    old_pos += 1;
+                }
+                DiffOp::Delete => {
+                    let edit = pending.get_or_insert_with(|| Self {
+                        at: old_pos,
+                        delete: 0,
+                        insert: String::new(),
+                    });
+                    edit.delete += 1;
+                    old_pos += 1;
+                }
+                DiffOp::Insert(ch) => {
+                    let edit = pending.get_or_insert_with(|| Self {
+                        at: old_pos,
+                        delete: 0,
+                        insert: String::new(),
+                    });
+                    edit.insert.push(ch);
+                }
+            }
+        }
+        flush(&mut edits, &mut pending);
+        edits
+    }
+
     /// Number of characters inserted.
     pub fn insert_len(&self) -> usize {
         self.insert.chars().count()
     }
+}
+
+enum DiffOp {
+    Equal,
+    Delete,
+    Insert(char),
+}
+
+fn shortest_edit(old: &[char], new: &[char]) -> Vec<DiffOp> {
+    let n = old.len() as isize;
+    let m = new.len() as isize;
+    let max = (n + m) as usize;
+    let offset = max as isize;
+    let mut v = vec![0isize; 2 * max + 2];
+    let mut trace = Vec::new();
+    for d in 0..=max as isize {
+        trace.push(v.clone());
+        let mut k = -d;
+        while k <= d {
+            let idx = (k + offset) as usize;
+            let mut x = if k == -d || (k != d && v[idx - 1] < v[idx + 1]) {
+                v[idx + 1]
+            } else {
+                v[idx - 1] + 1
+            };
+            let mut y = x - k;
+            while x < n && y < m && old[x as usize] == new[y as usize] {
+                x += 1;
+                y += 1;
+            }
+            v[idx] = x;
+            if x >= n && y >= m {
+                return backtrack(&trace, old, new, d, offset);
+            }
+            k += 2;
+        }
+    }
+    Vec::new()
+}
+
+fn backtrack(
+    trace: &[Vec<isize>],
+    old: &[char],
+    new: &[char],
+    d_max: isize,
+    offset: isize,
+) -> Vec<DiffOp> {
+    let mut x = old.len() as isize;
+    let mut y = new.len() as isize;
+    let mut ops = Vec::new();
+    for d in (0..=d_max).rev() {
+        let v = &trace[d as usize];
+        let k = x - y;
+        let prev_k =
+            if k == -d || (k != d && v[(k - 1 + offset) as usize] < v[(k + 1 + offset) as usize]) {
+                k + 1
+            } else {
+                k - 1
+            };
+        let prev_x = v[(prev_k + offset) as usize];
+        let prev_y = prev_x - prev_k;
+        while x > prev_x && y > prev_y {
+            x -= 1;
+            y -= 1;
+            ops.push(DiffOp::Equal);
+        }
+        if d > 0 {
+            if x == prev_x {
+                y -= 1;
+                ops.push(DiffOp::Insert(new[y as usize]));
+            } else {
+                x -= 1;
+                ops.push(DiffOp::Delete);
+            }
+        }
+    }
+    ops.reverse();
+    ops
 }
 
 /// Rebase every range of one comment that touches `block_id`.

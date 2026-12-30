@@ -811,18 +811,20 @@ fn apply_text_snapshot(
     if current == desired {
         return;
     }
-    let Some(edit) = crate::model::TextEdit::between(current, desired) else {
-        return;
-    };
-    let start = char_byte_index(current, edit.at);
-    let end = char_byte_index(current, edit.at.saturating_add(edit.delete));
-    if end > start {
-        // Yrs documents use OffsetKind::Bytes by default: remove by UTF-8
-        // byte length, not character count (spec-444).
-        text.remove_range(txn, start as u32, (end - start) as u32);
-    }
-    if !edit.insert.is_empty() {
-        text.insert(txn, start as u32, &edit.insert);
+    for edit in crate::model::TextEdit::diff_between(current, desired)
+        .into_iter()
+        .rev()
+    {
+        let start = char_byte_index(current, edit.at);
+        let end = char_byte_index(current, edit.at.saturating_add(edit.delete));
+        if end > start {
+            // Yrs documents use OffsetKind::Bytes by default: remove by UTF-8
+            // byte length, not character count (spec-444).
+            text.remove_range(txn, start as u32, (end - start) as u32);
+        }
+        if !edit.insert.is_empty() {
+            text.insert(txn, start as u32, &edit.insert);
+        }
     }
 }
 

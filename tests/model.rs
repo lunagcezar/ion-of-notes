@@ -875,6 +875,39 @@ fn diff_detects_a_comment_state_change_outside_the_page_tree() {
 }
 
 #[test]
+fn text_diff_preserves_common_segments_and_unicode() {
+    use ion_of_notes::model::TextEdit;
+    fn apply(old: &str, edits: &[TextEdit]) -> String {
+        let mut chars: Vec<char> = old.chars().collect();
+        for edit in edits.iter().rev() {
+            chars.splice(edit.at..edit.at + edit.delete, edit.insert.chars());
+        }
+        chars.into_iter().collect()
+    }
+    let cases = [
+        ("Overview", "Server Overview end"),
+        ("Over local view", "Server Over local view end"),
+        ("Ação 😀 fim", "Pré Ação 😀 novo fim"),
+        ("alpha beta gamma", "ALPHA beta gamma!"),
+        ("remove start and end", "start and end"),
+        ("same", "same"),
+    ];
+    for (old, new) in cases {
+        let edits = TextEdit::diff_between(old, new);
+        assert_eq!(apply(old, &edits), new, "diff {old:?} -> {new:?}");
+        if old == new {
+            assert!(edits.is_empty());
+        }
+    }
+    let edits = TextEdit::diff_between("Overview", "Server Overview end");
+    assert_eq!(edits.len(), 2, "common middle must stay one unchanged run");
+    assert_eq!(edits[0].at, 0);
+    assert_eq!(edits[0].insert, "Server ");
+    assert_eq!(edits[1].at, 8);
+    assert_eq!(edits[1].insert, " end");
+}
+
+#[test]
 fn text_edits_rebase_comment_anchors_in_every_direction() {
     use ion_of_notes::model::{
         CommentAnchor, TextEdit, rebase_comment_anchor, rebase_comments_for_block,
