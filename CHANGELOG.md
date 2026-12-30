@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0699. Re-fetch MLS shared pages after pending-save recovery and reload cursor-bound encrypted catalogs when recovery happened after the snapshot/delta cursor (R21-03).
+
 - Spec 0698. Compare MLS pending-save receipt revisions with the current server revision, reject drafts that would overwrite a peer-confirmed revision with `MlsSaveConflict`, and route it to the encrypted editor conflict UI (R21-02).
 
 - Spec 0697. Persist mutation effects and idempotency outcomes atomically across SQLite/PostgreSQL transactions, replay durable outcomes after restart, and cache response bodies only after durable storage succeeds (R21-01).

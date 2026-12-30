@@ -56,6 +56,9 @@ pub struct SharingCatalog {
     pub issues: Vec<SharedPageIssue>,
     pub devices: Vec<DeviceRecord>,
     pub members: Vec<Member>,
+    /// A pending save was reconciled after the caller's snapshot/delta cursor
+    /// was read, so the caller must reload a fresh catalog (spec 0699).
+    pub catalog_stale: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -138,7 +141,7 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
         let packages = self.client.list_mls_packages_v2()?;
         let shared_pages = self.client.list_mls_pages_v2()?;
         let members = self.client.list_members()?;
-        self.refresh_catalog(devices, packages, shared_pages, members)
+        self.refresh_catalog(devices, packages, shared_pages, members, false)
     }
 
     /// Refresh only the changed MLS shared pages from an incremental delta.
@@ -149,7 +152,7 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
         let devices = self.client.list_e2ee_devices_v2()?;
         let packages = self.client.list_mls_packages_v2()?;
         let members = self.client.list_members()?;
-        self.refresh_catalog(devices, packages, shared_pages, members)
+        self.refresh_catalog(devices, packages, shared_pages, members, true)
     }
 
     /// Refresh MLS pages from an already consistent catalog snapshot.
@@ -160,15 +163,16 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
         shared_pages: Vec<MlsSharedPage>,
         members: Vec<Member>,
     ) -> SessionResult<SharingCatalog> {
-        self.refresh_catalog(devices, packages, shared_pages, members)
+        self.refresh_catalog(devices, packages, shared_pages, members, true)
     }
 
     fn refresh_catalog(
         &mut self,
         devices: Vec<DeviceRecord>,
         packages: Vec<MlsPackage>,
-        shared_pages: Vec<MlsSharedPage>,
+        mut shared_pages: Vec<MlsSharedPage>,
         members: Vec<Member>,
+        cursor_bound: bool,
     ) -> SessionResult<SharingCatalog> {
         let mut device = self.load_verified_device(&devices)?;
         let record = devices
@@ -179,6 +183,7 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
         let mut pages = Vec::new();
         let mut issues = Vec::new();
         let mut changed = false;
+        let mut pending_touched = false;
         let device_id = device.identity().device_id.clone();
         for shared in &shared_pages {
             let page_id = shared.page.page_id.clone();
@@ -186,6 +191,7 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
             if let Some(value) = self.store.get_private_blob(&pending_key)? {
                 let pending: PendingSave = serde_json::from_str(&value)?;
                 let identity = self.identity()?;
+                pending_touched = true;
                 match self.finish_pending_save(identity, &page_id, pending) {
                     Ok((reconciled, _)) => device = reconciled,
                     Err(error) => {
@@ -197,6 +203,9 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
                     }
                 }
             }
+        }
+        if pending_touched {
+            shared_pages = self.client.list_mls_pages_v2()?;
         }
         // Take one baseline checkpoint per refresh instead of copying the
         // complete device state before every page. On a failure restore the
@@ -265,6 +274,7 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
             issues,
             devices,
             members,
+            catalog_stale: cursor_bound && pending_touched,
         })
     }
 

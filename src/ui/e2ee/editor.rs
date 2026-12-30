@@ -482,52 +482,65 @@ fn load_full_catalog(
     shared: bool,
     key: Option<String>,
 ) -> Result<Outcome, Failure> {
-    let snapshot = client.encrypted_catalog_snapshot().map_err(Failure::save)?;
-    let cursor = snapshot.cursor;
-    let mut pages = Vec::new();
-    let mut issues = Vec::new();
-    if let Some(key) = key {
-        let records = snapshot.pages;
-        let decrypted = decrypt_workspace_pages(&key, &input.workspace, &records)
-            .map_err(|_| Failure::Message(ui_text("Could not decrypt the workspace pages.")))?;
-        pages.extend(
-            decrypted
-                .into_iter()
-                .zip(records)
-                .map(|(page, record)| Entry::private(page, record.revision)),
-        );
+    for attempt in 0..2 {
+        let snapshot = client.encrypted_catalog_snapshot().map_err(Failure::save)?;
+        let cursor = snapshot.cursor;
+        let mut pages = Vec::new();
+        let mut issues = Vec::new();
+        if let Some(key) = &key {
+            let records = snapshot.pages;
+            let decrypted = decrypt_workspace_pages(key, &input.workspace, &records)
+                .map_err(|_| Failure::Message(ui_text("Could not decrypt the workspace pages.")))?;
+            pages.extend(
+                decrypted
+                    .into_iter()
+                    .zip(records)
+                    .map(|(page, record)| Entry::private(page, record.revision)),
+            );
+        }
+        let (members, devices, catalog_stale) = if shared {
+            let sharing = input
+                .sharing(client)
+                .refresh_from_parts(
+                    snapshot.devices,
+                    snapshot.mls_packages,
+                    snapshot.shared_pages,
+                    snapshot.members,
+                )
+                .map_err(Failure::sharing)?;
+            pages.extend(
+                sharing
+                    .pages
+                    .into_iter()
+                    .map(|record| Entry::managed(record.page, record.shared, &input.member)),
+            );
+            issues = sharing.issues;
+            (sharing.members, sharing.devices, sharing.catalog_stale)
+        } else {
+            (Vec::new(), Vec::new(), false)
+        };
+        if catalog_stale {
+            if attempt == 0 {
+                continue;
+            }
+            return Err(Failure::Message(ui_text(
+                "Encrypted pages changed while recovering a pending save.",
+            )));
+        }
+        pages.sort_by(|left, right| {
+            (&left.page.title, &left.page.id).cmp(&(&right.page.title, &right.page.id))
+        });
+        return Ok(Outcome::Loaded {
+            cursor,
+            pages,
+            issues,
+            members,
+            devices,
+        });
     }
-    let (members, devices) = if shared {
-        let sharing = input
-            .sharing(client)
-            .refresh_from_parts(
-                snapshot.devices,
-                snapshot.mls_packages,
-                snapshot.shared_pages,
-                snapshot.members,
-            )
-            .map_err(Failure::sharing)?;
-        pages.extend(
-            sharing
-                .pages
-                .into_iter()
-                .map(|record| Entry::managed(record.page, record.shared, &input.member)),
-        );
-        issues = sharing.issues;
-        (sharing.members, sharing.devices)
-    } else {
-        (Vec::new(), Vec::new())
-    };
-    pages.sort_by(|left, right| {
-        (&left.page.title, &left.page.id).cmp(&(&right.page.title, &right.page.id))
-    });
-    Ok(Outcome::Loaded {
-        cursor,
-        pages,
-        issues,
-        members,
-        devices,
-    })
+    Err(Failure::Message(ui_text(
+        "Encrypted pages changed while recovering a pending save.",
+    )))
 }
 
 impl IonOfNotesApp {
@@ -606,6 +619,7 @@ impl IonOfNotesApp {
         let input = SessionInputs::new(self);
         let generation = self.e2ee.editor.edit_generation;
         self.run_editor_job(false, generation, move |client| {
+            let reload_key = key.clone();
             let delta = client
                 .encrypted_catalog_delta(since)
                 .map_err(Failure::save)?;
@@ -640,11 +654,13 @@ impl IonOfNotesApp {
             let mut issues = None;
             let mut members = None;
             let mut devices = None;
+            let mut catalog_stale = false;
             if shared && !delta.mls_pages.is_empty() {
                 let sharing = input
                     .sharing(client)
                     .refresh_changed(delta.mls_pages)
                     .map_err(Failure::sharing)?;
+                catalog_stale = sharing.catalog_stale;
                 entries.extend(
                     sharing
                         .pages
@@ -654,6 +670,9 @@ impl IonOfNotesApp {
                 issues = Some(sharing.issues);
                 members = Some(sharing.members);
                 devices = Some(sharing.devices);
+            }
+            if catalog_stale {
+                return load_full_catalog(client, &input, shared, reload_key);
             }
             Ok(Outcome::CatalogDelta {
                 cursor: delta.cursor,

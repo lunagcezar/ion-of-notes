@@ -1632,6 +1632,102 @@ fn mls_recovery_rejects_saving_over_a_peer_confirmed_revision() {
 }
 
 #[test]
+fn mls_refresh_returns_the_recovered_revision_after_pending_save() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use ion_of_notes::e2ee::initialize_e2ee_workspace;
+    use ion_of_notes::e2ee::sharing::{MlsAction, MlsRequest, PermissionChange, SharingSession};
+    use ion_of_notes::server::ApiResponse;
+
+    struct DropFirstSave {
+        server: WorkspaceServer,
+        dropped: bool,
+    }
+    impl RequestTransport for DropFirstSave {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let is_save = request.path == "/api/v2/e2ee/mls/mutations"
+                && request
+                    .body
+                    .as_deref()
+                    .and_then(|body| serde_json::from_str::<MlsRequest>(body).ok())
+                    .is_some_and(|request| matches!(request.action, MlsAction::Save { .. }));
+            if is_save && !self.dropped {
+                self.dropped = true;
+                return ApiResponse {
+                    status: 503,
+                    body: "save failed before reaching server".into(),
+                    request_id: None,
+                };
+            }
+            self.server.handle(request)
+        }
+    }
+
+    const WORKSPACE: &str = "ws-sharing";
+    let mut server = sharing_server();
+    let owner = login(&mut server, "owner@workspace.local");
+    let editor = login(&mut server, "editor@workspace.local");
+    let owner_store = MemoryCredentialStore::default();
+    let editor_store = MemoryCredentialStore::default();
+    let mut client = Client::with_token(server, owner.clone());
+    let setup = initialize_e2ee_workspace(&mut client, WORKSPACE, "m-owner", &owner_store).unwrap();
+    let page = Workspace::seed("Refresh recovery")
+        .page("p-home")
+        .unwrap()
+        .clone();
+    let key = derive_page_key(&setup.content_key, WORKSPACE, &page.id).unwrap();
+    client
+        .put_e2ee_page_v2(
+            &page.id,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .enable()
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), editor.clone());
+    SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor")
+        .enable()
+        .unwrap();
+    let mut client = Client::with_token(client.into_inner(), owner.clone());
+    SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+        .set_permission(
+            &page,
+            1,
+            PermissionChange::Set {
+                member_id: "m-editor".into(),
+                access: Access::Edit,
+            },
+        )
+        .unwrap();
+
+    let wrapped = DropFirstSave {
+        server: client.into_inner(),
+        dropped: false,
+    };
+    let mut client = Client::with_token(wrapped, editor.clone());
+    let mut reader = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor");
+    let received = reader.refresh().unwrap();
+    assert_eq!(received.pages[0].shared.page.revision, 2);
+    let mut edited = received.pages[0].page.clone();
+    edited.title = "Recovered before catalog".into();
+    assert!(reader.save(&edited, 2, 1).is_err());
+
+    let refreshed = reader
+        .refresh()
+        .expect("refresh must reconcile the pending save before returning the catalog");
+    assert_eq!(refreshed.pages.len(), 1);
+    assert_eq!(
+        refreshed.pages[0].shared.page.revision, 3,
+        "catalog must reflect the revision recovered during this refresh"
+    );
+    assert_eq!(refreshed.pages[0].page.title, "Recovered before catalog");
+}
+
+#[test]
 fn mls_refresh_reconciles_pending_save_after_credentials_reopen() {
     use ion_of_notes::client::Client;
     use ion_of_notes::credential_store::FileCredentialStore;
