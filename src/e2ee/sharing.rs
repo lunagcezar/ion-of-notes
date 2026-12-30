@@ -4,7 +4,8 @@ mod delivery;
 mod session;
 
 pub use session::{
-    PermissionChange, SessionResult, SharedPageDraft, SharingCatalog, SharingSession,
+    MlsSaveConflict, PermissionChange, SessionResult, SharedPageDraft, SharingCatalog,
+    SharingSession,
 };
 
 pub use crate::model::{

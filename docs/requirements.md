@@ -1442,3 +1442,5 @@ versions from the same read transaction.
 - Spec 695. Validate the physical Android TalkBack flow with the APK extracted from the verified distribution package (R20-06).
 
 - Spec 697. Persist keyed v2 mutation effects and retryable mutation outcomes in one SQLite/PostgreSQL transaction, replay durable outcomes after restart, and cache full response bodies only after durable success (R21-01).
+
+- Spec 698. Reconcile MLS pending saves against the acknowledged receipt revision and reject a newer draft that would overwrite an unknown peer-confirmed revision with a conflict (R21-02).

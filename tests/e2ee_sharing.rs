@@ -1499,6 +1499,139 @@ fn mls_save_reconciles_lost_confirmation_then_preserves_newer_draft() {
 }
 
 #[test]
+fn mls_recovery_rejects_saving_over_a_peer_confirmed_revision() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::MemoryCredentialStore;
+    use ion_of_notes::e2ee::initialize_e2ee_workspace;
+    use ion_of_notes::e2ee::sharing::{MlsAction, MlsRequest, PermissionChange, SharingSession};
+    use ion_of_notes::server::ApiResponse;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    struct SharedServer(Arc<Mutex<WorkspaceServer>>);
+    impl RequestTransport for SharedServer {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            self.0.lock().expect("server lock").handle(request)
+        }
+    }
+    struct DropFirstSave {
+        inner: SharedServer,
+        dropped: bool,
+    }
+    impl RequestTransport for DropFirstSave {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let response = self.inner.handle(request);
+            if response.status == 200
+                && !self.dropped
+                && request.path == "/api/v2/e2ee/mls/mutations"
+                && request
+                    .body
+                    .as_deref()
+                    .and_then(|body| serde_json::from_str::<MlsRequest>(body).ok())
+                    .is_some_and(|request| matches!(request.action, MlsAction::Save { .. }))
+            {
+                self.dropped = true;
+                return ApiResponse {
+                    status: 503,
+                    body: "save acknowledgement lost".into(),
+                    request_id: None,
+                };
+            }
+            response
+        }
+    }
+
+    const WORKSPACE: &str = "ws-sharing";
+    let mut server = sharing_server();
+    let owner = login(&mut server, "owner@workspace.local");
+    let editor = login(&mut server, "editor@workspace.local");
+    let shared = SharedServer(Arc::new(Mutex::new(server)));
+    let owner_store = MemoryCredentialStore::default();
+    let editor_store = MemoryCredentialStore::default();
+    let mut owner_client = Client::with_token(shared.clone(), owner.clone());
+    let setup =
+        initialize_e2ee_workspace(&mut owner_client, WORKSPACE, "m-owner", &owner_store).unwrap();
+    let page = Workspace::seed("Peer overwrite")
+        .page("p-home")
+        .unwrap()
+        .clone();
+    let key = derive_page_key(&setup.content_key, WORKSPACE, &page.id).unwrap();
+    owner_client
+        .put_e2ee_page_v2(
+            &page.id,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    SharingSession::new(&mut owner_client, &owner_store, WORKSPACE, "m-owner")
+        .enable()
+        .unwrap();
+    let mut editor_client = Client::with_token(shared.clone(), editor.clone());
+    SharingSession::new(&mut editor_client, &editor_store, WORKSPACE, "m-editor")
+        .enable()
+        .unwrap();
+    let mut owner_client = Client::with_token(shared.clone(), owner.clone());
+    SharingSession::new(&mut owner_client, &owner_store, WORKSPACE, "m-owner")
+        .set_permission(
+            &page,
+            1,
+            PermissionChange::Set {
+                member_id: "m-editor".into(),
+                access: Access::Edit,
+            },
+        )
+        .unwrap();
+
+    let wrapped = DropFirstSave {
+        inner: shared.clone(),
+        dropped: false,
+    };
+    let mut editor_client = Client::with_token(wrapped, editor.clone());
+    let mut editor_session =
+        SharingSession::new(&mut editor_client, &editor_store, WORKSPACE, "m-editor");
+    let received = editor_session.refresh().unwrap();
+    let mut first = received.pages[0].page.clone();
+    first.title = "lost acknowledgement draft".into();
+    assert!(editor_session.save(&first, 2, 1).is_err());
+
+    let mut owner_client = Client::with_token(shared.clone(), owner.clone());
+    let mut owner_session =
+        SharingSession::new(&mut owner_client, &owner_store, WORKSPACE, "m-owner");
+    let owner_catalog = owner_session.refresh().unwrap();
+    assert_eq!(owner_catalog.pages[0].shared.page.revision, 3);
+    let mut peer = owner_catalog.pages[0].page.clone();
+    peer.title = "peer confirmed".into();
+    let peer_saved = owner_session
+        .save(&peer, 3, owner_catalog.pages[0].shared.group.epoch)
+        .expect("peer save after the editor's lost acknowledgement");
+    assert_eq!(peer_saved.page.revision, 4);
+
+    let mut draft = first.clone();
+    draft.title = "newer local draft".into();
+    let error = editor_session
+        .save(&draft, 2, 1)
+        .expect_err("a draft based on revision 2 must not overwrite peer revision 4");
+    assert!(
+        error.to_string().contains("changed"),
+        "conflict error should explain the concurrent revision: {error}"
+    );
+    let mut owner_client = Client::with_token(shared.clone(), owner.clone());
+    let pages = owner_client.list_mls_pages_v2().unwrap();
+    assert_eq!(pages[0].page.revision, 4);
+    let identity =
+        ion_of_notes::e2ee::load_active_device_identity(&owner_store, WORKSPACE, "m-owner")
+            .unwrap()
+            .unwrap();
+    let owner_device = ion_of_notes::e2ee::load_mls_device(&owner_store, identity).unwrap();
+    assert_eq!(
+        owner_device.open_group_page(&pages[0].page).unwrap().title,
+        "peer confirmed"
+    );
+}
+
+#[test]
 fn mls_refresh_reconciles_pending_save_after_credentials_reopen() {
     use ion_of_notes::client::Client;
     use ion_of_notes::credential_store::FileCredentialStore;

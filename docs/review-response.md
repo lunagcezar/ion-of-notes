@@ -728,3 +728,4 @@ specs are implemented sequentially with one local commit per spec.
 | Finding | Spec | Status | Evidence |
 | --- | --- | --- | --- |
 | R21-01 mutation persisted separately from idempotency receipt | [0697](../spec/spec-0697-atomic-mutation-idempotency-persistence.md) | Fixed | SQLite/PostgreSQL `SnapshotStore::persist_with_outcome` commits workspace, collaboration and mutation outcome in one transaction; receipt failure replays without duplicate page; outcome failure rolls back effect |
+| R21-02 MLS recovery overwrites peer-confirmed revision | [0698](../spec/spec-0698-revision-safe-mls-save-reconciliation.md) | Fixed | Reconciliation compares acknowledged receipt revision with current revision; unknown intermediate revision returns `MlsSaveConflict` and enters conflict UI instead of saving over peer content |

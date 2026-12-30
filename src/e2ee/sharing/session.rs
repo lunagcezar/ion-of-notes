@@ -25,6 +25,21 @@ use super::{
 
 pub type SessionResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+/// A pending save was acknowledged, but a peer confirmed another revision
+/// before this draft was submitted (spec 0698).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MlsSaveConflict;
+
+impl std::fmt::Display for MlsSaveConflict {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(
+            "Encrypted page changed while saving; resolve the conflict before saving this draft",
+        )
+    }
+}
+
+impl std::error::Error for MlsSaveConflict {}
+
 #[derive(Debug, Clone)]
 pub enum PermissionChange {
     Set { member_id: String, access: Access },
@@ -261,21 +276,35 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
         let mut effective_revision = revision;
         if let Some(value) = self.store.get_private_blob(&pending_key)? {
             let pending: PendingSave = serde_json::from_str(&value)?;
+            let request_id = pending.request.id;
             let same_request = pending_save_matches(&pending.request, &page.id, revision, epoch)
                 && !pending.page_fingerprint.is_empty()
                 && pending.page_fingerprint == fingerprint;
-            if same_request {
-                return self
-                    .finish_pending_save(identity, &page.id, pending)
-                    .map(|(_, shared)| shared);
-            }
             let same_content =
                 !pending.page_fingerprint.is_empty() && pending.page_fingerprint == fingerprint;
             let (device, accepted) = self.finish_pending_save(identity, &page.id, pending)?;
-            if same_content && accepted.page.revision == revision {
+            let acknowledged_revision = accepted
+                .group
+                .save_receipts
+                .iter()
+                .find(|receipt| receipt.request_id == request_id)
+                .map(|receipt| receipt.revision)
+                .unwrap_or(accepted.page.revision);
+            let current_revision = accepted.page.revision;
+            if current_revision > acknowledged_revision && revision < current_revision {
+                return Err(MlsSaveConflict.into());
+            }
+            if same_request {
                 return Ok(accepted);
             }
-            effective_revision = accepted.page.revision.max(revision);
+            if same_content && current_revision == revision {
+                return Ok(accepted);
+            }
+            effective_revision = if current_revision > acknowledged_revision {
+                revision
+            } else {
+                acknowledged_revision.max(revision)
+            };
             reconciled_device = Some(device);
         }
         let device = match reconciled_device {

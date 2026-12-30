@@ -133,7 +133,16 @@ impl Failure {
     fn sharing(error: Box<dyn std::error::Error + Send + Sync>) -> Self {
         match error.downcast::<ClientError>() {
             Ok(error) => Self::save(*error),
-            Err(error) => Self::Message(error.to_string()),
+            Err(error) => {
+                if error
+                    .downcast_ref::<crate::e2ee::sharing::MlsSaveConflict>()
+                    .is_some()
+                {
+                    Self::Conflict
+                } else {
+                    Self::Message(error.to_string())
+                }
+            }
         }
     }
 }
