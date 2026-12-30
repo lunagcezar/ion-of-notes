@@ -90,9 +90,24 @@ zip archive is copied into `dist/`.
 
 ## Verification rules
 
+- Packaging is transactional (spec 0685): every script stages the package in a
+  sibling temporary directory, validates inputs, generates and verifies the
+  manifest/checksums/archive, and only then replaces the previous output
+  directory and archive. A failed build or verification leaves the last valid
+  package intact. `--skip-build` / `-SkipBuild` reuses an existing Android APK
+  from the output directory without deleting it first.
 - Packages carry both the client and server artifacts in one directory and
-  manifest; the manifest records platform, target triple, profile, version,
-  per-file kind, size and SHA-256.
+  manifest; `scripts/package_manifest.py` writes `manifest.json` and
+  `SHA256SUMS` and records platform, target triple, profile, version, source
+  commit, source dirty state, Rust toolchain, enabled features, server mode,
+  optional tested artifact SHA-256, per-file kind, size and SHA-256.
+- Every package is verified with
+  `python3 scripts/package_manifest.py verify --out <dir> --archive <archive>`
+  before publication; this checks the directory against the manifest, the
+  checksum list against the exact file set, and archive members against the
+  directory. `--tested-sha256` / `-TestedSha256` (or
+  `ION_OF_NOTES_TESTED_SHA256`) records the exact APK or binary used for
+  physical validation.
 - Check every archive manually with `sha256sum -c SHA256SUMS` in the package
   directory (PowerShell: compare `Get-FileHash` values from the manifest).
 - Server packages must pass `ion-of-notes-server --preflight` with the target

@@ -1416,3 +1416,5 @@ versions from the same read transaction.
 - Spec 683. Return a consistent encrypted catalog snapshot with its matching cursor and use it for full catalog loads (R20-04).
 
 - Spec 684. Unify page editability across visual, keyboard and TalkBack inputs; non-editable pages reject edits and announce read-only state (R20-05).
+
+- Spec 685. Publish packages transactionally with verified manifest/checksum/archive identity and reuse Android skip-build APKs without deleting them (R20-06/07).

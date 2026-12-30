@@ -84,6 +84,193 @@ fn docker_recovery_rehearses_complete_bundles_before_release() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn android_package_skip_build_preserves_existing_apk_on_failure() {
+    use std::process::Command;
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let temp = std::env::temp_dir().join(format!(
+        "ion-pkg-skip-build-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&temp).unwrap();
+    let apk = temp.join("ion-of-notes.apk");
+    fs::write(&apk, b"fixture apk").unwrap();
+    let output = Command::new("bash")
+        .arg(root.join("scripts/bash/package-android.sh"))
+        .args([
+            "--profile",
+            "release",
+            "--abi",
+            "arm64-v8a",
+            "--output-dir",
+            temp.to_str().unwrap(),
+            "--skip-build",
+        ])
+        .env("ION_OF_NOTES_DIST_DIR", temp.join("dist"))
+        .current_dir(&root)
+        .output()
+        .expect("run package-android.sh");
+    assert!(!output.status.success(), "missing release server must fail");
+    assert_eq!(
+        fs::read(&apk).expect("existing APK must survive failed --skip-build"),
+        b"fixture apk"
+    );
+    assert!(
+        !temp.join("dist").exists(),
+        "failed packaging must not publish an archive"
+    );
+    fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn package_manifest_verifies_directory_and_archive_identity() {
+    use std::process::Command;
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let temp = std::env::temp_dir().join(format!(
+        "ion-pkg-manifest-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let package = temp.join("package");
+    fs::create_dir_all(package.join("licenses")).unwrap();
+    fs::write(package.join("ion-of-notes.apk"), b"apk bytes").unwrap();
+    fs::write(package.join("ion-of-notes-server"), b"server bytes").unwrap();
+    fs::write(package.join("licenses/LICENSE"), b"license").unwrap();
+    let helper = root.join("scripts/package_manifest.py");
+    let write = Command::new("python3")
+        .arg(&helper)
+        .args([
+            "write",
+            "--root",
+            root.to_str().unwrap(),
+            "--out",
+            package.to_str().unwrap(),
+            "--platform",
+            "android",
+            "--version",
+            "0.1.0",
+            "--profile",
+            "debug",
+            "--target",
+            "aarch64-linux-android",
+            "--abi",
+            "arm64-v8a",
+            "--features",
+            "postgres,redis",
+            "--tested-sha256",
+            "abc123",
+        ])
+        .output()
+        .expect("write manifest");
+    assert!(
+        write.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&write.stderr)
+    );
+    let manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(package.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["platform"], "android");
+    assert_eq!(manifest["source_commit"].as_str().is_some(), true);
+    assert_eq!(manifest["source_dirty"].is_boolean(), true);
+    assert_eq!(manifest["toolchain"].as_str().is_some(), true);
+    assert_eq!(manifest["features"], "postgres,redis");
+    assert_eq!(manifest["tested_artifact_sha256"], "abc123");
+    assert!(
+        manifest["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|artifact| artifact["path"] == "ion-of-notes.apk")
+    );
+    let archive = temp.join("package.tar.gz");
+    let tar = Command::new("tar")
+        .args([
+            "-czf",
+            archive.to_str().unwrap(),
+            "-C",
+            package.to_str().unwrap(),
+            ".",
+        ])
+        .output()
+        .expect("tar package");
+    assert!(tar.status.success());
+    let verify = Command::new("python3")
+        .arg(&helper)
+        .args([
+            "verify",
+            "--out",
+            package.to_str().unwrap(),
+            "--archive",
+            archive.to_str().unwrap(),
+        ])
+        .output()
+        .expect("verify package");
+    assert!(
+        verify.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&verify.stderr)
+    );
+    fs::write(package.join("ion-of-notes.apk"), b"tampered").unwrap();
+    let failed = Command::new("python3")
+        .arg(&helper)
+        .args(["verify", "--out", package.to_str().unwrap()])
+        .output()
+        .expect("verify tampered package");
+    assert!(
+        !failed.status.success(),
+        "manifest mismatch must fail verification"
+    );
+    fs::remove_dir_all(temp).unwrap();
+}
+
+#[test]
+fn packaging_scripts_stage_transactionally_and_verify_manifests() {
+    for pair in ["package-linux", "package-android", "package-windows"] {
+        for dir in ["bash", "powershell"] {
+            let ext = if dir == "bash" { "sh" } else { "ps1" };
+            let text = read(&format!("scripts/{dir}/{pair}.{ext}"));
+            assert!(
+                text.contains("package_manifest.py"),
+                "{pair}.{ext} must use the shared manifest helper"
+            );
+            assert!(
+                text.contains("verify"),
+                "{pair}.{ext} must verify before publishing"
+            );
+            assert!(
+                text.contains("stage"),
+                "{pair}.{ext} must stage output transactionally"
+            );
+            assert!(
+                text.contains("tested-sha256") || text.contains("TestedSha256"),
+                "{pair}.{ext} must record tested artifact identity"
+            );
+        }
+    }
+    let android = read("scripts/bash/package-android.sh");
+    assert!(android.contains("existing_apk") && android.contains("cp \"$existing_apk\""));
+    let android_ps = read("scripts/powershell/package-android.ps1");
+    assert!(android_ps.contains("existingApk"));
+    let helper = read("scripts/package_manifest.py");
+    for field in [
+        "source_commit",
+        "source_dirty",
+        "toolchain",
+        "features",
+        "tested_artifact_sha256",
+    ] {
+        assert!(helper.contains(field), "manifest helper missing {field}");
+    }
+}
+
 #[test]
 fn release_publishes_multi_arch_container_image_to_ghcr() {
     let release = read(".github/workflows/release.yml");

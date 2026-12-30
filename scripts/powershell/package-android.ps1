@@ -1,16 +1,19 @@
 #!/usr/bin/env pwsh
-# Package the Android client APK and headless server executable (spec 0673,
-# PowerShell counterpart of scripts/bash/package-android.sh).
+# Package the Android client APK and headless server executable (spec 0673;
+# transactional staging and manifest identity in specs 0685/0686).
 param(
     [ValidateSet('release', 'debug')][string]$Profile = 'release',
     [ValidateSet('arm64-v8a', 'x86_64')][string]$Abi = 'arm64-v8a',
     [string]$OutputDir = '',
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [string]$TestedSha256 = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Push-Location $root
+$stage = $null
+$archiveTmp = $null
 try {
     if (-not $OutputDir) { $OutputDir = "dist/android-$Abi" }
     $out = if ([System.IO.Path]::IsPathRooted($OutputDir)) { $OutputDir } else { Join-Path $root $OutputDir }
@@ -35,73 +38,62 @@ try {
     Set-Item -Path "Env:CXX_$var" -Value $clangxx
     Set-Item -Path "Env:AR_$var" -Value $ar
     Set-Item -Path ("Env:CARGO_TARGET_" + ($target.ToUpperInvariant() -replace '-', '_') + "_LINKER") -Value $clang
-    if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path $out | Out-Null
+    $stage = "$out.stage.$PID"
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $stage | Out-Null
+    $serverFeatures = if ($env:ION_OF_NOTES_ANDROID_SERVER_FEATURES) { $env:ION_OF_NOTES_ANDROID_SERVER_FEATURES } else { 'postgres,redis' }
     if (-not $SkipBuild) {
         Write-Host "== build Android client APK ($Profile, $Abi) =="
-        & (Join-Path $PSScriptRoot 'build-android.ps1') -Abi $Abi -Profile $Profile -Output "$out/ion-of-notes.apk"
+        & (Join-Path $PSScriptRoot 'build-android.ps1') -Abi $Abi -Profile $Profile -Output "$stage/ion-of-notes.apk"
         if ($LASTEXITCODE -ne 0) { throw 'Android APK build failed' }
         Write-Host "== build Android server ($Profile, $target) =="
-        $serverFeatures = if ($env:ION_OF_NOTES_ANDROID_SERVER_FEATURES) { $env:ION_OF_NOTES_ANDROID_SERVER_FEATURES } else { 'postgres,redis' }
         $args = @('build', '--locked', '--no-default-features', '--features', $serverFeatures, '--bin', 'ion-of-notes-server', '--target', $target)
         if ($Profile -eq 'release') { $args += '--release' }
         & cargo @args
         if ($LASTEXITCODE -ne 0) { throw 'Android server build failed' }
+    } else {
+        $existingApk = Join-Path $out 'ion-of-notes.apk'
+        if (-not (Test-Path -LiteralPath $existingApk)) { throw "missing Android client APK: $existingApk" }
+        Write-Host "== reuse Android client APK already in $out =="
+        Copy-Item -LiteralPath $existingApk -Destination "$stage/ion-of-notes.apk"
     }
-    $apk = Join-Path $out 'ion-of-notes.apk'
+    $apk = Join-Path $stage 'ion-of-notes.apk'
     if (-not (Test-Path -LiteralPath $apk)) { throw "missing Android client APK: $apk" }
     $server = Join-Path $root "target/$target/$Profile/ion-of-notes-server"
     if (-not (Test-Path -LiteralPath $server)) { throw "missing Android server binary: $server" }
-    Copy-Item -LiteralPath $server -Destination "$out/ion-of-notes-server"
-    if (-not $IsWindows) { & chmod 755 "$out/ion-of-notes-server" }
-    New-Item -ItemType Directory -Force -Path "$out/licenses" | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination "$out/licenses/LICENSE"
-    Copy-Item -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md') -Destination "$out/licenses/THIRD_PARTY_NOTICES.md"
+    Copy-Item -LiteralPath $server -Destination "$stage/ion-of-notes-server"
+    if (-not $IsWindows) { & chmod 755 "$stage/ion-of-notes-server" }
+    New-Item -ItemType Directory -Force -Path "$stage/licenses" | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination "$stage/licenses/LICENSE"
+    Copy-Item -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md') -Destination "$stage/licenses/THIRD_PARTY_NOTICES.md"
     $toml = Get-Content -Raw -LiteralPath (Join-Path $root 'Cargo.toml')
     $version = [regex]::Match($toml, '(?m)^version = "([^"]+)"').Groups[1].Value
-    $artifacts = @()
-    foreach ($file in Get-ChildItem -LiteralPath $out -Recurse -File | Sort-Object FullName) {
-        if ($file.Name -in @('manifest.json', 'SHA256SUMS')) { continue }
-        $rel = [System.IO.Path]::GetRelativePath($out, $file.FullName) -replace '\\', '/'
-        $kind = if ($rel.EndsWith('.apk')) { 'client' } elseif ($rel.EndsWith('ion-of-notes-server')) { 'server' } else { 'support' }
-        $artifacts += [ordered]@{
-            name = $file.Name
-            path = $rel
-            kind = $kind
-            size_bytes = $file.Length
-            sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()
-        }
-    }
-    $manifest = [ordered]@{
-        platform = 'android'
-        abi = $Abi
-        target = $target
-        profile = $Profile
-        version = $version
-        generated_at = (Get-Date).ToUniversalTime().ToString('o')
-        install = [ordered]@{
-            client = 'adb install -r ion-of-notes.apk'
-            server = 'adb push ion-of-notes-server /data/local/tmp/ && adb shell chmod 755 /data/local/tmp/ion-of-notes-server'
-        }
-        artifacts = $artifacts
-    }
-    $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath "$out/manifest.json" -Encoding utf8
-    $lines = @()
-    foreach ($file in Get-ChildItem -LiteralPath $out -Recurse -File | Sort-Object FullName) {
-        if ($file.Name -eq 'SHA256SUMS') { continue }
-        $rel = [System.IO.Path]::GetRelativePath($out, $file.FullName) -replace '\\', '/'
-        $lines += "$((Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant())  $rel"
-    }
-    Set-Content -LiteralPath "$out/SHA256SUMS" -Value ($lines -join "`n") -Encoding utf8
-    $dist = Join-Path $root 'dist'
+    if (-not $TestedSha256 -and $env:ION_OF_NOTES_TESTED_SHA256) { $TestedSha256 = $env:ION_OF_NOTES_TESTED_SHA256 }
+    & python3 (Join-Path $root 'scripts/package_manifest.py') write --root $root --out $stage `
+        --platform android --version $version --profile $Profile --target $target `
+        --abi $Abi --features $serverFeatures --server-mode native `
+        --tested-sha256 $TestedSha256 --install 'adb install -r ion-of-notes.apk'
+    if ($LASTEXITCODE -ne 0) { throw 'manifest generation failed' }
+    # manifest.json and SHA256SUMS are written by scripts/package_manifest.py.
+    $dist = if ($env:ION_OF_NOTES_DIST_DIR) { $env:ION_OF_NOTES_DIST_DIR } else { Join-Path $root 'dist' }
     New-Item -ItemType Directory -Force -Path $dist | Out-Null
     $archive = Join-Path $dist "ion-of-notes-$version-android-$Abi-$Profile.tar.gz"
-    & tar -czf $archive -C $out .
+    $archiveTmp = "$archive.tmp.$PID"
+    & tar -czf $archiveTmp -C $stage .
     if ($LASTEXITCODE -ne 0) { throw 'archive creation failed' }
+    & python3 (Join-Path $root 'scripts/package_manifest.py') verify --out $stage --archive $archiveTmp
+    if ($LASTEXITCODE -ne 0) { throw 'package verification failed' }
+    if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
+    Move-Item -LiteralPath $stage -Destination $out
+    $stage = $null
+    Move-Item -LiteralPath $archiveTmp -Destination $archive -Force
+    $archiveTmp = $null
     Write-Host "package directory: $out"
     Write-Host "archive: $archive"
-    Write-Host "client: $apk"
+    Write-Host "client: $out/ion-of-notes.apk"
     Write-Host "server: $out/ion-of-notes-server"
 } finally {
+    if ($stage -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($archiveTmp -and (Test-Path -LiteralPath $archiveTmp)) { Remove-Item -LiteralPath $archiveTmp -Force -ErrorAction SilentlyContinue }
     Pop-Location
 }
