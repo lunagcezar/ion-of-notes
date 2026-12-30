@@ -168,9 +168,10 @@ toolchain, release evidence and spec history stay here.
   nodes; page switch, settings/share dialogs, to-do toggle and block focus with
   soft keyboard); spec 0695 repeated the validation with the APK extracted from
   the verified distribution archive. Spec 0696 fixed a REST snapshot reseed
-  ordering defect exposed by the final remote-merge gate and stabilized the
-  headless remote CRDT tests. Only the independent cryptographic audit remains
-  a release blocker. See `docs/operations/android-build.md` and the
+  ordering defect exposed by the final remote-merge gate, stabilized the
+  headless remote CRDT tests, and rebuilt/revalidated the package and physical
+  TalkBack evidence from the clean final source. Only the independent
+  cryptographic audit remains a release blocker. See `docs/operations/android-build.md` and the
   [Android release readiness matrix](operations/android-release-readiness.md).
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
   `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional

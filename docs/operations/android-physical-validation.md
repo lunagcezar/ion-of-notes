@@ -269,10 +269,13 @@ rebuilt with `accesskit_android` 0.10 (`embedded-dex`; SHA-256 in
 
 ## Spec 0695 packaged APK validation
 
-The debug package built from clean source commit `20e06fb` was verified with
+Spec 0695 originally verified clean source commit `20e06fb` (APK
+`d2f08275ad269e136a12b058363b3fde32048162ed163fcd6b511da326db144f`). After
+spec 0696 fixed the REST snapshot CRDT ordering follow-up, the debug package
+was rebuilt from clean source commit `3640ac2` and verified with
 `scripts/package_manifest.py` for the directory, archive and a clean extracted
 copy (`package-verification.txt`). The extracted APK SHA-256
-`d2f08275ad269e136a12b058363b3fde32048162ed163fcd6b511da326db144f` was
+`0336fb2a398c7f58be529b25279be6ec8dbff11dac392a8f5ace90f15f2428d9` was
 installed on the same SM-X230 (`RXGL80HHHSP`, Android 17/API 37) and TalkBack
 was re-enabled. Evidence:
 
@@ -284,8 +287,8 @@ was re-enabled. Evidence:
 - `package-talkback-focus.txt` — block focused with `mInputShown=true`.
 - `package-talkback.png` — final screen capture.
 
-The packaged APK, directory manifest/checksum and archive now identify the
-same tested artifact; no separately rebuilt APK was used for this validation.
+The packaged APK, directory manifest/checksum and archive identify the same
+tested artifact; no separately rebuilt APK was used for this validation.
 
 **Remaining release blocker:** the independent third-party cryptographic
 audit.

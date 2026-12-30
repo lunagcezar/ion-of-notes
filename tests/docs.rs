@@ -1378,7 +1378,8 @@ fn r20_release_policy_and_documentation_are_consistent() {
     assert!(!readme.contains("IME preedit, TalkBack, unacknowledged-edit recovery"));
     let packaging = fs::read_to_string(root().join("docs/operations/packaging.md")).unwrap();
     assert!(packaging.contains("Verified Android package (spec 0695)"));
-    assert!(packaging.contains("d2f08275ad269e136a12b058363b3fde32048162ed163fcd6b511da326db144f"));
+    assert!(packaging.contains("3640ac292ae7eeb6ca6ff80712cc4c0c2b8e4d5c"));
+    assert!(packaging.contains("0336fb2a398c7f58be529b25279be6ec8dbff11dac392a8f5ace90f15f2428d9"));
     let physical =
         fs::read_to_string(root().join("docs/operations/android-physical-validation.md")).unwrap();
     assert!(physical.contains("Spec 0695 packaged APK validation"));

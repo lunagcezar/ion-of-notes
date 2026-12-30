@@ -43,3 +43,13 @@ published archive rather than a separately built APK.
 
 - Package build and verifier passed; archive and extracted APK hashes matched.
 - Physical SM-X230 instrumentation log `PASS`; keyboard `mInputShown=true`.
+
+## Follow-up (spec 0696)
+
+After the final gate exposed the REST snapshot CRDT ordering defect, spec 0696
+rebuilt the package from clean source commit
+`3640ac292ae7eeb6ca6ff80712cc4c0c2b8e4d5c` and repeated the SM-X230 TalkBack
+validation on the extracted APK
+(`0336fb2a398c7f58be529b25279be6ec8dbff11dac392a8f5ace90f15f2428d9`). The
+original `20e06fb`/`d2f08275…` values above record the initial spec 0695
+verification; current package hashes are in `docs/operations/packaging.md`.

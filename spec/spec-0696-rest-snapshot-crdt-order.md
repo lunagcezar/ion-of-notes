@@ -34,6 +34,9 @@ editor test on the snapshot endpoint introduced by spec 0683.
   gated, **then** the middleware intercepts `/api/v2/e2ee/catalog/snapshot`.
 - **Given** the full default and core gates, **then** all tests and clippy
   checks pass.
+- **Given** the final clean commit, **when** the Android package is rebuilt,
+  **then** the manifest, directory, archive and extracted APK hashes match and
+  the extracted APK passes TalkBack instrumentation on the physical SM-X230.
 
 ## Test scenarios
 
@@ -53,3 +56,23 @@ editor test on the snapshot endpoint introduced by spec 0683.
 3. Stabilize the remote test harness and update the snapshot endpoint gate.
 4. Run targeted repetitions, the full gates, and update docs, changelog and
    the spec index.
+5. Rebuild the Android package from clean final commit `3640ac2`, verify the
+   directory/archive/extracted APK, and repeat SM-X230 TalkBack instrumentation.
+
+## Verification
+
+- Red before the fix: `rest_snapshot_reseed_preserves_offline_append_order`
+  produced `" TabletServer Overview"`; green after the minimal diff.
+- `remote_offline_text_edit_merges_with_concurrent_remote_edit` passed 10/10
+  consecutive runs; `cargo test --test crdt` and `--test remote` passed.
+- `cargo test --all-targets`, `cargo test --all-targets --no-default-features`,
+  both clippy commands, `cargo fmt --check`, and the test/docs check scripts
+  passed.
+- Final package rebuilt from clean commit
+  `3640ac292ae7eeb6ca6ff80712cc4c0c2b8e4d5c`: archive SHA-256
+  `bab85295b5b02ba9c63843c8a0821136477ce0ebf0d6a5d88e7fc6caf2f02525`, APK
+  SHA-256 `0336fb2a398c7f58be529b25279be6ec8dbff11dac392a8f5ace90f15f2428d9`.
+- Extracted APK installed on SM-X230 (`RXGL80HHHSP`): TalkBack instrumentation
+  `PASS`, including Settings/General, Projects switch, Share open/close, to-do
+  toggle and block focus with `mInputShown=true`; device restored with TalkBack
+  disabled and instrumentation removed.

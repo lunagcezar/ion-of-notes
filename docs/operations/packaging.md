@@ -120,17 +120,22 @@ zip archive is copied into `dist/`.
 
 ## Verified Android package (spec 0695)
 
-The final debug package built from clean source commit
-`20e06fb3c283d4c90c4dacf1a2c37c621dcc6305` passed
+Spec 0696 refreshed this package from the clean final source.
+
+The final debug package rebuilt from clean source commit
+`3640ac292ae7eeb6ca6ff80712cc4c0c2b8e4d5c` (spec 0696) passed
 `scripts/package_manifest.py verify` for both the directory and archive:
 
 - `dist/ion-of-notes-0.1.0-android-arm64-v8a-debug.tar.gz` SHA-256
-  `25cf31cd9c7945e5ac8ed38806a9a2066108b1709bf8dd256af36eae1ee9d9b0`
+  `bab85295b5b02ba9c63843c8a0821136477ce0ebf0d6a5d88e7fc6caf2f02525`
 - `ion-of-notes.apk` SHA-256
-  `d2f08275ad269e136a12b058363b3fde32048162ed163fcd6b511da326db144f`
+  `0336fb2a398c7f58be529b25279be6ec8dbff11dac392a8f5ace90f15f2428d9`
   (manifest, directory, archive member and extracted APK all matched)
 
 The archive was extracted to a clean directory, verified again, and the
 extracted APK was installed on the physical SM-X230 for TalkBack validation
 (see `target/android/physical/package-verification.txt` and the
 [Android physical validation protocol](android-physical-validation.md#spec-0695-packaged-apk-validation)).
+The earlier spec 0695 verification of clean commit `20e06fb` (APK
+`d2f08275ad269e136a12b058363b3fde32048162ed163fcd6b511da326db144f`) is
+preserved in spec 0695; spec 0696 rebuilt and revalidated the final source.
