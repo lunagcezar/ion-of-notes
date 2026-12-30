@@ -7,7 +7,10 @@ use ion_of_notes::app::DesktopApi;
 use ion_of_notes::auth::{Account, AuthStore, MemoryAuthStore, hash_password};
 use ion_of_notes::client::{Client, ClientError};
 use ion_of_notes::collab::{Access, ChangeOp, CollabState, MemberDraft, Role, Share};
-use ion_of_notes::model::{PageDraft, Workspace, now_iso};
+use ion_of_notes::model::{
+    BlockChildrenRequest, BlockInput, CommentInput, PageDraft, ParentDto, RichText, Workspace,
+    now_iso,
+};
 use ion_of_notes::remote::{
     PendingAwareness, RemoteApi, RemoteRest, RemoteSession, clear_session_at, load_session_at,
     login, login_endpoints, parse_server_endpoints, save_session_at, validate_remote_url,
@@ -654,6 +657,162 @@ async fn failover_create_page_after_lost_commit_ack_is_idempotent() {
     );
     first_handle.abort();
     second_handle.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keyed_mutation_replay_covers_block_comment_and_upload_after_restart() {
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
+    const VIDEO: &[u8] = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
+    let dir = common::temp_dir("keyed-mutations");
+    let db = dir.join("shared.sqlite");
+    let uploads = dir.join("uploads");
+    let workspace = Workspace::seed("keyed-mutations");
+    let collab = CollabState::new();
+    let seed = SqliteStore::open(&db).expect("seed");
+    seed.persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let open = || {
+        let store = SqliteStore::open(&db).expect("store");
+        let mut server = WorkspaceServer::with_stores(
+            workspace.clone(),
+            collab.clone(),
+            store.clone(),
+            store.clone(),
+        );
+        server.use_snapshot_store(store);
+        server.use_uploads_dir(uploads.clone());
+        server
+    };
+    let request = |method: Method, path: &str, body: Option<String>, key: &str| {
+        ApiRequest::new(method, path, body)
+            .with_header("ion-of-notes-version", API_VERSION)
+            .with_header("authorization", "Bearer owner-token")
+            .with_header("Idempotency-Key", key)
+    };
+    let mut server = open();
+    let block_body = serde_json::to_string(&BlockChildrenRequest {
+        children: vec![BlockInput {
+            r#type: "paragraph".into(),
+            text: Some("Idempotent block".into()),
+            ..Default::default()
+        }],
+    })
+    .unwrap();
+    let block_request = request(
+        Method::Patch,
+        "/api/v2/blocks/p-home/children",
+        Some(block_body),
+        "b1a6f1b0-6f5a-4e0b-9e54-1f2f7e1e0001",
+    );
+    let block_first = server.handle(&block_request);
+    assert!(
+        (200..300).contains(&block_first.status),
+        "{}",
+        block_first.body
+    );
+
+    let comment_body = serde_json::to_string(&CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Idempotent comment")],
+        attachments: Vec::new(),
+        display_name: None,
+    })
+    .unwrap();
+    let comment_request = request(
+        Method::Post,
+        "/api/v2/comments",
+        Some(comment_body),
+        "b1a6f1b0-6f5a-4e0b-9e54-1f2f7e1e0002",
+    );
+    let comment_first = server.handle(&comment_request);
+    assert!(
+        (200..300).contains(&comment_first.status),
+        "{}",
+        comment_first.body
+    );
+
+    let mut upload_request = request(
+        Method::Post,
+        "/api/v2/media/video?page_id=p-home",
+        None,
+        "b1a6f1b0-6f5a-4e0b-9e54-1f2f7e1e0003",
+    );
+    upload_request.body_bytes = Some(VIDEO.to_vec());
+    let upload_first = server.handle(&upload_request);
+    assert!(
+        (200..300).contains(&upload_first.status),
+        "{}",
+        upload_first.body
+    );
+    drop(server);
+
+    let without_receipt = |body: &str| {
+        let mut value: serde_json::Value = serde_json::from_str(body).unwrap();
+        if let Some(data) = value.get_mut("data").and_then(|data| data.as_object_mut()) {
+            data.remove("mutation_id");
+            data.remove("workspace_revision");
+        }
+        value
+    };
+    let mut reopened = open();
+    let block_replay = reopened.handle(&block_request);
+    assert_eq!(block_replay.status, block_first.status);
+    assert_eq!(
+        without_receipt(&block_replay.body),
+        without_receipt(&block_first.body)
+    );
+    let comment_replay = reopened.handle(&comment_request);
+    assert_eq!(comment_replay.status, comment_first.status);
+    assert_eq!(
+        without_receipt(&comment_replay.body),
+        without_receipt(&comment_first.body)
+    );
+    let upload_replay = reopened.handle(&upload_request);
+    assert_eq!(upload_replay.status, upload_first.status);
+    assert_eq!(
+        without_receipt(&upload_replay.body),
+        without_receipt(&upload_first.body)
+    );
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .page("p-home")
+            .unwrap()
+            .blocks
+            .iter()
+            .filter(|block| block.text == "Idempotent block")
+            .count(),
+        1
+    );
+    assert_eq!(
+        persisted
+            .comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Idempotent comment"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        persisted
+            .file_uploads
+            .iter()
+            .filter(|upload| upload.content_type.as_deref() == Some("video/mp4"))
+            .count(),
+        1
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0694. Add combined restart/replay rehearsals for keyed block, comment and video-upload mutations alongside failover, offline merge and MLS recovery regressions (R20-01/03/09/10).
+
 - Spec 0693. Add an opt-in MLS refresh checkpoint scaling benchmark and record one-baseline versus legacy per-page timings for 10/50 groups (R20-11).
 
 - Spec 0692. Move retryable mutation identity/outcome contracts into `ion-server`, guard coordinator versus presentation boundaries in architecture tests, and record the post-R20 `ion-storage` re-evaluation (R20-13).

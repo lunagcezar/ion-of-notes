@@ -1434,3 +1434,5 @@ versions from the same read transaction.
 - Spec 692. Keep server mutation contracts in `ion-server`, guard async coordinator/presentation boundaries, and re-evaluate `ion-storage` after R20 stabilization (R20-13).
 
 - Spec 693. Measure MLS refresh checkpoint scaling in the opt-in E2EE benchmark (R20-11).
+
+- Spec 694. Exercise keyed block/comment/upload replay after restart and combined failover/offline/MLS recovery rehearsals (R20-01/03/09/10).
