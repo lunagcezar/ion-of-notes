@@ -14,6 +14,7 @@ import ctypes
 import datetime
 import errno
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -155,43 +156,141 @@ def publish_generation(package: Path, archive_temp: Path, out: Path, archive: Pa
             shutil.rmtree(path, ignore_errors=True)
 
 
+def fallback_journal_path(root: Path) -> Path:
+    return root / "fallback-journal.json"
+
+
+def write_fallback_journal(root: Path, journal: dict) -> None:
+    path = fallback_journal_path(root)
+    temp = path.with_name(f".{path.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}")
+    temp.write_text(json.dumps(journal, indent=2) + "\n")
+    os.replace(temp, path)
+
+
+def clear_fallback_journal(root: Path) -> None:
+    try:
+        fallback_journal_path(root).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def recover_fallback(out: Path, archive: Path) -> None:
+    """Recover an interrupted fallback publication from its durable journal."""
+    root = release_root_for(out, archive)
+    path = fallback_journal_path(root)
+    if not path.exists():
+        return
+    journal = json.loads(path.read_text())
+    generation = root / journal["generation"]
+    out_backup = Path(journal["out_backup"])
+    archive_backup = Path(journal["archive_backup"])
+    archive_name = archive.name
+    had_out = bool(journal.get("had_out"))
+    had_archive = bool(journal.get("had_archive"))
+
+    def cleanup_backups() -> None:
+        if out_backup.exists():
+            shutil.rmtree(out_backup, ignore_errors=True)
+        if archive_backup.exists():
+            archive_backup.unlink()
+        shutil.rmtree(generation, ignore_errors=True)
+        clear_fallback_journal(root)
+
+    # Prefer rolling forward when the complete new generation is available;
+    # otherwise restore the previous verified pair.
+    try:
+        if not out.exists() and (generation / "package").exists():
+            shutil.move(str(generation / "package"), str(out))
+        if not archive.exists() and (generation / archive_name).exists():
+            shutil.move(str(generation / archive_name), str(archive))
+        package_manifest.verify(out, archive)
+        cleanup_backups()
+        return
+    except BaseException:
+        pass
+
+    try:
+        if out.exists():
+            if out.is_dir() and not out.is_symlink():
+                shutil.rmtree(out, ignore_errors=True)
+            else:
+                out.unlink()
+        if archive.exists():
+            archive.unlink()
+        if had_out and out_backup.exists():
+            shutil.move(str(out_backup), str(out))
+        if had_archive and archive_backup.exists():
+            shutil.move(str(archive_backup), str(archive))
+        if had_out or had_archive:
+            package_manifest.verify(out, archive)
+        shutil.rmtree(generation, ignore_errors=True)
+        clear_fallback_journal(root)
+    except BaseException:
+        raise
+
+
 def publish_fallback(package: Path, archive_temp: Path, out: Path, archive: Path) -> None:
-    """Backup/rollback publication for platforms without reliable symlinks."""
+    """Recoverable publication for platforms without reliable symlinks.
+
+    A verified generation is staged first and a durable journal records every
+    public-path move. Abrupt termination leaves the journal for the next
+    publisher startup, which completes or rolls back the transaction.
+    """
+    root = release_root_for(out, archive)
+    root.mkdir(parents=True, exist_ok=True)
+    recover_fallback(out, archive)
     token = f"{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    generation_name = f"fallback-gen-{token}"
+    generation = root / generation_name
+    generation.mkdir(parents=True, exist_ok=False)
     out_backup = out.with_name(f".{out.name}.backup.{token}")
     archive_backup = archive.with_name(f".{archive.name}.backup.{token}")
-    moved_out = False
-    moved_archive = False
     had_out = out.exists()
     had_archive = archive.exists()
     try:
-        package_manifest.verify(package, archive_temp)
+        shutil.move(str(package), str(generation / "package"))
+        shutil.move(str(archive_temp), str(generation / archive.name))
+        package_manifest.verify(generation / "package", generation / archive.name)
+    except BaseException:
+        shutil.rmtree(generation, ignore_errors=True)
+        raise
+    journal = {
+        "out": str(out),
+        "archive": str(archive),
+        "generation": generation_name,
+        "out_backup": str(out_backup),
+        "archive_backup": str(archive_backup),
+        "had_out": had_out,
+        "had_archive": had_archive,
+        "phase": "prepared",
+    }
+    write_fallback_journal(root, journal)
+    try:
         if had_out:
             shutil.move(str(out), str(out_backup))
-            moved_out = True
         if had_archive:
             shutil.move(str(archive), str(archive_backup))
-            moved_archive = True
-        shutil.move(str(package), str(out))
-        shutil.move(str(archive_temp), str(archive))
+        journal["phase"] = "backed_up"
+        write_fallback_journal(root, journal)
+        shutil.move(str(generation / "package"), str(out))
+        journal["phase"] = "package_installed"
+        write_fallback_journal(root, journal)
+        shutil.move(str(generation / archive.name), str(archive))
+        journal["phase"] = "complete"
+        write_fallback_journal(root, journal)
         package_manifest.verify(out, archive)
     except BaseException:
-        if out.exists() and not had_out:
-            shutil.rmtree(out, ignore_errors=True)
-        if out.exists() and moved_out:
-            shutil.rmtree(out, ignore_errors=True)
-        if moved_out and out_backup.exists():
-            shutil.move(str(out_backup), str(out))
-        if archive.exists() and moved_archive:
-            archive.unlink()
-        if moved_archive and archive_backup.exists():
-            shutil.move(str(archive_backup), str(archive))
+        try:
+            recover_fallback(out, archive)
+        except BaseException:
+            pass
         raise
-    for backup in (out_backup, archive_backup):
-        if backup.is_dir():
-            shutil.rmtree(backup, ignore_errors=True)
-        elif backup.exists():
-            backup.unlink()
+    if out_backup.exists():
+        shutil.rmtree(out_backup, ignore_errors=True)
+    if archive_backup.exists():
+        archive_backup.unlink()
+    shutil.rmtree(generation, ignore_errors=True)
+    clear_fallback_journal(root)
 
 
 def main() -> None:

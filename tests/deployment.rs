@@ -470,6 +470,179 @@ package_publish.migrate_legacy(out, archive, package_publish.release_root_for(ou
     fs::remove_dir_all(temp).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn fallback_publication_recovers_after_abrupt_exit() {
+    use std::process::Command;
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let temp = std::env::temp_dir().join(format!(
+        "ion-pkg-fallback-crash-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let dist = temp.join("dist");
+    let out = dist.join("windows-x86_64");
+    let archive = dist.join("ion-of-notes-0.1.0-test.zip");
+    fs::create_dir_all(&dist).unwrap();
+    let helper = root.join("scripts/package_manifest.py");
+    let publisher = root.join("scripts/package_publish.py");
+    let make_package = |label: &str| {
+        let package = temp.join(format!("stage-{label}"));
+        let archive_tmp = dist.join(format!("archive-{label}.tmp"));
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("payload.txt"), label).unwrap();
+        let write = Command::new("python3")
+            .arg(&helper)
+            .args([
+                "write",
+                "--root",
+                root.to_str().unwrap(),
+                "--out",
+                package.to_str().unwrap(),
+                "--platform",
+                "windows",
+                "--version",
+                "0.1.0",
+                "--profile",
+                "debug",
+                "--target",
+                "x86_64-test",
+            ])
+            .output()
+            .expect("write manifest");
+        assert!(write.status.success());
+        let zip = Command::new("python3")
+            .arg(&helper)
+            .args([
+                "archive-zip",
+                "--out",
+                package.to_str().unwrap(),
+                "--archive",
+                archive_tmp.to_str().unwrap(),
+            ])
+            .output()
+            .expect("zip package");
+        assert!(zip.status.success());
+        (package, archive_tmp)
+    };
+    let fallback = |package: &std::path::Path, archive_tmp: &std::path::Path| {
+        let script = r#"
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+import package_publish
+package_publish.publish_fallback(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]), Path(sys.argv[5]))
+"#;
+        Command::new("python3")
+            .arg("-c")
+            .arg(script)
+            .args([
+                publisher.to_str().unwrap(),
+                package.to_str().unwrap(),
+                archive_tmp.to_str().unwrap(),
+                out.to_str().unwrap(),
+                archive.to_str().unwrap(),
+            ])
+            .output()
+            .expect("fallback publish")
+    };
+    let payload = || {
+        let output = Command::new("python3")
+            .args([
+                "-c",
+                "import zipfile,sys; print(zipfile.ZipFile(sys.argv[1]).read('payload.txt').decode())",
+                archive.to_str().unwrap(),
+            ])
+            .output()
+            .expect("read zip payload");
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().to_string()
+    };
+
+    let (v1, v1_archive) = make_package("v1");
+    let first = fallback(&v1, &v1_archive);
+    assert!(
+        first.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert_eq!(fs::read_to_string(out.join("payload.txt")).unwrap(), "v1");
+    assert_eq!(payload(), "v1");
+
+    let (v2, v2_archive) = make_package("v2");
+    let crash = r#"
+import os
+import shutil
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+import package_publish
+out = Path(sys.argv[4])
+original = shutil.move
+def interrupt(source, destination):
+    result = original(source, destination)
+    if Path(destination) == out:
+        os._exit(74)
+    return result
+package_publish.shutil.move = interrupt
+package_publish.publish_fallback(Path(sys.argv[2]), Path(sys.argv[3]), out, Path(sys.argv[5]))
+"#;
+    let interrupted = Command::new("python3")
+        .arg("-c")
+        .arg(crash)
+        .args([
+            publisher.to_str().unwrap(),
+            v2.to_str().unwrap(),
+            v2_archive.to_str().unwrap(),
+            out.to_str().unwrap(),
+            archive.to_str().unwrap(),
+        ])
+        .output()
+        .expect("interrupted fallback publish");
+    assert_eq!(interrupted.status.code(), Some(74));
+    let recover = r#"
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+import package_publish
+package_publish.recover_fallback(Path(sys.argv[2]), Path(sys.argv[3]))
+"#;
+    let recovered = Command::new("python3")
+        .arg("-c")
+        .arg(recover)
+        .args([
+            publisher.to_str().unwrap(),
+            out.to_str().unwrap(),
+            archive.to_str().unwrap(),
+        ])
+        .output()
+        .expect("recover fallback publish");
+    assert!(
+        recovered.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&recovered.stderr)
+    );
+    assert_eq!(fs::read_to_string(out.join("payload.txt")).unwrap(), "v2");
+    assert_eq!(payload(), "v2");
+    let verify = Command::new("python3")
+        .arg(&helper)
+        .args([
+            "verify",
+            "--out",
+            out.to_str().unwrap(),
+            "--archive",
+            archive.to_str().unwrap(),
+        ])
+        .output()
+        .expect("verify recovered package");
+    assert!(verify.status.success());
+    fs::remove_dir_all(temp).unwrap();
+}
+
 #[test]
 fn packaging_scripts_stage_transactionally_and_verify_manifests() {
     for pair in ["package-linux", "package-android", "package-windows"] {
