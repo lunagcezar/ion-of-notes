@@ -5,6 +5,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -43,6 +44,18 @@ def artifact_kind(platform: str, rel: str) -> str:
     return "support"
 
 
+def default_tested_artifact_path(platform: str) -> str:
+    return {
+        "android": "ion-of-notes.apk",
+        "linux": "bin/ion-of-notes",
+        "windows": "bin/ion-of-notes.exe",
+    }.get(platform, "")
+
+
+def valid_sha256(value: str) -> bool:
+    return bool(re.fullmatch(r"[0-9a-fA-F]{64}", value))
+
+
 def write_manifest(args: argparse.Namespace) -> None:
     out = Path(args.out)
     root = Path(args.root).resolve()
@@ -60,6 +73,17 @@ def write_manifest(args: argparse.Namespace) -> None:
                 "sha256": sha256_file(path),
             }
         )
+    tested_hash = (args.tested_sha256 or "").strip() or None
+    tested_path = (args.tested_artifact or "").strip() or None
+    if tested_hash is not None:
+        if not valid_sha256(tested_hash):
+            raise SystemExit("FAIL: tested_artifact_sha256 must be a 64-character hex digest")
+        if tested_path is None:
+            tested_path = default_tested_artifact_path(args.platform)
+        if not tested_path:
+            raise SystemExit("FAIL: tested artifact path is required for this platform")
+    elif tested_path is not None:
+        raise SystemExit("FAIL: tested_artifact_path requires tested_artifact_sha256")
     commit = git_value(root, "rev-parse", "HEAD")
     status = git_value(root, "status", "--porcelain")
     manifest = {
@@ -76,7 +100,8 @@ def write_manifest(args: argparse.Namespace) -> None:
         "features": args.features,
         "server_mode": args.server_mode,
         "abi": args.abi,
-        "tested_artifact_sha256": args.tested_sha256 or None,
+        "tested_artifact_sha256": tested_hash,
+        "tested_artifact_path": tested_path,
         "install": args.install or None,
         "artifacts": artifacts,
     }
@@ -114,6 +139,25 @@ def verify(out: Path, archive: Path | None) -> None:
     for rel, item in artifacts.items():
         if not (out / rel).is_file():
             failures.append(f"missing artifact: {rel}")
+    tested_hash = manifest.get("tested_artifact_sha256")
+    tested_path = manifest.get("tested_artifact_path")
+    if tested_hash is not None:
+        if not isinstance(tested_hash, str) or not valid_sha256(tested_hash):
+            failures.append("tested_artifact_sha256 must be a 64-character hex digest")
+        else:
+            if not tested_path:
+                tested_path = default_tested_artifact_path(manifest.get("platform", ""))
+            if not tested_path or tested_path not in artifacts:
+                failures.append(f"tested artifact is not listed: {tested_path}")
+            elif (out / tested_path).is_file():
+                actual = sha256_file(out / tested_path)
+                if actual != tested_hash.lower():
+                    failures.append(
+                        f"tested artifact hash mismatch: {tested_path} "
+                        f"declared {tested_hash.lower()} actual {actual}"
+                    )
+    elif tested_path:
+        failures.append("tested_artifact_path requires tested_artifact_sha256")
     sums = {}
     for line in (out / "SHA256SUMS").read_text().splitlines():
         if not line.strip():
@@ -182,6 +226,7 @@ def main() -> None:
     write.add_argument("--server-mode", default=None)
     write.add_argument("--abi", default=None)
     write.add_argument("--tested-sha256", default=None)
+    write.add_argument("--tested-artifact", default=None)
     write.add_argument("--install", default=None)
     verify_parser = sub.add_parser("verify")
     verify_parser.add_argument("--out", required=True)

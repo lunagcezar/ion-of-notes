@@ -145,31 +145,36 @@ fn package_manifest_verifies_directory_and_archive_identity() {
     fs::write(package.join("ion-of-notes-server"), b"server bytes").unwrap();
     fs::write(package.join("licenses/LICENSE"), b"license").unwrap();
     let helper = root.join("scripts/package_manifest.py");
-    let write = Command::new("python3")
-        .arg(&helper)
-        .args([
-            "write",
-            "--root",
-            root.to_str().unwrap(),
-            "--out",
-            package.to_str().unwrap(),
-            "--platform",
-            "android",
-            "--version",
-            "0.1.0",
-            "--profile",
-            "debug",
-            "--target",
-            "aarch64-linux-android",
-            "--abi",
-            "arm64-v8a",
-            "--features",
-            "postgres,redis",
-            "--tested-sha256",
-            "abc123",
-        ])
-        .output()
-        .expect("write manifest");
+    use sha2::{Digest, Sha256};
+    let apk_hash = format!("{:x}", Sha256::digest(b"apk bytes"));
+    let write_manifest = |tested: &str| {
+        Command::new("python3")
+            .arg(&helper)
+            .args([
+                "write",
+                "--root",
+                root.to_str().unwrap(),
+                "--out",
+                package.to_str().unwrap(),
+                "--platform",
+                "android",
+                "--version",
+                "0.1.0",
+                "--profile",
+                "debug",
+                "--target",
+                "aarch64-linux-android",
+                "--abi",
+                "arm64-v8a",
+                "--features",
+                "postgres,redis",
+                "--tested-sha256",
+                tested,
+            ])
+            .output()
+            .expect("write manifest")
+    };
+    let write = write_manifest(&apk_hash);
     assert!(
         write.status.success(),
         "{:?}",
@@ -182,7 +187,8 @@ fn package_manifest_verifies_directory_and_archive_identity() {
     assert!(manifest["source_dirty"].is_boolean());
     assert!(manifest["toolchain"].as_str().is_some());
     assert_eq!(manifest["features"], "postgres,redis");
-    assert_eq!(manifest["tested_artifact_sha256"], "abc123");
+    assert_eq!(manifest["tested_artifact_sha256"], apk_hash);
+    assert_eq!(manifest["tested_artifact_path"], "ion-of-notes.apk");
     assert!(
         manifest["artifacts"]
             .as_array()
@@ -218,6 +224,26 @@ fn package_manifest_verifies_directory_and_archive_identity() {
         "{:?}",
         String::from_utf8_lossy(&verify.stderr)
     );
+    let mismatched = write_manifest(&"0".repeat(64));
+    assert!(
+        mismatched.status.success(),
+        "well-formed declared hash writes"
+    );
+    let mismatch = Command::new("python3")
+        .arg(&helper)
+        .args(["verify", "--out", package.to_str().unwrap()])
+        .output()
+        .expect("verify tested artifact mismatch");
+    assert!(
+        !mismatch.status.success(),
+        "declared tested artifact hash must match the packaged artifact"
+    );
+    assert!(
+        String::from_utf8_lossy(&mismatch.stderr).contains("tested artifact hash mismatch"),
+        "unexpected mismatch error: {}",
+        String::from_utf8_lossy(&mismatch.stderr)
+    );
+    assert!(write_manifest(&apk_hash).status.success());
     fs::write(package.join("ion-of-notes.apk"), b"tampered").unwrap();
     let failed = Command::new("python3")
         .arg(&helper)
@@ -440,6 +466,7 @@ fn packaging_scripts_stage_transactionally_and_verify_manifests() {
         "toolchain",
         "features",
         "tested_artifact_sha256",
+        "tested_artifact_path",
     ] {
         assert!(helper.contains(field), "manifest helper missing {field}");
     }

@@ -102,7 +102,10 @@ zip archive is copied into `dist/`.
   manifest; `scripts/package_manifest.py` writes `manifest.json` and
   `SHA256SUMS` and records platform, target triple, profile, version, source
   commit, source dirty state, Rust toolchain, enabled features, server mode,
-  optional tested artifact SHA-256, per-file kind, size and SHA-256.
+  optional tested artifact SHA-256 and explicit `tested_artifact_path`,
+  per-file kind, size and SHA-256. When a tested hash is present it must be a
+  64-character hex digest and match the packaged artifact at that path;
+  verification fails otherwise (spec 0705).
 - Every package is verified with
   `python3 scripts/package_manifest.py verify --out <dir> --archive <archive>`
   before publication; this checks the directory against the manifest, the

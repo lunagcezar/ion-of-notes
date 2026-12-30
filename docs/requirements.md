@@ -1456,3 +1456,5 @@ versions from the same read transaction.
 - Spec 703. Model encrypted catalog entry state (current/stale/recovery/conflict/removed), replace repeated incremental issues by page id, and disable stale/recovery entries while preserving drafts (R21-09).
 
 - Spec 704. Publish verified package/archive pairs into immutable generations switched by one atomic current pointer so interruption never leaves divergent directory and archive versions (R21-06).
+
+- Spec 705. Record the tested artifact path and require a well-formed tested hash that matches the packaged artifact during manifest verification (R21-07).
