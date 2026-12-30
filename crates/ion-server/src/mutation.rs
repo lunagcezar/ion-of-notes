@@ -27,7 +27,14 @@ pub struct ClusterMutationOutcome {
     pub identity: ClusterMutationIdentity,
     pub workspace_revision: u64,
     pub collaboration_revision: u64,
+    /// Acceptance time of an HTTP mutation. Zero identifies older outcomes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub created_at: u64,
     /// Original response, when the handler can prepare it before commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response: Option<ion_contract::ApiResponse>,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }

@@ -318,12 +318,17 @@ retention window. Servers without a durable mutation store retain up to
 16,384 committed identities through that window independently of response
 eviction. When the ledger is full, a new keyed write returns `529` until
 an identity expires. Replays of evicted responses receive the committed
-outcome or a fingerprint conflict. The durable receipt window is the same retention period and
-expired receipts are rejected and pruned (spec 0702). Deployment can configure
+outcome or a fingerprint conflict. Durable HTTP receipts and outcomes share
+the same acceptance timestamp. The server prunes both after the configured
+window, and caches preserve that deadline. Pending cluster publications keep
+the workspace's committed outcomes available for reconciliation until the
+publication queue clears. WebSocket CRDT outcomes follow their own lifecycle
+(specs 0702 and 0720). Deployment can configure
 `ION_OF_NOTES_IDEMPOTENCY_CACHE_ENTRIES`,
 `ION_OF_NOTES_IDEMPOTENCY_CACHE_BYTES` and
 `ION_OF_NOTES_IDEMPOTENCY_RETENTION_SECS`; retries older than the retention
-window are treated as new operations. The remote transport only fails over on
+window are treated as new operations after any pending publication has cleared.
+The remote transport only fails over on
 transport errors or 502/503/504 for GET requests or mutations carrying an
 idempotency key.
 | `WS` | `/ws/workspace/{id}?ticket=` | Real-time co-editing frames |

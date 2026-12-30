@@ -457,6 +457,17 @@ struct IdempotencyCacheEntry {
     bytes: usize,
 }
 
+impl IdempotencyCacheEntry {
+    fn expired(&self, now: std::time::Instant, retention: Duration) -> bool {
+        now.duration_since(self.inserted_at) >= retention
+            || mutation_receipt_expired(self.stored.created_at, retention)
+    }
+}
+
+fn mutation_receipt_expired(created_at: u64, retention: Duration) -> bool {
+    created_at != 0 && Duration::from_secs(unix_seconds().saturating_sub(created_at)) >= retention
+}
+
 struct IdempotencyCache {
     memory_outcomes: std::collections::BTreeMap<String, crate::cluster::ClusterMutationOutcome>,
     memory_outcome_order: std::collections::VecDeque<(String, std::time::Instant)>,
@@ -568,7 +579,7 @@ impl IdempotencyCache {
         let retention = self.retention;
         let mut expired_keys = Vec::new();
         for (key, entry) in &self.entries {
-            if now.duration_since(entry.inserted_at) >= retention {
+            if entry.expired(now, retention) {
                 expired_keys.push(key.clone());
             }
         }
@@ -587,7 +598,7 @@ impl IdempotencyCache {
         let expired = self
             .entries
             .get(key)
-            .is_some_and(|entry| now.duration_since(entry.inserted_at) >= retention);
+            .is_some_and(|entry| entry.expired(now, retention));
         if expired {
             self.remove(key);
             self.expired = self.expired.saturating_add(1);

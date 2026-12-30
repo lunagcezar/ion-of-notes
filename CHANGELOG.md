@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0720. Apply the HTTP mutation retention window to both durable outcomes and response receipts while retaining pending cluster publications (R22-05).
+
 - Spec 0719. Retain in-memory mutation identities after response eviction to prevent duplicate writes (R22-04).
 
 - Spec 0718. Replay the original page after durable receipt loss and return a structured committed-outcome error when a replay body is unavailable (R22-03).

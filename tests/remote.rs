@@ -1179,6 +1179,106 @@ fn in_memory_mutation_identity_survives_response_eviction() {
 }
 
 #[test]
+fn durable_mutation_retention_protects_pending_publication_then_releases_key() {
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
+
+    let dir = common::temp_dir("durable-mutation-retention");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("durable-mutation-retention");
+    let workspace_id = &workspace.settings.id;
+    let store = SqliteStore::open(&db).unwrap();
+    store
+        .persist_snapshots(&workspace, &CollabState::new())
+        .unwrap();
+    let open = || {
+        let mut server = WorkspaceServer::with_stores(
+            store.load_workspace().unwrap().unwrap(),
+            store.load_collab().unwrap().unwrap(),
+            store.clone(),
+            store.clone(),
+        );
+        server.use_snapshot_store(store.clone());
+        server.configure_idempotency_cache(2, 4096, Duration::from_secs(60));
+        server
+    };
+    let key = "787b4d6a-c237-4e3a-8df5-001453e8545d";
+    let request = |title| {
+        ApiRequest::new(
+            Method::Post,
+            "/api/v2/pages",
+            Some(serde_json::json!({"title": title, "icon": ""}).to_string()),
+        )
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("Idempotency-Key", key)
+    };
+    assert_eq!(open().handle(&request("Original transaction")).status, 201);
+
+    let admin = rusqlite::Connection::open(&db).unwrap();
+    let times: (i64, i64) = admin.query_row(
+        "SELECT COUNT(*), COUNT(DISTINCT json_extract(outcome_json, '$.created_at'))
+         FROM cluster_mutations WHERE workspace_id = ?1 AND json_extract(outcome_json, '$.created_at') > 0",
+        [workspace_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    ).unwrap();
+    assert_eq!(
+        times,
+        (2, 1),
+        "the receipt and outcome have the same acceptance time"
+    );
+    admin
+        .execute(
+            "UPDATE cluster_mutations SET outcome_json = CASE
+             WHEN mutation_id LIKE 'idempotent:%' THEN json_set(outcome_json, '$.created_at', 1)
+             ELSE json_remove(outcome_json, '$.created_at')
+         END
+         WHERE workspace_id = ?1",
+            [workspace_id],
+        )
+        .unwrap();
+    admin
+        .execute(
+            "INSERT INTO cluster_publications (workspace_id, publication_id, event_json)
+         VALUES (?1, 'pending', '{}')",
+            [workspace_id],
+        )
+        .unwrap();
+    assert_eq!(
+        open().prune_idempotent_responses().unwrap(),
+        1,
+        "only the HTTP receipt may expire"
+    );
+    assert_eq!(open().handle(&request("Changed transaction")).status, 409);
+    admin
+        .execute(
+            "DELETE FROM cluster_publications WHERE workspace_id = ?1",
+            [workspace_id],
+        )
+        .unwrap();
+
+    assert_eq!(
+        open().prune_idempotent_responses().unwrap(),
+        1,
+        "the committed outcome also expires"
+    );
+    assert_eq!(open().handle(&request("Changed transaction")).status, 201);
+    let persisted = store.load_workspace().unwrap().unwrap();
+    for title in ["Original transaction", "Changed transaction"] {
+        assert_eq!(
+            persisted
+                .pages
+                .iter()
+                .filter(|page| page.title == title)
+                .count(),
+            1
+        );
+    }
+    drop(admin);
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn idempotency_cache_bounds_and_durable_retention_are_explicit() {
     use ion_of_notes::cluster::ClusterMutationIdentity;
     use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
@@ -1253,6 +1353,10 @@ fn idempotency_cache_bounds_and_durable_retention_are_explicit() {
         .with_header("ion-of-notes-version", API_VERSION)
         .with_header("authorization", "Bearer owner-token")
         .with_header("Idempotency-Key", old_key);
+    server.configure_idempotency_cache(8, 4096, Duration::from_secs(7200));
+    let cached = server.handle(&old_request);
+    assert!(cached.body.contains("stale receipt"), "{}", cached.body);
+    server.configure_idempotency_cache(8, 4096, Duration::from_secs(60));
     let executed = server.handle(&old_request);
     assert_eq!(executed.status, 201, "{}", executed.body);
     assert!(

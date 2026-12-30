@@ -23,6 +23,7 @@ use crate::store::{
 /// One keyed request while the handler prepares its durable effect.
 pub(super) struct PendingMutation {
     identity: ClusterMutationIdentity,
+    created_at: u64,
     response: Option<super::ApiResponse>,
 }
 
@@ -36,6 +37,7 @@ impl PendingMutation {
             identity: self.identity.clone(),
             workspace_revision,
             collaboration_revision,
+            created_at: self.created_at,
             response: self.response.clone(),
         }
     }
@@ -386,10 +388,12 @@ impl WorkspaceServer {
     pub(super) fn with_cluster_mutation<T>(
         &mut self,
         identity: Option<ClusterMutationIdentity>,
+        created_at: u64,
         operation: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let mutation = identity.map(|identity| PendingMutation {
             identity,
+            created_at,
             response: None,
         });
         let previous =

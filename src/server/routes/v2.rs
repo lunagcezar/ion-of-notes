@@ -239,13 +239,16 @@ impl WorkspaceServer {
         }
         pipeline::check_authorization(self, &connection, request, path, request_id)?;
         self.reject_plaintext_e2ee_route(path, request_id)?;
-        let response = self.with_cluster_mutation(identity.clone(), |server| {
+        let created_at = identity
+            .as_ref()
+            .map_or(0, |_| crate::server::unix_seconds());
+        let response = self.with_cluster_mutation(identity.clone(), created_at, |server| {
             server.dispatch_v2_resource(request, path, query, request_id, connection)
         })?;
         if let Some(identity) = &identity
             && (200..300).contains(&response.status)
         {
-            self.remember_idempotent_response(identity, &response)
+            self.remember_idempotent_response(identity, &response, created_at)
                 .map_err(|error| {
                     tracing::warn!(%error, "cannot persist idempotent mutation response");
                     v2_error(
@@ -282,7 +285,23 @@ impl WorkspaceServer {
                     )
                 });
         }
-        self.cluster_mutation_outcome(identity).map_err(|error| {
+        let load = || {
+            self.cluster_mutation_outcome(identity)
+                .map_err(std::io::Error::other)
+        };
+        let read = || {
+            let outcome = load()?;
+            if outcome.as_ref().is_some_and(|outcome| {
+                outcome.created_at == 0 || self.mutation_receipt_expired(outcome.created_at)
+            }) {
+                // Preserve outcomes in use by queued publications. The store
+                // decides transactionally whether the expired key is reusable.
+                self.prune_idempotent_responses()?;
+                return load();
+            }
+            Ok(outcome)
+        };
+        read().map_err(|error| {
             tracing::warn!(%error, "cannot read mutation outcome");
             v2_error(
                 503,
@@ -352,46 +371,47 @@ impl WorkspaceServer {
         let Some(store) = self.persistence.snapshot_store.as_ref() else {
             return Ok(None);
         };
-        let Some(stored) = store.load_idempotent_response(
-            &self.workspace.settings.id,
-            &identity.member_id,
-            &identity.id,
-        )?
-        else {
-            return Ok(None);
-        };
-        let retention = self
-            .runtime
-            .idempotent_responses
-            .lock()
-            .map(|cache| cache.retention().as_secs())
-            .unwrap_or(crate::server::DEFAULT_IDEMPOTENCY_RETENTION_SECS);
-        if stored.created_at != 0
-            && crate::server::unix_seconds().saturating_sub(stored.created_at) > retention
-        {
-            let _ = store.delete_idempotent_response(
+        let read = || {
+            store.load_idempotent_response(
                 &self.workspace.settings.id,
                 &identity.member_id,
                 &identity.id,
-            );
-            return Ok(None);
+            )
+        };
+        let mut stored = read()?;
+        if stored.as_ref().is_some_and(|receipt| {
+            receipt.created_at == 0 || self.mutation_receipt_expired(receipt.created_at)
+        }) {
+            self.prune_idempotent_responses()?;
+            stored = read()?;
         }
+        let Some(stored) =
+            stored.filter(|receipt| !self.mutation_receipt_expired(receipt.created_at))
+        else {
+            return Ok(None);
+        };
         if let Ok(mut cache) = self.runtime.idempotent_responses.lock() {
             cache.insert(key, stored.clone(), std::time::Instant::now());
         }
         Ok(Some(stored))
     }
 
+    fn mutation_receipt_expired(&self, created_at: u64) -> bool {
+        let retention = self.runtime.idempotent_responses.lock_or_log().retention();
+        super::super::mutation_receipt_expired(created_at, retention)
+    }
+
     fn remember_idempotent_response(
         &self,
         identity: &ClusterMutationIdentity,
         response: &ApiResponse,
+        created_at: u64,
     ) -> std::io::Result<()> {
         let stored = crate::store::StoredIdempotentResponse {
             fingerprint: identity.fingerprint.clone(),
             status: response.status,
             body: response.body.clone(),
-            created_at: crate::server::unix_seconds(),
+            created_at,
         };
         if let Some(store) = self.persistence.snapshot_store.as_ref() {
             store.store_idempotent_response(
@@ -412,6 +432,7 @@ impl WorkspaceServer {
                         identity: identity.clone(),
                         workspace_revision: self.workspace.version,
                         collaboration_revision: self.collab.version,
+                        created_at,
                         response: None,
                     },
                     now,

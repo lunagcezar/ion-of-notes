@@ -111,6 +111,7 @@ fn postgres_expired_writer_cannot_persist_documents_crdt_or_collab() {
         },
         workspace_revision: stale_workspace.version,
         collaboration_revision: collab.version,
+        created_at: 0,
         response: None,
     };
     let error = store_a
@@ -973,6 +974,7 @@ fn postgres_same_logical_collaboration_revision_cannot_overwrite_authoritative_s
         },
         workspace_revision: 1,
         collaboration_revision: 4,
+        created_at: 0,
         response: None,
     };
     let rejected = store
@@ -2377,6 +2379,7 @@ fn postgres_same_lease_conflicting_writes_are_serialized() {
             },
             workspace_revision: 11,
             collaboration_revision: 4,
+            created_at: 0,
             response: None,
         };
         threads.push(std::thread::spawn(move || {
@@ -2529,6 +2532,7 @@ fn postgres_same_lease_conflicting_writes_are_serialized() {
             },
             workspace_revision: 12,
             collaboration_revision: 5,
+            created_at: 0,
             response: None,
         };
         threads.push(std::thread::spawn(move || {

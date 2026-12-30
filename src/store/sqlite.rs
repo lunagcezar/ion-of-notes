@@ -1920,15 +1920,39 @@ impl SnapshotStore for SqliteStore {
         older_than_unix: u64,
     ) -> io::Result<usize> {
         let cutoff = i64::try_from(older_than_unix).unwrap_or(i64::MAX);
-        self.with_connection(|connection| {
-            connection.execute(
+        self.with_connection_mut(|connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            transaction.execute(
+                "UPDATE cluster_mutations AS candidate
+                 SET outcome_json = json_set(outcome_json, '$.created_at', COALESCE(
+                     (SELECT NULLIF(CAST(json_extract(peer.outcome_json, '$.created_at') AS INTEGER), 0)
+                      FROM cluster_mutations AS peer
+                      WHERE peer.workspace_id = candidate.workspace_id
+                        AND peer.member_id = candidate.member_id
+                        AND peer.mutation_id = CASE
+                            WHEN candidate.mutation_id LIKE 'idempotent:%'
+                            THEN substr(candidate.mutation_id, 12)
+                            ELSE 'idempotent:' || candidate.mutation_id
+                        END),
+                     unixepoch()))
+                 WHERE workspace_id = ?1
+                   AND mutation_id NOT LIKE 'crdt-%'
+                   AND COALESCE(CAST(json_extract(outcome_json, '$.created_at') AS INTEGER), 0) = 0",
+                params![workspace_id],
+            )?;
+            let count = transaction.execute(
                 "DELETE FROM cluster_mutations
                  WHERE workspace_id = ?1
-                   AND mutation_id LIKE 'idempotent:%'
-                   AND CAST(json_extract(outcome_json, '$.created_at') AS INTEGER) > 0
-                   AND CAST(json_extract(outcome_json, '$.created_at') AS INTEGER) < ?2",
+                   AND mutation_id NOT LIKE 'crdt-%'
+                   AND CAST(json_extract(outcome_json, '$.created_at') AS INTEGER) <= ?2
+                   AND (mutation_id LIKE 'idempotent:%' OR NOT EXISTS (
+                       SELECT 1 FROM cluster_publications WHERE workspace_id = ?1
+                   ))",
                 params![workspace_id, cutoff],
-            )
+            )?;
+            transaction.commit()?;
+            Ok(count)
         })
     }
 }

@@ -1211,7 +1211,7 @@ impl WorkspaceServer {
             }
             let before = self.workspace.version;
             let outcome = self
-                .with_cluster_mutation(Some(identity), |server| {
+                .with_cluster_mutation(Some(identity), 0, |server| {
                     server.apply_crdt_update_with_generation(page_id, update, actor, generation)
                 })
                 .map_err(ClusterFailure::CrdtOperation)?;

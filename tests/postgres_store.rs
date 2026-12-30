@@ -13,7 +13,7 @@ use ion_of_notes::cluster::{
 };
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Workspace, now_iso};
-use ion_of_notes::server::WorkspaceServer;
+use ion_of_notes::server::{RequestTransport, WorkspaceServer};
 use ion_of_notes::store::{ClusterCrdtChanges, ClusterDocumentStore, PostgresStore, SnapshotStore};
 
 #[test]
@@ -53,6 +53,32 @@ fn postgres_mutation_conformance_when_configured() {
         &mut reopened,
         &request,
         "Conformance postgres",
+    );
+
+    let mut admin = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
+    admin
+        .execute(
+            "UPDATE cluster_mutations SET outcome_json = CASE
+             WHEN mutation_id LIKE 'idempotent:%'
+             THEN jsonb_set(outcome_json::jsonb, '{created_at}', '1'::jsonb)::text
+             ELSE (outcome_json::jsonb - 'created_at')::text
+         END WHERE workspace_id = $1",
+            &[&workspace.settings.id],
+        )
+        .expect("age original receipt and simulate a legacy outcome");
+    let mut expired = open();
+    assert_eq!(expired.prune_idempotent_responses().unwrap(), 2);
+    assert_eq!(expired.handle(&request).status, 201);
+    assert_eq!(
+        store
+            .load_workspace()
+            .unwrap()
+            .unwrap()
+            .pages
+            .iter()
+            .filter(|page| page.title == "Conformance postgres")
+            .count(),
+        2,
     );
 }
 
@@ -96,6 +122,7 @@ fn postgres_roundtrip_when_configured() {
         },
         workspace_revision: workspace.version,
         collaboration_revision: collab.version,
+        created_at: 0,
         response: None,
     };
     store

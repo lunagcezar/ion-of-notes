@@ -465,17 +465,40 @@ impl SnapshotStore for PostgresStore {
     ) -> io::Result<usize> {
         let cutoff = i64::try_from(older_than_unix).unwrap_or(i64::MAX);
         let mut client = self.pool.checkout()?;
-        client
+        let mut transaction = client.transaction().map_err(io::Error::other)?;
+        transaction
+            .execute(
+                "UPDATE cluster_mutations AS candidate
+             SET outcome_json = jsonb_set(outcome_json::jsonb, '{created_at}', to_jsonb(COALESCE(
+                 (SELECT NULLIF((peer.outcome_json::jsonb ->> 'created_at')::bigint, 0)
+                  FROM cluster_mutations AS peer
+                  WHERE peer.workspace_id = candidate.workspace_id
+                    AND peer.member_id = candidate.member_id
+                    AND peer.mutation_id = CASE
+                        WHEN candidate.mutation_id LIKE 'idempotent:%'
+                        THEN substr(candidate.mutation_id, 12)
+                        ELSE 'idempotent:' || candidate.mutation_id
+                    END),
+                 floor(extract(epoch FROM clock_timestamp()))::bigint)))::text
+             WHERE workspace_id = $1
+               AND mutation_id NOT LIKE 'crdt-%'
+               AND COALESCE((outcome_json::jsonb ->> 'created_at')::bigint, 0) = 0",
+                &[&workspace_id],
+            )
+            .map_err(io::Error::other)?;
+        let count = transaction
             .execute(
                 "DELETE FROM cluster_mutations
-                 WHERE workspace_id = $1
-                   AND mutation_id LIKE 'idempotent:%'
-                   AND (outcome_json::jsonb ->> 'created_at') ~ '^[0-9]+$'
-                   AND (outcome_json::jsonb ->> 'created_at')::bigint > 0
-                   AND (outcome_json::jsonb ->> 'created_at')::bigint < $2",
+             WHERE workspace_id = $1
+               AND mutation_id NOT LIKE 'crdt-%'
+               AND (outcome_json::jsonb ->> 'created_at')::bigint <= $2
+               AND (mutation_id LIKE 'idempotent:%' OR NOT EXISTS (
+                   SELECT 1 FROM cluster_publications WHERE workspace_id = $1
+               ))",
                 &[&workspace_id, &cutoff],
             )
-            .map(|count| count as usize)
-            .map_err(io::Error::other)
+            .map_err(io::Error::other)?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok(count as usize)
     }
 }
