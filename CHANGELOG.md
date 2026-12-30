@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0707. Add the combined MLS lost-acknowledgement, peer-edit, conflict, refresh and SQLite restart rehearsal (roadmap 0707).
+
 - Spec 0706. Add a shared cross-adapter idempotency conformance suite for memory, SQLite and opt-in PostgreSQL (roadmap 0706).
 
 - Spec 0705. Record `tested_artifact_path`, validate tested hash format, and reject manifests whose declared tested artifact hash differs from the packaged artifact (R21-07).

@@ -1460,3 +1460,5 @@ versions from the same read transaction.
 - Spec 705. Record the tested artifact path and require a well-formed tested hash that matches the packaged artifact during manifest verification (R21-07).
 
 - Spec 706. Share one idempotency/mutation conformance contract across memory, SQLite and opt-in PostgreSQL adapters (roadmap 0706).
+
+- Spec 707. Rehearse lost MLS acknowledgement, peer-confirmed revision, conflict rejection, consistent refresh, recovery save and SQLite/device restart in one combined test (roadmap 0707).
