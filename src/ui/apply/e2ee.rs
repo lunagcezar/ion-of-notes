@@ -329,6 +329,12 @@ impl IonOfNotesApp {
             }
             Command::UnlockE2eeWithDevice => self.run_encryption(Operation::Device),
             Command::LockE2ee => {
+                if self.e2ee.editor.dirty() && self.e2ee.editor.has_conflict() {
+                    self.e2ee.error = Some(i18n::ui_text(
+                        "Resolve the encrypted page conflict before locking.",
+                    ));
+                    return;
+                }
                 if self.e2ee.editor.dirty() || self.e2ee.editor.pending_write() {
                     self.save_encrypted_editor(ctx, true);
                     if self.e2ee.editor.dirty() || self.e2ee.editor.pending_write() {

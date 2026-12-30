@@ -7,6 +7,7 @@ pt-BR:
   ui_reload_remote_version: "Recarregar versão remota"
   ui_remote_version: "Versão remota"
   ui_resolve_encrypted_page_conflict: "Resolver conflito da página criptografada"
+  ui_resolve_the_encrypted_page_conflict_before_locking: "Resolva o conflito da página criptografada antes de bloquear."
   ui_save_draft_as_new_page: "Salvar rascunho como nova página"
   ui_save_the_encrypted_page_before_changing_access: "Salve a página criptografada antes de alterar o acesso."
   ui_sharing_revision: "Revisão compartilhada"

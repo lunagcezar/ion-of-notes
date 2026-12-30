@@ -7,6 +7,7 @@ eo:
   ui_reload_remote_version: "Reŝargi foran version"
   ui_remote_version: "Fora versio"
   ui_resolve_encrypted_page_conflict: "Solvi konflikton de ĉifrita paĝo"
+  ui_resolve_the_encrypted_page_conflict_before_locking: "Solvu la konflikton de la ĉifrita paĝo antaŭ ŝlosi."
   ui_save_draft_as_new_page: "Konservi malneton kiel novan paĝon"
   ui_save_the_encrypted_page_before_changing_access: "Konservu la ĉifritan paĝon antaŭ ŝanĝi aliron."
   ui_sharing_revision: "Kunhava revizio"

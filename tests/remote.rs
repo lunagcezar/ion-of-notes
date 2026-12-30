@@ -3905,6 +3905,41 @@ async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page()
         let compared = render(&mut desktop, vec![], false);
         assert!(frame_shows(&compared, "Base title local"));
         assert!(frame_shows(&compared, "Remote title"));
+        desktop.open_encryption_settings();
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Lock workspace") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "settings did not open: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        click_desktop(&mut render, &mut desktop, "Lock workspace");
+        let blocked = render(&mut desktop, vec![], false);
+        assert!(
+            frame_shows(
+                &blocked,
+                "Resolve the encrypted page conflict before locking."
+            ),
+            "lock must report the conflict: {:?}",
+            frame_texts(&blocked)
+        );
+        let original = other.list_e2ee_pages_v2().unwrap().remove(0);
+        assert_eq!(original.revision, 2);
+        assert_eq!(
+            decrypt_page_content(&original.blob, &page_key, WORKSPACE, PAGE)
+                .unwrap()
+                .title,
+            "Remote title"
+        );
+        click_desktop(&mut render, &mut desktop, "×");
+        let preserved = render(&mut desktop, vec![], false);
+        assert!(frame_shows(&preserved, "Base title local"));
+        assert!(frame_shows(&preserved, "Remote title"));
         click_desktop(&mut render, &mut desktop, "Reload remote version");
         let confirming = render(&mut desktop, vec![], false);
         assert!(frame_shows(

@@ -7,6 +7,7 @@ en:
   ui_reload_remote_version: "Reload remote version"
   ui_remote_version: "Remote version"
   ui_resolve_encrypted_page_conflict: "Resolve encrypted page conflict"
+  ui_resolve_the_encrypted_page_conflict_before_locking: "Resolve the encrypted page conflict before locking."
   ui_save_draft_as_new_page: "Save draft as new page"
   ui_save_the_encrypted_page_before_changing_access: "Save the encrypted page before changing access."
   ui_sharing_revision: "Sharing revision"

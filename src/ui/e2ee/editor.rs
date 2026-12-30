@@ -317,7 +317,7 @@ impl Editor {
             issues: self.issues.clone(),
             status,
             dirty: self.dirty(),
-            conflict: matches!(self.error, Some(Failure::Conflict)),
+            conflict: self.has_conflict(),
             job_active: self.job.is_some(),
         }
     }
@@ -433,6 +433,10 @@ impl Editor {
 
     pub(in crate::ui) fn pending_write(&self) -> bool {
         self.job.as_ref().is_some_and(|job| job.writes)
+    }
+
+    pub(in crate::ui) fn has_conflict(&self) -> bool {
+        matches!(self.error, Some(Failure::Conflict))
     }
 
     pub(in crate::ui) fn error(&self) -> Option<String> {

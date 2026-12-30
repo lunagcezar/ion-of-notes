@@ -743,3 +743,9 @@ specs are implemented sequentially with one local commit per spec.
 | Roadmap 0710 storage architecture decision | [0710](../spec/spec-0710-storage-architecture-decision.md) | Decided | ADR-031 amendment keeps adapters in root crate and records transactional/idempotency/conformance preconditions for future `ion-storage` |
 | Roadmap 0711 end-to-end operational recovery | [0711](../spec/spec-0711-end-to-end-operational-recovery.md) | Implemented | Real Axum listener + SQLite restart/replay smoke test verifies keyed mutation replay and durable single page |
 | R21 verification follow-up cluster state-vector flake | [0712](../spec/spec-0712-cluster-state-vector-assertions.md) | Fixed | Decoded/sorted state-vector comparison replaces raw encoded byte comparison in affected cluster tests |
+
+## R22 disposition
+
+| Finding | Spec | Result | Evidence |
+| --- | --- | --- | --- |
+| R22-01 locking can overwrite an unresolved encrypted edit | [0713](../spec/spec-0713-conflict-safe-encrypted-workspace-locking.md) | Fixed | Desktop conflict test clicks Lock workspace after comparison, then checks the remote revision and both titles before resolving explicitly |

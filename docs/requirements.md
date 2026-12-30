@@ -1466,6 +1466,7 @@ versions from the same read transaction.
 - Spec 708. Add an opt-in MLS mixed-failure refresh benchmark over 50/200/1000 groups and 0/10/50% page failures with duration, replay and peak RSS reporting (roadmap 0708).
 
 - Spec 709. Surface encrypted entry conflict/stale/recovery state in editor and accessibility status while preserving drafts and conflict resolution actions (roadmap 0709).
+- Spec 713. Locking an encrypted workspace with an unresolved draft conflict preserves both versions and asks the user to resolve the conflict.
 
 - Spec 710. Re-evaluate storage boundaries after R21 and defer `ion-storage` extraction until transactional mutation, revision, retention and conformance contracts stabilize (roadmap 0710).
 
