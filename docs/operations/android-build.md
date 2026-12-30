@@ -30,7 +30,7 @@ Using the repository readiness vocabulary (`spec/README.md`):
 | Build verified | Complete | Signed debug APKs built for `arm64-v8a` and `x86_64`; `apksigner verify` passed |
 | Integration verified | Complete | Reusable desktop/shared suites plus Android smoke prerequisite tests; launch interception fixed in the Android entry point |
 | Runtime verified | Emulator launch and editor smoke | NativeActivity rendered on the Samsung Galaxy Tab A11+ AVD. Touch, keyboard entry, durable reopening, background/foreground and live display changes passed on an API 36 Pixel Tablet AVD. [Spec 434](../../spec/spec-0434-android-editor-runtime.md) |
-| Operationally verified | Pending | Requires physical tablet and remaining runtime checks from the release matrix |
+| Operationally verified | Complete for the physical protocol | Physical SM-X230 IME, lifecycle, offline/merge, history, export, backup/restore and TalkBack accessibility evidence (specs 0675, 0679, 0680); independent cryptographic audit remains external |
 
 See [Android release readiness](android-release-readiness.md) for the full
 level-by-level matrix and current release decision.
@@ -44,7 +44,10 @@ evidence under `target/android/physical`) including tap editing, soft-keyboard
 text input and persistence across force-stop/relaunch. Spec 0679 completed the
 physical protocol checks (IME preedit/rotation, keyboard insets, background and
 force-stop flush, offline retry/merge, history restore, export and backup
-restore); TalkBack/accessibility remains a release blocker.
+restore). Spec 0680 closed the TalkBack/accessibility blocker with an
+AccessKit Android delegate, a semantic UI tree and verified TalkBack actions;
+only the independent third-party cryptographic audit remains an external
+release blocker.
 
 ## Build
 
@@ -127,6 +130,7 @@ before presentation code calls a native API:
 | Physical keyboard | yes | no |
 | Touch input | no | yes |
 | Soft keyboard | no | yes |
+| Screen reader | yes | yes |
 
 Unsupported capabilities return explicit empty/unavailable results. The
 compiled target remains the authority for dependency selection; runtime code
@@ -162,16 +166,19 @@ touch navigation, virtual keyboard insertion and deletion, and live density
 and rotation changes. The [document scrolling smoke](../../spec/spec-0435-document-touch-scrolling.md)
 verified swipes across block text in an overflowing document. Spec 0679
 verified physical IME preedit/commit (IPA and constructed script), rotation with
-preedit, keyboard inset scrolling and Back/retap reopen. Device screen-reader
-(TalkBack) semantics remain a release blocker: the NativeActivity surface
-exposes only generic views without semantic labels.
+preedit, keyboard inset scrolling and Back/retap reopen. Spec 0680 added the
+AccessKit Android accessibility bridge (`src/ui/accessibility.rs`,
+`src/android.rs`, `IonActivity.accessibilityHostView`) with named page,
+sidebar, block, status, settings and overlay nodes; physical TalkBack
+activation verified page switching, settings navigation/close, share close,
+to-do toggling and block focus with the soft keyboard. The independent
+third-party cryptographic audit remains the only external release blocker.
 
-Physical-device evidence (spec 0675 clean install/first frame/persistence and
+Physical-device evidence (spec 0675 clean install/first frame/persistence,
 spec 0679 IME preedit/rotation, keyboard insets, background/force-stop flush,
-offline retry/merge, history restore, export and complete backup/restore) is
-recorded in the [Android physical validation protocol](android-physical-validation.md).
-TalkBack/accessibility semantics and the independent cryptographic audit remain
-the open release blockers.
+offline retry/merge, history restore, export and complete backup/restore, and
+spec 0680 TalkBack tree/actions) is recorded in the
+[Android physical validation protocol](android-physical-validation.md).
 
 ## Emulator smoke test (spec-396)
 

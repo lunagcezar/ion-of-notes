@@ -37,6 +37,11 @@ public class IonActivity extends NativeActivity {
     private static native void onImeBackspace();
     private static native void onNativeReady();
 
+    public static View accessibilityHostView() {
+        final IonActivity activity = current;
+        return activity == null ? null : activity.inputView;
+    }
+
     public static String externalFilesDirFromNative() {
         final IonActivity activity = current;
         if (activity == null) {
@@ -68,6 +73,7 @@ public class IonActivity extends NativeActivity {
             super(context);
             setFocusable(true);
             setFocusableInTouchMode(true);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         }
 
         @Override

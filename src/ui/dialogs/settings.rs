@@ -145,7 +145,7 @@ fn settings_nav(
 /// One settings-rail entry: the section label and the searchable description.
 /// Keeping the list here means the rail and the search filter never disagree
 /// (DRY, spec-015).
-pub(super) const SETTINGS_NAV: &[(&str, &[(&str, &str)])] = &[
+pub(crate) const SETTINGS_NAV: &[(&str, &[(&str, &str)])] = &[
     (
         "Account",
         &[

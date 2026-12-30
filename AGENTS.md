@@ -431,6 +431,7 @@ src/
       forms.rs   shared form fields and credential masks
       navigation.rs   shared navigation widgets
       surfaces.rs   shared surfaces and headers
+    accessibility.rs   Android TalkBack AccessKit semantic tree and action dispatch
     account.rs   account form controller and actions
     account_operations.rs   background account operation controller, immutable submissions and view projection
     ai_chat.rs   shared assistant surface and workspace approval policy
@@ -565,6 +566,7 @@ tests/
   multi_node_postgres/ opt-in PostgreSQL scenarios grouped by responsibility (spec 550)
   smoke.rs         real-listener HTTP smoke test
   workspace_import.rs  document import parsing and hierarchy tests
+  accessibility.rs Android TalkBack semantic tree, action dispatch and focus order
   visual_matrix.rs headless desktop layout and interaction regressions
   architecture.rs  layer, widget, catalog and transition boundary guards
 Dockerfile         multi-stage server-only image

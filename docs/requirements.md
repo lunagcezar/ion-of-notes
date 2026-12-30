@@ -558,8 +558,9 @@ capabilities) is implemented; the rest are planned.
   validation protocol covering IME preedit/IPA, TalkBack accessibility, touch
   targets, rotation, lifecycle flush/recovery, HTTPS reconnect, history and
   complete backup/restore evidence; until then the gate stays deferred
-  (protocol in `spec-586`; physical evidence for all rows except TalkBack and
-  the independent cryptographic audit recorded in `spec-679`).
+  (protocol in `spec-586`; physical evidence for all rows including TalkBack
+  recorded in `spec-679` and `spec-680`; only the independent cryptographic
+  audit remains external).
 - FR-160: `GET /api/v2/openapi.json` publishes an OpenAPI 3.1 document
   generated from the v2 route policy table, including every method/path,
   capability/owner/page-scope extensions, Bearer security, the required
@@ -1405,3 +1406,5 @@ versions from the same read transaction.
 
 - Spec 678. Consolidate current documentation and evidence for the scripts, packaging, failover and physical Android validation batch.
 - Spec 679. Complete the remaining Android physical protocol checks with evidence and fix offline CRDT retry/merge resync and Windows Docker packaging output handling; record TalkBack and independent-audit release blockers honestly.
+
+- Spec 680. Add the Android TalkBack accessibility bridge (AccessKit Android delegate, semantic tree/action dispatch, keyboard-reopen ordering) and verify TalkBack semantics and activation on the physical SM-X230 tablet.

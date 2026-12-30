@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0680. Close the Android TalkBack accessibility blocker with an AccessKit Android delegate (`accesskit_android` embedded dex), a semantic accessibility tree for page/sidebar/blocks/status/main buttons/settings/overlays, action dispatch to app commands and block editing, a keyboard-reopen ordering fix, physical SM-X230 TalkBack evidence and source/evidence guards.
+
 - Spec 0679. Complete physical Android validation on SM-X230 (IME preedit/commit/rotation, keyboard insets and focused-block scroll, remembered session, background/force-stop durability, offline retry and merge, history restore, Markdown/CSV export, complete backup/restore), fix failed CRDT update retry/merge resync and Windows Docker packaging PATH/cleanup/archive, and document TalkBack and independent-audit release blockers.
 
 - Spec 0678. Consolidate README/study-guide references for scripts, packaging, failover, Android safe area/emoji and Linux + Android multi-node evidence; run final gate.

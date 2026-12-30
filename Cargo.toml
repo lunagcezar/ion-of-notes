@@ -127,6 +127,7 @@ egui_material_icons = { version = "0.9", default-features = false, features = ["
 [target.'cfg(target_os = "android")'.dependencies]
 jni-sys = "0.4.1"
 ndk-context = "0.1.1"
+accesskit_android = { version = "0.10.0", features = ["embedded-dex"] }
 eframe = { version = "0.37", default-features = false, features = [
     "android-native-activity",
     "clipboard",
@@ -250,8 +251,12 @@ codegen-units = 1
 [dev-dependencies]
 # Tests use the same WebSocket client as the remote desktop transport.
 
-# These four crates exercise the egui-based UI and the PNG writer. Keeping them
-# behind `desktop` lets the other 29 test crates build without eframe/wgpu.
+# These test crates exercise the egui-based UI and the PNG writer. Keeping them
+# behind `desktop` lets the other test crates build without eframe/wgpu.
+[[test]]
+name = "accessibility"
+required-features = ["desktop"]
+
 [[test]]
 name = "ui"
 required-features = ["desktop"]

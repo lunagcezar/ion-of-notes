@@ -9,6 +9,12 @@ use winit::platform::android::activity::AndroidApp;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use accesskit_android::InjectingAdapter;
+use accesskit_android::jni::{
+    self as android_jni, JavaVM, jni_sig, jni_str, objects::JClass, objects::JObject,
+};
+use egui::accesskit::{ActionHandler, ActionRequest, ActivationHandler, TreeUpdate};
+
 static INSET_LEFT: AtomicI32 = AtomicI32::new(0);
 static INSET_TOP: AtomicI32 = AtomicI32::new(0);
 static INSET_RIGHT: AtomicI32 = AtomicI32::new(0);
@@ -250,7 +256,7 @@ fn take_keyboard_request() -> bool {
 }
 
 pub(crate) fn show_keyboard_if_requested(ctx: &egui::Context) {
-    if take_keyboard_request() && ctx.egui_wants_keyboard_input() {
+    if ctx.egui_wants_keyboard_input() && take_keyboard_request() {
         show_keyboard();
     }
 }
@@ -332,4 +338,122 @@ pub(crate) fn external_files_dir() -> Option<String> {
     }
     let text = unsafe { jstring_to_string(env, value) };
     (!text.is_empty()).then_some(text)
+}
+
+#[link(name = "log")]
+unsafe extern "C" {
+    fn __android_log_write(
+        prio: i32,
+        tag: *const std::ffi::c_char,
+        text: *const std::ffi::c_char,
+    ) -> i32;
+}
+
+fn log_accessibility(message: &str) {
+    let tag = c"ionaccessibility";
+    let text = std::ffi::CString::new(message).unwrap_or_default();
+    unsafe { __android_log_write(4, tag.as_ptr(), text.as_ptr()) };
+}
+
+static ACCESSIBILITY_INSTALLED: AtomicBool = AtomicBool::new(false);
+static ACCESSIBILITY_INSTALLING: AtomicBool = AtomicBool::new(false);
+static ACCESSIBILITY_ACTIVE: AtomicBool = AtomicBool::new(false);
+static ACCESSIBILITY_ADAPTER: Mutex<Option<InjectingAdapter>> = Mutex::new(None);
+static ACCESSIBILITY_ACTIONS: Mutex<Vec<ActionRequest>> = Mutex::new(Vec::new());
+
+fn request_repaint() {
+    if let Ok(guard) = ime_context().lock()
+        && let Some(ctx) = guard.as_ref()
+    {
+        ctx.request_repaint();
+    }
+}
+
+struct AndroidActivationHandler;
+
+impl ActivationHandler for AndroidActivationHandler {
+    fn request_initial_tree(&mut self) -> Option<TreeUpdate> {
+        ACCESSIBILITY_ACTIVE.store(true, Ordering::Relaxed);
+        request_repaint();
+        None
+    }
+}
+
+struct AndroidActionHandler;
+
+impl ActionHandler for AndroidActionHandler {
+    fn do_action(&mut self, request: ActionRequest) {
+        if let Ok(mut queue) = ACCESSIBILITY_ACTIONS.lock() {
+            queue.push(request);
+        }
+        request_repaint();
+    }
+}
+
+/// Install the AccessKit Android accessibility delegate on the NativeActivity
+/// content view (spec 0680). Retries harmlessly until the Java view exists.
+pub(crate) fn ensure_accessibility_bridge() {
+    if ACCESSIBILITY_INSTALLED.load(Ordering::Acquire)
+        || ACCESSIBILITY_INSTALLING.swap(true, Ordering::AcqRel)
+    {
+        return;
+    }
+    let installed = (|| {
+        let context = ndk_context::android_context();
+        let vm = unsafe { JavaVM::from_raw(context.vm().cast()) };
+        let result = vm.attach_current_thread(|env| -> android_jni::errors::Result<bool> {
+            let class_ref = ION_ACTIVITY_CLASS.load(Ordering::Relaxed);
+            if class_ref.is_null() {
+                return Ok(false);
+            }
+            let class_obj = unsafe { JObject::from_raw(env, class_ref.cast()) };
+            let class = env.cast_local::<JClass>(class_obj)?;
+            let host = env
+                .call_static_method(
+                    &class,
+                    jni_str!(jni = android_jni, "accessibilityHostView"),
+                    jni_sig!(jni = android_jni, "()Landroid/view/View;"),
+                    &[],
+                )?
+                .l()?;
+            if host.is_null() {
+                log_accessibility("accessibility host view is not ready");
+                return Ok(false);
+            }
+            let adapter =
+                InjectingAdapter::new(env, &host, AndroidActivationHandler, AndroidActionHandler);
+            if let Ok(mut guard) = ACCESSIBILITY_ADAPTER.lock() {
+                *guard = Some(adapter);
+            }
+            Ok(true)
+        });
+        if let Err(error) = &result {
+            log_accessibility(&format!("accessibility bridge JNI error: {error}"));
+        }
+        matches!(result, Ok(true))
+    })();
+    if installed {
+        log_accessibility("accessibility bridge installed");
+    }
+    ACCESSIBILITY_INSTALLED.store(installed, Ordering::Release);
+    ACCESSIBILITY_INSTALLING.store(false, Ordering::Release);
+}
+
+pub(crate) fn drain_accessibility_actions() -> Vec<ActionRequest> {
+    ACCESSIBILITY_ACTIONS
+        .lock()
+        .map(|mut queue| std::mem::take(&mut *queue))
+        .unwrap_or_default()
+}
+
+pub(crate) fn update_accessibility_tree(app: &crate::ui::IonOfNotesApp, ctx: &egui::Context) {
+    if !ACCESSIBILITY_ACTIVE.load(Ordering::Relaxed) {
+        return;
+    }
+    let tree = app.accessibility_tree(ctx.content_rect(), ctx.pixels_per_point());
+    if let Ok(mut guard) = ACCESSIBILITY_ADAPTER.lock()
+        && let Some(adapter) = guard.as_mut()
+    {
+        adapter.update_if_active(|| tree);
+    }
 }

@@ -2294,9 +2294,10 @@ triggers a CRDT sync so the merged server state reaches the UI.
 `remote_offline_text_edit_merges_with_concurrent_remote_edit`),
 [`docs/operations/android-physical-validation.md`](operations/android-physical-validation.md).
 
-**Limits.** TalkBack/accessibility is still a release blocker: the
-NativeActivity surface exposes only generic Android views without semantic
-labels, and eframe restricts accesskit to `android-game-activity`. The
+**Limits.** TalkBack/accessibility was still a release blocker when spec 0679
+ran because the NativeActivity surface exposed only generic Android views and
+eframe restricts accesskit to `android-game-activity`; spec 0680 closes that
+gap with an independent AccessKit Android delegate (section 28). The
 independent third-party cryptographic audit remains external. Gboard hides
 itself on rotation while text/cursor survive; a custom IME with a visible
 preedit kept the preedit and keyboard through rotation. A 15-second HTTP
@@ -2306,5 +2307,54 @@ timeout means offline retry can take up to timeout plus the 5-second debounce.
 client edits a different block and the tablet reconnects: which update is
 requeued, why no REST `PATCH` is sent, when the server generation reset is
 observed, and how the post-retry sync updates the tablet UI? Then open the
-Android UI hierarchy with TalkBack enabled and explain why a screen reader
-cannot find a block label.
+Android UI hierarchy with TalkBack enabled and explain how the semantic tree
+is built and how a TalkBack click becomes an app command (section 28).
+
+## 28. Android TalkBack accessibility bridge (spec 0680)
+
+**Problem.** eframe 0.37 rejects `accesskit` with `android-native-activity`,
+and its `accesskit_winit` Android adapter targets GameActivity, while the app
+must keep the NativeActivity shell from specs 0675/0679. Without a bridge,
+TalkBack only sees generic `View` nodes: no page title, sidebar links, block
+values, save status, button labels or settings rows, and no way to activate
+controls.
+
+**Mechanism.** `accesskit_android::InjectingAdapter` installs a
+`View.AccessibilityDelegate`/`AccessibilityNodeProvider` on the existing
+`IonContentView` (`IonActivity.accessibilityHostView`). The Rust bridge
+(`src/android.rs`) lazily attaches from `ndk_context`, queues
+`ActionRequest`s, requests repaints, and sends a full `TreeUpdate` each frame
+while TalkBack is active. `src/ui/accessibility.rs` builds that tree from app
+state: top bar, sidebar links, page title, block editors with their text as
+values, to-do checkboxes, save status, settings tabs/rows, and open overlays
+(library, share, search, inbox, page actions, version history, shortcuts, new
+tab, first-run and onboarding). Actions map to existing `Command`s or direct
+block focus/text edits, so TalkBack follows the same use cases as touch.
+`Role::Label` nodes mirror their title into `value` because AccessKit's
+Android content description for that role comes from value. When a block is
+activated, `request_keyboard` is deferred until the next frame where
+`egui_wants_keyboard_input()` is true, so the IME opens instead of dropping
+the request.
+
+**Where to read.** [`src/ui/accessibility.rs`](../src/ui/accessibility.rs),
+[`src/android.rs`](../src/android.rs),
+[`android/java/com/ionofnotes/app/IonActivity.java`](../android/java/com/ionofnotes/app/IonActivity.java),
+[`src/ui/app.rs`](../src/ui/app.rs),
+[`tests/accessibility.rs`](../tests/accessibility.rs),
+[`tests/android.rs`](../tests/android.rs),
+[`docs/operations/android-physical-validation.md`](operations/android-physical-validation.md)
+(spec 0680 record and `talkback-*` evidence under `target/android/physical/`).
+
+**Limits.** The tree is a compact projection of the active app surfaces, not
+a full egui accessibility tree; TalkBack text entry uses the existing IME
+`InputConnection` path, while `SetValue` dispatch is covered by integration
+tests. TalkBack focus traversal was exercised through Android accessibility
+actions/instrumentation rather than recorded speech audio. The independent
+third-party cryptographic audit remains external.
+
+**Exercises.** Walk through enabling TalkBack on the tablet: how does
+`request_initial_tree` trigger the first frame, why does the host node change
+from a placeholder to the named root, and why did the keyboard request need
+to be checked after `egui_wants_keyboard_input()`? Then trace a TalkBack click
+on the `Projects` sidebar link from `ActionRequest` to `SelectPage` and the
+resulting tree update.

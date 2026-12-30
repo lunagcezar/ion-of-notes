@@ -21,6 +21,7 @@ pub struct PlatformCapabilities {
     pub keyboard_shortcuts: bool,
     pub touch_input: bool,
     pub soft_keyboard: bool,
+    pub screen_reader: bool,
 }
 
 impl Platform {
@@ -44,6 +45,7 @@ impl Platform {
                 keyboard_shortcuts: true,
                 touch_input: false,
                 soft_keyboard: false,
+                screen_reader: true,
             },
             Self::Android => PlatformCapabilities {
                 file_dialogs: false,
@@ -55,6 +57,7 @@ impl Platform {
                 keyboard_shortcuts: false,
                 touch_input: true,
                 soft_keyboard: true,
+                screen_reader: true,
             },
         }
     }
@@ -76,7 +79,7 @@ impl InputProfile {
             touch: capabilities.touch_input,
             soft_keyboard: capabilities.soft_keyboard,
             physical_keyboard: platform == Platform::Desktop,
-            screen_reader: platform == Platform::Desktop,
+            screen_reader: capabilities.screen_reader,
         }
     }
 }

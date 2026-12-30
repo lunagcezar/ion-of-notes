@@ -91,6 +91,10 @@ fn android_physical_smoke_scripts_and_evidence_contract_are_documented() {
         "manual_protocol_pending",
         "remaining manual checks",
         "TalkBack",
+        "spec 0680",
+        "talkback-actions.log",
+        "talkback-enabled.xml",
+        "talkback-block-focus.png",
         "final-unicode-committed.png",
         "conflict4-after-reconnect.png",
         "history-restored-restart.png",
@@ -195,7 +199,7 @@ fn platform_capabilities_separate_desktop_and_android() {
     assert!(input.touch);
     assert!(input.soft_keyboard);
     assert!(!input.physical_keyboard);
-    assert!(!input.screen_reader);
+    assert!(input.screen_reader);
     assert_eq!(MIN_TOUCH_TARGET, 44.0);
     let expected = if cfg!(target_os = "android") {
         Platform::Android
@@ -297,6 +301,11 @@ fn android_capability_table_matches_platform_capabilities() {
             desktop.soft_keyboard,
             android.soft_keyboard,
         ),
+        (
+            "Screen reader",
+            desktop_profile.screen_reader,
+            android_profile.screen_reader,
+        ),
     ];
     assert_eq!(
         rows.len(),
@@ -312,6 +321,7 @@ fn android_capability_table_matches_platform_capabilities() {
     }
     assert!(!android.keyboard_shortcuts);
     assert!(!android_profile.physical_keyboard);
+    assert!(android_profile.screen_reader);
 }
 
 #[test]
@@ -407,7 +417,7 @@ fn physical_device_validation_protocol_covers_release_blockers() {
     assert!(matrix.contains("android-physical-validation.md"));
     assert!(protocol.contains("docs/operations/android-release-readiness.md"));
     assert!(
-        matrix.contains("**Partial — physical protocol verified; TalkBack and independent audit remain release blockers**")
+        matrix.contains("**Partial — physical protocol and TalkBack verified; independent audit remains a release blocker**")
     );
 }
 
@@ -438,11 +448,11 @@ fn android_release_readiness_matrix_keeps_runtime_pending_honest() {
         ),
         (
             "7 | Touch, soft keyboard, accessibility and density on device",
-            "**Partial — physical IME, keyboard insets and rotation verified; TalkBack blocked**",
+            "**Runtime verified** for touch, soft keyboard, IME insets/rotation and TalkBack",
         ),
         (
             "8 | Real-device validation and release approval",
-            "**Partial — physical protocol verified; TalkBack and independent audit remain release blockers**",
+            "**Partial — physical protocol and TalkBack verified; independent audit remains a release blocker**",
         ),
     ] {
         assert!(
@@ -453,6 +463,78 @@ fn android_release_readiness_matrix_keeps_runtime_pending_honest() {
     assert!(matrix.contains("Android release approval remains pending."));
     let build = std::fs::read_to_string(root.join("docs/operations/android-build.md")).unwrap();
     assert!(build.contains("android-release-readiness.md"));
+}
+
+#[test]
+fn android_talkback_bridge_and_physical_evidence_are_guarded() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let cargo = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    assert!(cargo.contains("accesskit_android"));
+    assert!(cargo.contains("embedded-dex"));
+    let java =
+        std::fs::read_to_string(root.join("android/java/com/ionofnotes/app/IonActivity.java"))
+            .unwrap();
+    assert!(java.contains("accessibilityHostView"));
+    assert!(java.contains("IMPORTANT_FOR_ACCESSIBILITY_YES"));
+    let android_rs = std::fs::read_to_string(root.join("src/android.rs")).unwrap();
+    for required in [
+        "InjectingAdapter",
+        "ensure_accessibility_bridge",
+        "drain_accessibility_actions",
+        "update_accessibility_tree",
+        "AndroidActivationHandler",
+        "AndroidActionHandler",
+        "if ctx.egui_wants_keyboard_input() && take_keyboard_request()",
+    ] {
+        assert!(
+            android_rs.contains(required),
+            "src/android.rs missing TalkBack bridge piece {required}"
+        );
+    }
+    let accessibility = std::fs::read_to_string(root.join("src/ui/accessibility.rs")).unwrap();
+    for required in [
+        "Role::MultilineTextInput",
+        "Role::CheckBox",
+        "Role::Status",
+        "Role::Dialog",
+        "Target::SelectPage",
+        "Target::OpenSettings",
+        "Action::SetValue",
+        "accessibility_first_run",
+        "accessibility_onboarding",
+        "accessibility_settings",
+    ] {
+        assert!(
+            accessibility.contains(required),
+            "src/ui/accessibility.rs missing {required}"
+        );
+    }
+    let app = std::fs::read_to_string(root.join("src/ui/app.rs")).unwrap();
+    assert!(app.contains("ensure_accessibility_bridge"));
+    assert!(app.contains("drain_accessibility_actions"));
+    assert!(app.contains("update_accessibility_tree"));
+    let protocol =
+        std::fs::read_to_string(root.join("docs/operations/android-physical-validation.md"))
+            .unwrap();
+    for required in [
+        "spec 0680",
+        "talkback-enabled.png",
+        "talkback-enabled.xml",
+        "talkback-actions.log",
+        "talkback-block-focus.png",
+        "talkback-status.txt",
+        "independent third-party cryptographic audit",
+    ] {
+        assert!(
+            protocol.contains(required),
+            "android physical validation docs missing {required}"
+        );
+    }
+    let readiness =
+        std::fs::read_to_string(root.join("docs/operations/android-release-readiness.md")).unwrap();
+    assert!(readiness.contains("spec 0680") || readiness.contains("Spec 0680"));
+    assert!(readiness.contains("independent audit remains a release blocker"));
+    assert!(!readiness.contains("TalkBack blocked"));
 }
 
 #[test]

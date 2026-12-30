@@ -23,9 +23,9 @@ toolchain, release evidence and spec history stay here.
 | Reviewing quality | [Current open findings](review-response.md#current-open-findings) → `docs/review-findings.md` → `docs/research/wiki-findings.md` → `docs/engineering/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
-## Current status (2026-12-27)
+## Current status (2026-12-30)
 
-- **Specs:** `spec-0001` .. `spec-0679` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-0001` .. `spec-0680` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr/adr-025-authoritative-collaborative-generations.md)
@@ -162,9 +162,12 @@ toolchain, release evidence and spec history stay here.
   verified the physical SM-X230 smoke, and spec 0679 completed physical IME
   preedit/commit/rotation, keyboard insets, background/force-stop flush,
   offline retry and merge, history restore, Markdown/CSV export and complete
-  backup/restore evidence under `target/android/physical/`. TalkBack
-  accessibility semantics and the independent cryptographic audit remain
-  release blockers. See `docs/operations/android-build.md` and the
+  backup/restore evidence under `target/android/physical/`. Spec 0680 added the
+  AccessKit Android accessibility bridge and verified TalkBack semantics and
+  actions on the same tablet (named page/sidebar/block/status/button/settings
+  nodes; page switch, settings/share dialogs, to-do toggle and block focus with
+  soft keyboard). Only the independent cryptographic audit remains a release
+  blocker. See `docs/operations/android-build.md` and the
   [Android release readiness matrix](operations/android-release-readiness.md).
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
   `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional

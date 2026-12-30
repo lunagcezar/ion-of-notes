@@ -832,13 +832,22 @@ Storage failures preserve the outstanding event or reset for retry (spec-431).
 
 `src/app/platform.rs` is the shared capability descriptor for desktop and
 Android: file dialogs, clipboard image/text, external video player, native
-credential store, custom window chrome, keyboard shortcuts, touch input and
-soft keyboard. Presentation adapters (`src/ui/platform.rs`) consult the
-descriptor before invoking native APIs, so an unsupported target returns an
-explicit empty/unavailable result instead of attempting a desktop-only
-integration. Compile-time target cfg still selects dependency availability.
-`tests/android.rs` locks the Desktop/Android capability matrix and
-`tests/architecture.rs` guards renderer independence.
+credential store, custom window chrome, keyboard shortcuts, touch input, soft
+keyboard and screen reader. Presentation adapters (`src/ui/platform.rs`)
+consult the descriptor before invoking native APIs, so an unsupported target
+returns an explicit empty/unavailable result instead of attempting a
+desktop-only integration. Compile-time target cfg still selects dependency
+availability. `tests/android.rs` locks the Desktop/Android capability matrix
+and `tests/architecture.rs` guards renderer independence.
+
+The Android NativeActivity target keeps eframe without AccessKit and adds an
+independent accessibility bridge instead: `src/ui/accessibility.rs` projects
+the active page, sidebar, blocks, status, settings and overlays into an
+AccessKit tree, while `src/android.rs` attaches `accesskit_android`'s
+`InjectingAdapter` to `IonContentView` (`IonActivity.accessibilityHostView`)
+and dispatches queued `ActionRequest`s to the same app commands as touch
+(spec 0680). `tests/accessibility.rs` covers tree semantics, action dispatch
+and focus order.
 
 ### Behavioral boundary enforcement
 

@@ -8,6 +8,7 @@
 //! customization. Every state change is collected as a `Command` and applied
 //! through the `Client`, so the UI never mutates server state directly.
 
+mod accessibility;
 mod account;
 mod account_operations;
 mod ai_chat;

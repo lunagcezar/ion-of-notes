@@ -1333,7 +1333,15 @@ impl eframe::App for IonOfNotesApp {
         let ui = root_ui;
         let ctx = ui.ctx().clone();
         #[cfg(target_os = "android")]
-        crate::android::show_keyboard_if_requested(&ctx);
+        {
+            crate::android::ensure_accessibility_bridge();
+            let content = ctx.content_rect();
+            let pixels_per_point = ctx.pixels_per_point();
+            for request in crate::android::drain_accessibility_actions() {
+                self.apply_accessibility_action(&request, content, pixels_per_point, &ctx);
+            }
+            crate::android::show_keyboard_if_requested(&ctx);
+        }
         super::image_drop::sample_pointer(&ctx, frame);
         self.poll_video(&ctx);
         if self.screenshot.is_none()
@@ -1881,6 +1889,8 @@ impl eframe::App for IonOfNotesApp {
             crate::android::request_keyboard();
             ctx.request_repaint();
         }
+        #[cfg(target_os = "android")]
+        crate::android::update_accessibility_tree(self, &ctx);
         self.capture_requested_screenshot(&ctx);
     }
 

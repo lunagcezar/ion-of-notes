@@ -1,8 +1,9 @@
-# Android physical tablet validation protocol (specs 0586, 0675 and 0679)
+# Android physical tablet validation protocol (specs 0586, 0675, 0679 and 0680)
 
-Status: **Physical protocol exercised with evidence; two release blockers
-remain** on a connected Samsung Galaxy Tab A11+ Wi-Fi (`SM-X230`,
-`gta11pwifixx`, Android 17 / API 37, 1920x1200 landscape).
+Status: **Physical protocol exercised with evidence; only the independent
+third-party cryptographic audit remains external** on a connected Samsung
+Galaxy Tab A11+ Wi-Fi (`SM-X230`, `gta11pwifixx`, Android 17 / API 37,
+1920x1200 landscape).
 
 Spec 0675 established automated physical smoke (`physical-smoke-captured`)
 via `scripts/bash/smoke-android-physical.sh` and
@@ -12,12 +13,15 @@ IME preedit/commit and rotation, soft-keyboard inset and focused-block scroll,
 remembered server session cold start, background/force-stop edit durability,
 offline retry, non-overlapping offline conflict merge, history restore,
 Markdown/CSV export, complete workspace backup/restore and Windows Docker
-packaging. **TalkBack/accessibility remains a release blocker** because the
-NativeActivity/egui surface exposes only generic Android views without semantic
-labels; **independent third-party cryptographic audit** remains an external
+packaging. Spec 0680 closed the TalkBack/accessibility blocker with the
+AccessKit Android bridge (`src/ui/accessibility.rs`, `src/android.rs`,
+`IonActivity.accessibilityHostView`): the NativeActivity surface now exposes
+named roles, values, bounds and actions for page/sidebar/block/status/main
+controls, settings and overlays, verified on the same tablet. The
+**independent third-party cryptographic audit** remains the only external
 blocker for the E2EE production disclaimer. The historical `spec 0675` rows
 that still name `manual_protocol_pending` / remaining manual checks are
-superseded by the spec 0679 evidence table below.
+superseded by the spec 0679 and 0680 evidence tables below.
 
 ## Device and build prerequisites
 
@@ -173,7 +177,7 @@ record:
 | IPA and constructed script input | Pass | `final-unicode-preedit.png`, `final-unicode-committed.png` | Test IME committed `ŋʔə · ᚦᛟᚱ` through Android `InputConnection`; IPA/runic glyphs rendered with system font fallbacks |
 | IME preedit and rotation | Pass | `final-rotation-preedit-portrait.png`, `final-rotation-committed-landscape.png`, `gboard-rotation-portrait.png` | Preedit survived rotation with keyboard visible; Gboard hides on rotation while text/cursor survive; focused block stays above keyboard |
 | Touch targets and layout | Pass | `ime-scroll-open4.png`, `after-back-full.png`, `ime-retap-open.png`, `settings-general-scroll.png` | Soft keyboard inset shrinks safe area, focused block scrolls above keyboard, Back hides and retap reopens IME |
-| TalkBack labels and focus order | **Fail / release blocker** | `talkback-enabled.png`, `talkback-window.xml` | Android UI hierarchy exposes only generic `View`/`IonContentView` nodes with no semantic labels/roles; enabling TalkBack cannot navigate app content. Requires a separate accessibility architecture (AccessKit/GameActivity or Java accessibility provider) |
+| TalkBack labels and focus order | Pass | `talkback-enabled.png`, `talkback-enabled.xml`, `talkback-status.txt`, `talkback-actions.log`, `talkback-instrumentation.txt`, `talkback-block-focus.png`, `talkback-block-focus.txt` | Spec 0680 AccessKit Android delegate exposes named page title, sidebar links, block editors/values, save status, buttons, settings tabs/rows and overlays. Physical TalkBack activation switched pages, opened/closed Settings and General rows, opened/closed Share, toggled a to-do checkbox and focused a block with the soft keyboard shown |
 | Unacknowledged edit flush/recovery | Pass | `flush-after-return.png`, `force-stop-after.png` | Home/background flush and immediate `force-stop` retained edits on server and after relaunch |
 | Offline reconnect and conflict | Pass | `offline-retry-edit.png`, `offline-retry-after.png`, `conflict4-tablet-offline.png`, `conflict4-after-reconnect.png` | Failed CRDT update retried automatically after server restore; non-overlapping offline/remote edits merged on server and tablet UI (`Server4` + `Tablet4`) |
 | History restore | Pass | `history-dialog.png`, `history-restored.png`, `history-restored-restart.png` | Restored Version 3 from page actions, verified server rollback and persistence after force-stop/relaunch |
@@ -181,12 +185,12 @@ record:
 
 Automated smoke covers first launch, touch/keyboard entry, local persistence
 and system-bar safe-area layout on the physical tablet (spec 0675). Spec 0679
-recorded evidence for every remaining row except TalkBack/accessibility; see
+recorded evidence for the remaining runtime rows; spec 0680 closed the
+TalkBack/accessibility row. See
 [Android release readiness](android-release-readiness.md)
 (`docs/operations/android-release-readiness.md`). Release approval remains
-**Deferred** until the TalkBack accessibility blocker and the independent
-cryptographic audit are resolved. See [Android build](android-build.md) for
-build commands.
+**Deferred** only until the independent third-party cryptographic audit is
+resolved. See [Android build](android-build.md) for build commands.
 
 
 ## Spec 0679 physical completion record
@@ -226,8 +230,42 @@ script) and a disposable SQLite server under `/tmp/ion-physical/`:
   `dist/ion-of-notes-0.1.0-x86_64-pc-windows-gnu-debug.zip`, and cleaned its
   container output directory (`target/windows-package.log`).
 
-**Remaining release blockers:** TalkBack/accessibility semantics and the
-independent third-party cryptographic audit. TalkBack evidence is preserved in
-`target/android/physical/talkback-window.xml` and `talkback-enabled.png`; the
-accessibility hierarchy has no content descriptions, labels or focusable app
-controls.
+**Remaining release blocker:** the independent third-party cryptographic
+audit. The pre-0680 TalkBack evidence (`talkback-window.xml`) is preserved as
+history of the generic-view baseline; spec 0680 supersedes it.
+
+## Spec 0680 physical TalkBack record
+
+Captured on 2026-12-30 on the same `SM-X230` (`RXGL80HHHSP`, API 37,
+1920x1200) with the debug APK `dist/android-arm64-v8a/ion-of-notes.apk`
+rebuilt with `accesskit_android` 0.10 (`embedded-dex`; SHA-256 in
+`talkback-apk.sha256`):
+
+- **Semantic tree:** `uiautomator dump` (`talkback-enabled.xml`) shows
+  `android.view.View`/`Button`/`EditText`/`CheckBox`/`Dialog` nodes with named
+  content descriptions for the top bar, sidebar links, page title, block
+  editors (values in `text`), `All changes saved`, settings tabs/rows and
+  overlays. The status capture (`talkback-status.txt`) shows TalkBack bound and
+  enabled with touch exploration active.
+- **TalkBack actions:** an instrumentation harness invoked Android
+  `ACTION_CLICK` on the virtual nodes through the app's accessibility delegate
+  and recorded `talkback-actions.log` / `talkback-instrumentation.txt`:
+  - Settings opened (`Close settings`, `Search settings`), switched to
+    `General` (`Workspace name` row visible) and closed;
+  - `Projects` page link switched the page and exposed the `Projects` title;
+  - `Share` opened (`Close share`) and closed;
+  - `Getting Started` to-do `Rename this page` toggled `checked=false` to
+    `checked=true`;
+  - `Projects` heading block activation focused the block and opened the soft
+    keyboard (`talkback-block-focus.png`, `talkback-block-focus.txt`).
+- **Keyboard reopen fix:** `show_keyboard_if_requested` now checks
+  `egui_wants_keyboard_input()` before consuming the pending keyboard request,
+  so an accessibility block activation requested before rendering is reopened
+  on the next frame instead of being dropped.
+- **Automated coverage:** `tests/accessibility.rs` verifies the tree content,
+  action dispatch, settings/overlay/first-run/onboarding dialogs, focus order
+  and unnamed-control absence; `tests/android.rs` guards the Java host view,
+  AccessKit bridge wiring, keyboard-request ordering and evidence/docs.
+
+**Remaining release blocker:** the independent third-party cryptographic
+audit.
