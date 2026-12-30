@@ -2638,7 +2638,11 @@ fn two_node_event_log_reset_converges_rich_page_documents() {
     for page_id in ["p-home", "p-tasks"] {
         let (_, vector_a) = node_a.cluster_crdt_sync(page_id, None).expect("sync A");
         let (_, vector_b) = node_b.cluster_crdt_sync(page_id, None).expect("sync B");
-        assert_eq!(vector_a, vector_b, "{page_id}: reset state vectors differ");
+        assert_same_state_vector(
+            &vector_a,
+            &vector_b,
+            &format!("{page_id}: reset state vectors differ"),
+        );
     }
     let baseline_vector = {
         let txn = baseline.transact();
@@ -2715,9 +2719,10 @@ fn event_log_reset_loads_the_shared_authoritative_generation() {
 
     let (sync_a, vector_a) = node_a.cluster_crdt_sync(&page_id, None).expect("sync A");
     let (sync_b, vector_b) = node_b.cluster_crdt_sync(&page_id, None).expect("sync B");
-    assert_eq!(
-        vector_a, vector_b,
-        "reset nodes load one shared authoritative generation"
+    assert_same_state_vector(
+        &vector_a,
+        &vector_b,
+        "reset nodes load one shared authoritative generation",
     );
     let expected_text = format!("{} divergent", page.blocks[0].plain_text());
     for sync in [&sync_a, &sync_b] {
@@ -4291,7 +4296,7 @@ fn paused_node_replays_rest_change_then_crdt_update_without_duplication() {
 
     let (_, vector_a) = node_a.cluster_crdt_sync(&page_id, None).expect("sync A");
     let (_, vector_b) = node_b.cluster_crdt_sync(&page_id, None).expect("sync B");
-    assert_eq!(vector_a, vector_b, "node documents must match exactly");
+    assert_same_state_vector(&vector_a, &vector_b, "node documents must match exactly");
 
     let expected = "Rest body plus ws";
     let page_a = node_a.workspace.page(&page_id).unwrap().clone();

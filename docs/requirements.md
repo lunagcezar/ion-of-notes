@@ -1470,3 +1470,5 @@ versions from the same read transaction.
 - Spec 710. Re-evaluate storage boundaries after R21 and defer `ion-storage` extraction until transactional mutation, revision, retention and conformance contracts stabilize (roadmap 0710).
 
 - Spec 711. Exercise a keyed mutation across a real Axum listener and SQLite restart/replay with metrics and durable single-effect verification (roadmap 0711).
+
+- Spec 712. Stabilize cluster CRDT state-vector assertions by comparing decoded sorted entries instead of nondeterministic encoded map order (R21 verification follow-up).
