@@ -251,11 +251,7 @@ fn e2ee_mls_mixed_failure_refresh_benchmark() {
         }
         let baseline = device.seal_checkpoint().unwrap();
         for failure_percent in [0usize, 10, 50] {
-            let fail_every = if failure_percent > 0 {
-                Some(100 / failure_percent)
-            } else {
-                None
-            };
+            let fail_every = 100usize.checked_div(failure_percent);
             let start = Instant::now();
             let mut applied: Vec<&str> = Vec::new();
             let mut replay_ops = 0usize;

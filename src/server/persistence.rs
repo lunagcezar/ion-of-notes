@@ -798,11 +798,19 @@ impl WorkspaceServer {
             self.persistence.snapshot_store.as_deref(),
             &self.workspace,
             &self.collab,
-            page_id,
-            block_id,
-            outcome.as_ref(),
+            PersistSelection {
+                page_id,
+                block_id,
+                outcome: outcome.as_ref(),
+            },
         )
     }
+}
+
+struct PersistSelection<'a> {
+    page_id: Option<&'a str>,
+    block_id: Option<&'a str>,
+    outcome: Option<&'a ClusterMutationOutcome>,
 }
 
 fn run_persist_job(stores: &PersistStores, job: &PersistWrite) -> io::Result<()> {
@@ -812,9 +820,11 @@ fn run_persist_job(stores: &PersistStores, job: &PersistWrite) -> io::Result<()>
         stores.snapshot.as_deref(),
         &job.workspace,
         &job.collab,
-        job.page_id.as_deref(),
-        job.block_id.as_deref(),
-        job.outcome.as_ref(),
+        PersistSelection {
+            page_id: job.page_id.as_deref(),
+            block_id: job.block_id.as_deref(),
+            outcome: job.outcome.as_ref(),
+        },
     )
 }
 
@@ -824,17 +834,15 @@ fn persist_workspace(
     snapshot: Option<&dyn SnapshotStore>,
     workspace: &Workspace,
     collab: &CollabState,
-    page_id: Option<&str>,
-    block_id: Option<&str>,
-    outcome: Option<&ClusterMutationOutcome>,
+    selection: PersistSelection<'_>,
 ) -> io::Result<()> {
     if let Some(store) = snapshot {
-        let (page_id, block_id) = if page_id == Some("*") {
+        let (page_id, block_id) = if selection.page_id == Some("*") {
             (None, None)
         } else {
-            (page_id, block_id)
+            (selection.page_id, selection.block_id)
         };
-        return store.persist_with_outcome(workspace, collab, page_id, block_id, outcome);
+        return store.persist_with_outcome(workspace, collab, page_id, block_id, selection.outcome);
     }
     workspace_store.persist(workspace)?;
     collab_store.persist(collab)
