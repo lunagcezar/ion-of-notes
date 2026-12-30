@@ -160,4 +160,46 @@ fn e2ee_large_catalog_devices_history_benchmark() {
     assert_eq!(restored, group);
     print_ms("roundtrip 64-transition history", start.elapsed());
     println!("history serialized size: {} bytes", serialized.len());
+
+    // MLS refresh checkpoint scaling (spec 0693). The refresh path now seals
+    // one baseline checkpoint and replays successful pages only on failure;
+    // report one-baseline cost against the legacy per-page checkpoint total.
+    for groups in [10usize, 50usize] {
+        let identity = DeviceIdentity::generate(
+            WORKSPACE,
+            "m-owner",
+            &format!("checkpoint-device-{groups}"),
+            "Benchmark",
+        )
+        .unwrap();
+        let mut device = MlsDevice::new(identity);
+        for index in 0..groups {
+            device
+                .create_page_group(WORKSPACE, &format!("checkpoint-page-{index}"))
+                .unwrap();
+        }
+        let start = Instant::now();
+        let baseline = device.seal_checkpoint().unwrap();
+        let baseline_time = start.elapsed();
+        let start = Instant::now();
+        for _ in 0..groups {
+            let _ = device.seal_checkpoint().unwrap();
+        }
+        let legacy_time = start.elapsed();
+        let start = Instant::now();
+        let _ = device.restore_checkpoint(&baseline).unwrap();
+        let restore_time = start.elapsed();
+        print_ms(
+            &format!("MLS refresh baseline checkpoint ({groups} groups)"),
+            baseline_time,
+        );
+        print_ms(
+            &format!("MLS legacy per-page checkpoints ({groups} groups)"),
+            legacy_time,
+        );
+        print_ms(
+            &format!("MLS restore baseline checkpoint ({groups} groups)"),
+            restore_time,
+        );
+    }
 }

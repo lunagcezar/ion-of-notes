@@ -1432,3 +1432,5 @@ versions from the same read transaction.
 - Spec 691. Document product support separately from technical verification and reconcile historical E2EE release-gate wording with spec 0670 (R20-14).
 
 - Spec 692. Keep server mutation contracts in `ion-server`, guard async coordinator/presentation boundaries, and re-evaluate `ion-storage` after R20 stabilization (R20-13).
+
+- Spec 693. Measure MLS refresh checkpoint scaling in the opt-in E2EE benchmark (R20-11).
