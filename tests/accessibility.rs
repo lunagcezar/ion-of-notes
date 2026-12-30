@@ -275,6 +275,73 @@ fn accessibility_focus_order_starts_with_dialog_then_chrome_and_page() {
 }
 
 #[test]
+fn accessibility_rejects_edits_on_locked_pages_and_announces_read_only() {
+    let mut workspace = Workspace::seed("Locked accessibility");
+    workspace.settings.landing_page = Some("p-home".into());
+    let page = workspace.page_mut("p-home").unwrap();
+    page.locked = true;
+    page.blocks.push(ion_of_notes::model::Block::new(
+        "todo-locked",
+        ion_of_notes::model::BlockKind::Todo,
+        "Locked task",
+    ));
+    let client = Client::new(ion_of_notes::app::DesktopApi::Local(Box::new(
+        WorkspaceServer::new(workspace.clone()),
+    )));
+    let ctx = egui::Context::default();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut app = IonOfNotesApp::with_client(&creation, None, client, workspace);
+    let tree_update = tree(&app);
+    let block_id = find_value(
+        &tree_update,
+        Role::MultilineTextInput,
+        "Pages are grouped into a simple tree.",
+    );
+    let block = &tree_update
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == block_id)
+        .unwrap()
+        .1;
+    assert!(!block.supports_action(Action::Click));
+    assert!(!block.supports_action(Action::SetValue));
+    assert!(block.is_read_only());
+    assert!(!app.apply_accessibility_action(&click(block_id), CONTENT, 1.0, &ctx));
+    assert!(!app.apply_accessibility_action(
+        &set_value(block_id, "changed while locked"),
+        CONTENT,
+        1.0,
+        &ctx
+    ));
+    let after = tree(&app);
+    let unchanged = &after
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == block_id)
+        .unwrap()
+        .1;
+    assert!(
+        unchanged
+            .value()
+            .is_some_and(|value| value.contains("Pages are grouped"))
+    );
+    let todo = find_label(&tree_update, Role::CheckBox, "Locked task").0;
+    assert!(!app.apply_accessibility_action(&click(todo), CONTENT, 1.0, &ctx));
+    let todo_after = tree(&app);
+    let todo_after = &todo_after
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == todo)
+        .unwrap()
+        .1;
+    assert!(
+        !todo_after
+            .toggled()
+            .is_some_and(|value| value == egui::accesskit::Toggled::True)
+    );
+}
+
+#[test]
 fn accessibility_onboarding_and_first_run_dialogs_are_named_and_actionable() {
     let (ctx, _app) = test_app();
     let workspace = Workspace::default();

@@ -412,9 +412,21 @@ impl IonOfNotesApp {
             (Action::Click, Target::OpenAppMenu) => commands.push(Command::OpenAppMenu),
             (Action::Click, Target::CopyLink) => commands.push(Command::CopyLink),
             (Action::Click, Target::BeginRenamePage(id)) => {
+                if !self.workspace.page(&id).is_some_and(|page| page.editable()) {
+                    return false;
+                }
                 commands.push(Command::BeginRenamePage(id));
             }
-            (Action::Click, Target::AppendBlock) => commands.push(Command::AppendBlock),
+            (Action::Click, Target::AppendBlock) => {
+                if !self
+                    .workspace
+                    .page(&self.current_page)
+                    .is_some_and(|page| page.editable())
+                {
+                    return false;
+                }
+                commands.push(Command::AppendBlock);
+            }
             (Action::SetValue, Target::SetSettingsQuery) => {
                 if let Some(ActionData::Value(text)) = &request.data {
                     commands.push(Command::SetSettingsQuery(text.to_string()));
@@ -454,7 +466,8 @@ impl IonOfNotesApp {
                 if page_id != self.current_page {
                     return false;
                 }
-                let Some(page) = self.workspace.page(&page_id) else {
+                let Some(page) = self.workspace.page(&page_id).filter(|page| page.editable())
+                else {
                     return false;
                 };
                 if !page_contains_block(&page.blocks, &block_id) {
@@ -474,7 +487,11 @@ impl IonOfNotesApp {
                 if page_id != self.current_page {
                     return false;
                 }
-                let Some(page) = self.workspace.page_mut(&page_id) else {
+                let Some(page) = self
+                    .workspace
+                    .page_mut(&page_id)
+                    .filter(|page| page.editable())
+                else {
                     return false;
                 };
                 if !find_block_text(&mut page.blocks, &block_id, text) {
@@ -486,7 +503,14 @@ impl IonOfNotesApp {
                     text: text.to_string(),
                 });
             }
-            (Action::Click, Target::Todo(block_id)) => commands.push(Command::ToggleTodo(block_id)),
+            (Action::Click, Target::Todo(block_id)) => {
+                if !self.workspace.page(&self.current_page).is_some_and(|page| {
+                    page.editable() && page_contains_block(&page.blocks, &block_id)
+                }) {
+                    return false;
+                }
+                commands.push(Command::ToggleTodo(block_id));
+            }
             _ => return false,
         }
         if commands.is_empty() {
@@ -844,19 +868,40 @@ impl IonOfNotesApp {
         let column_width = (rect.width() - 96.0).clamp(200.0, 760.0);
         let mut children = Vec::new();
         let page = self.workspace.page(&self.current_page);
+        let editable = page.is_some_and(|page| page.editable());
         let title = page.map(|page| page.title.as_str()).unwrap_or("Untitled");
         let title_rect = Rect::from_min_size(
             Pos2::new(column_left, rect.top() + 48.0),
             egui::vec2(column_width, 44.0),
         );
-        children.push(tree.action(
-            "main.title",
-            Role::Heading,
-            title_rect,
-            title,
-            Some("Page title. Double tap to rename."),
-            Target::BeginRenamePage(self.current_page.clone()),
-        ));
+        if editable {
+            children.push(tree.action(
+                "main.title",
+                Role::Heading,
+                title_rect,
+                title,
+                Some("Page title. Double tap to rename."),
+                Target::BeginRenamePage(self.current_page.clone()),
+            ));
+        } else {
+            let id = tree.node(
+                "main.title",
+                Role::Heading,
+                title_rect,
+                Some(title),
+                None,
+                Some("Page is read-only"),
+            );
+            if let Some((_, node)) = tree
+                .nodes
+                .iter_mut()
+                .find(|(candidate, _)| *candidate == id)
+            {
+                node.set_read_only();
+                node.set_disabled();
+            }
+            children.push(id);
+        }
         let status = if let Some(error) = &self.saves.request_error {
             format!("Could not save all edits. Retrying. {error}")
         } else if self.pending_edits.is_pending() || self.saves.local.has_feedback() {
@@ -888,6 +933,7 @@ impl IonOfNotesApp {
         children.push(status_id);
         let mut y = rect.top() + 136.0;
         if let Some(page) = page {
+            let page_editable = page.editable();
             let mut blocks = Vec::new();
             collect_blocks(&page.blocks, 0, &mut blocks);
             for (block, depth) in blocks {
@@ -901,24 +947,40 @@ impl IonOfNotesApp {
                 let kind_label = block.kind.label();
                 match block.kind {
                     crate::model::BlockKind::Todo => {
-                        let id = tree.action(
-                            &key,
-                            role,
-                            block_rect,
-                            if block.text.trim().is_empty() {
-                                "To-do list item"
-                            } else {
-                                block.text.as_str()
-                            },
-                            Some("To-do list block"),
-                            Target::Todo(block.id.clone()),
-                        );
+                        let label = if block.text.trim().is_empty() {
+                            "To-do list item"
+                        } else {
+                            block.text.as_str()
+                        };
+                        let id = if page_editable {
+                            tree.action(
+                                &key,
+                                role,
+                                block_rect,
+                                label,
+                                Some("To-do list block"),
+                                Target::Todo(block.id.clone()),
+                            )
+                        } else {
+                            tree.node(
+                                &key,
+                                role,
+                                block_rect,
+                                Some(label),
+                                None,
+                                Some("To-do list block (read-only)"),
+                            )
+                        };
                         if let Some((_, node)) = tree
                             .nodes
                             .iter_mut()
                             .find(|(candidate, _)| *candidate == id)
                         {
                             node.set_toggled(Toggled::from(block.checked));
+                            if !page_editable {
+                                node.set_read_only();
+                                node.set_disabled();
+                            }
                         }
                         children.push(id);
                     }
@@ -964,26 +1026,45 @@ impl IonOfNotesApp {
                     }
                     _ => {
                         let label = format!("{kind_label} block");
-                        let id = tree.action_with(
-                            ActionSpec {
-                                key: &key,
-                                role,
-                                rect: block_rect,
-                                label: &label,
-                                description: Some("Double tap to edit"),
-                                target: Target::Block {
-                                    page_id: page.id.clone(),
-                                    block_id: block.id.clone(),
+                        let id = if page_editable {
+                            tree.action_with(
+                                ActionSpec {
+                                    key: &key,
+                                    role,
+                                    rect: block_rect,
+                                    label: &label,
+                                    description: Some("Double tap to edit"),
+                                    target: Target::Block {
+                                        page_id: page.id.clone(),
+                                        block_id: block.id.clone(),
+                                    },
                                 },
-                            },
-                            &[Action::Click, Action::SetValue],
-                        );
+                                &[Action::Click, Action::SetValue],
+                            )
+                        } else {
+                            tree.node(
+                                &key,
+                                role,
+                                block_rect,
+                                Some(&label),
+                                Some(block.text.as_str()),
+                                Some("Read-only block"),
+                            )
+                        };
                         if let Some((_, node)) = tree
                             .nodes
                             .iter_mut()
                             .find(|(candidate, _)| *candidate == id)
                         {
-                            node.set_value(block.text.as_str());
+                            if page_editable {
+                                node.set_value(block.text.as_str());
+                            } else {
+                                node.set_read_only();
+                                node.set_disabled();
+                                if block.text.is_empty() {
+                                    node.set_value("Empty block");
+                                }
+                            }
                         }
                         children.push(id);
                     }
@@ -992,14 +1073,34 @@ impl IonOfNotesApp {
         }
         let add_rect =
             Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(120.0, ROW_HEIGHT));
-        children.push(tree.action(
-            "main.add_block",
-            Role::Button,
-            add_rect,
-            "Add block",
-            None,
-            Target::AppendBlock,
-        ));
+        if editable {
+            children.push(tree.action(
+                "main.add_block",
+                Role::Button,
+                add_rect,
+                "Add block",
+                None,
+                Target::AppendBlock,
+            ));
+        } else {
+            let id = tree.node(
+                "main.add_block",
+                Role::Button,
+                add_rect,
+                Some("Add block"),
+                None,
+                Some("Page is read-only"),
+            );
+            if let Some((_, node)) = tree
+                .nodes
+                .iter_mut()
+                .find(|(candidate, _)| *candidate == id)
+            {
+                node.set_read_only();
+                node.set_disabled();
+            }
+            children.push(id);
+        }
         tree.container("main", Role::Document, rect, Some("Page content"), children)
     }
 

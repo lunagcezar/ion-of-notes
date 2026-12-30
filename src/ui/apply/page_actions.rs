@@ -251,12 +251,10 @@ impl IonOfNotesApp {
                 }
             }
             Command::BeginRenamePage(id) => {
-                let title = self
-                    .workspace
-                    .page(&id)
-                    .map(|page| page.title.clone())
-                    .unwrap_or_default();
-                self.page_rename = Some((id, title));
+                let Some(page) = self.workspace.page(&id).filter(|page| page.editable()) else {
+                    return;
+                };
+                self.page_rename = Some((id, page.title.clone()));
             }
             Command::SetPageRenameInput(title) => {
                 if let Some((_, input)) = &mut self.page_rename {
@@ -267,7 +265,8 @@ impl IonOfNotesApp {
                 if let Some((id, title)) = self.page_rename.take() {
                     let title = title.trim().to_string();
                     if !title.is_empty()
-                        && let Some(page) = self.workspace.page_mut(&id)
+                        && let Some(page) =
+                            self.workspace.page_mut(&id).filter(|page| page.editable())
                     {
                         page.title = title;
                     }

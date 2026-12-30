@@ -777,7 +777,7 @@ pub(in crate::ui::render) fn render_page(
                     }
                     if page.cover.is_none()
                         && page.cover_design.is_none()
-                        && !page.locked
+                        && page.editable()
                         && action_button(
                             ui,
                             &i18n::t("add_cover"),
@@ -803,7 +803,7 @@ pub(in crate::ui::render) fn render_page(
                 });
             });
             ui.add_space(SPACE_8);
-            let editable = !page.locked;
+            let editable = page.editable();
             let title = ui.add(
                 egui::TextEdit::singleline(&mut page.title)
                     .interactive(editable)
@@ -994,7 +994,7 @@ pub(in crate::ui::render) fn render_page(
     ));
     let anchor_key = ui.scope_id().with(("image_drop_anchor", &page.id));
     let prior = ui.data_mut(|data| data.remove_temp::<Option<String>>(anchor_key));
-    if !page.locked && !page.trashed {
+    if page.editable() {
         let pointer = crate::ui::image_drop::pointer(ui.ctx());
         let boundary = pointer
             .filter(|pos| {

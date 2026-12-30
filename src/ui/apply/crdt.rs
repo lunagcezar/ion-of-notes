@@ -36,6 +36,13 @@ impl IonOfNotesApp {
                 block_id,
                 text,
             } => {
+                if !self
+                    .workspace
+                    .page(&page_id)
+                    .is_some_and(|page| page.editable())
+                {
+                    return;
+                }
                 // Comment excerpts quote block text, so a pending projection
                 // must be rebuilt after an edit (spec-182).
                 self.comments.borrow_mut().invalidate();

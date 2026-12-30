@@ -185,7 +185,7 @@ impl Editor {
                     ui.separator();
                     if let Some(entry) = self.entry() {
                         let page = &mut entry.page;
-                        let editable = entry.access.can_write() && !page.locked && !page.trashed;
+                        let editable = entry.access.can_write() && page.editable();
                         let changed = ui
                             .add_enabled_ui(editable, |ui| render_page(ui, page))
                             .inner;

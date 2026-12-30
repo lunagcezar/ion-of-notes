@@ -122,6 +122,11 @@ fn default_created_by() -> String {
 }
 
 impl Page {
+    /// Whether page content (title and blocks) may be edited by any input.
+    pub fn editable(&self) -> bool {
+        !self.locked && !self.trashed && !self.archived
+    }
+
     /// True when two page handles share the same immutable snapshot payload.
     /// Used by workspace diffing to skip unchanged pages without deep equality
     /// or serialization.

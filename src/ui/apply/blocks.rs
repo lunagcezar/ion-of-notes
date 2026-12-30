@@ -79,7 +79,7 @@ impl IonOfNotesApp {
                 if let Some(page) = self
                     .workspace
                     .page_mut(&target.page)
-                    .filter(|page| !page.locked && !page.trashed)
+                    .filter(|page| page.editable())
                 {
                     let index = target
                         .before
@@ -104,7 +104,10 @@ impl IonOfNotesApp {
                 block,
                 width_percent,
             } => {
-                if let Some(page) = self.workspace.page_mut(&page).filter(|page| !page.locked)
+                if let Some(page) = self
+                    .workspace
+                    .page_mut(&page)
+                    .filter(|page| page.editable())
                     && let Some(block) = page.blocks.iter_mut().find(|item| item.id == block)
                     && let Some(image) = &mut block.image
                 {
@@ -121,7 +124,10 @@ impl IonOfNotesApp {
             Command::PlayPageVideo(id) => self.play_page_video(&id),
             Command::DownloadImageBlock { page, block } => self.download_image_block(&page, &block),
             Command::SetImageCrop { page, block, crop } => {
-                if let Some(page) = self.workspace.page_mut(&page).filter(|page| !page.locked)
+                if let Some(page) = self
+                    .workspace
+                    .page_mut(&page)
+                    .filter(|page| page.editable())
                     && let Some(block) = page.blocks.iter_mut().find(|item| item.id == block)
                     && let Some(image) = &mut block.image
                 {
@@ -157,7 +163,7 @@ impl IonOfNotesApp {
                 }
             }
             Command::InsertBlockAfter(block_id) => {
-                if let Some(page) = self.current_page_mut()
+                if let Some(page) = self.editable_page_mut()
                     && let Some(index) = page.blocks.iter().position(|b| b.id == block_id)
                 {
                     page.blocks.insert(
@@ -168,7 +174,7 @@ impl IonOfNotesApp {
                 self.sync_crdt_structure();
             }
             Command::AppendBlock => {
-                if let Some(page) = self.current_page_mut() {
+                if let Some(page) = self.editable_page_mut() {
                     page.blocks.push(Block::new(
                         Uuid::new_v4().to_string(),
                         BlockKind::Paragraph,
@@ -181,7 +187,7 @@ impl IonOfNotesApp {
                 // The "+" beside a block adds a new block below (or above
                 // with Alt) and immediately opens the block menu for it.
                 let new_id = Uuid::new_v4().to_string();
-                if let Some(page) = self.current_page_mut()
+                if let Some(page) = self.editable_page_mut()
                     && let Some(index) = page.blocks.iter().position(|b| b.id == block)
                 {
                     let at = if above { index } else { index + 1 };
@@ -213,7 +219,7 @@ impl IonOfNotesApp {
                 let to = self.drag_to.take();
                 let before = self.drag_before;
                 if let Some(from) = from
-                    && let Some(page) = self.current_page_mut()
+                    && let Some(page) = self.editable_page_mut()
                     && let Some(from_idx) = page.blocks.iter().position(|b| b.id == from)
                 {
                     if to.as_deref() == Some(from.as_str()) {
@@ -235,7 +241,7 @@ impl IonOfNotesApp {
                 self.drag_before = false;
             }
             Command::SplitBlock(block_id) => {
-                if let Some(page) = self.current_page_mut()
+                if let Some(page) = self.editable_page_mut()
                     && let Some(index) = page.blocks.iter().position(|b| b.id == block_id)
                     && let Some(at) = crate::ui::block_ops::split_index(page.blocks.len(), index)
                 {
@@ -249,7 +255,7 @@ impl IonOfNotesApp {
             }
             Command::BackspaceEmptyBlock(block_id) => {
                 let mut target = None;
-                if let Some(page) = self.current_page_mut()
+                if let Some(page) = self.editable_page_mut()
                     && let Some(index) = page.blocks.iter().position(|b| b.id == block_id)
                     && let Some((focus_index, at_end)) =
                         crate::ui::block_ops::backspace_target(page.blocks.len(), index)
@@ -275,7 +281,7 @@ impl IonOfNotesApp {
                 if let Some(child) = child {
                     self.workspace.trash_page(&child);
                 }
-                if let Some(page) = self.current_page_mut() {
+                if let Some(page) = self.editable_page_mut() {
                     page.blocks.retain(|b| b.id != block_id);
                 }
                 self.sync_crdt_structure();
@@ -300,7 +306,7 @@ impl IonOfNotesApp {
                 }
             }
             Command::AddRow => {
-                if let Some(page) = self.current_page_mut() {
+                if let Some(page) = self.editable_page_mut() {
                     page.rows.push(TableRow::new(
                         Uuid::new_v4().to_string(),
                         "New task",
@@ -438,7 +444,7 @@ impl IonOfNotesApp {
             }
             Command::SetSelectedBlocksKind(kind) => {
                 let selection: HashSet<String> = self.page_selection.iter().cloned().collect();
-                if let Some(page) = self.current_page_mut() {
+                if let Some(page) = self.editable_page_mut() {
                     for block in &mut page.blocks {
                         if selection.contains(&block.id) {
                             block.set_kind(kind);
@@ -458,7 +464,7 @@ impl IonOfNotesApp {
                     _ => self.page_selection.iter().cloned().collect(),
                 };
                 let mut duplicates = Vec::new();
-                if let Some(page) = self.current_page_mut() {
+                if let Some(page) = self.editable_page_mut() {
                     let mut index = 0;
                     while index < page.blocks.len() {
                         if selection.contains(&page.blocks[index].id) {
@@ -499,7 +505,7 @@ impl IonOfNotesApp {
                 for child in child_pages {
                     self.workspace.trash_page(&child);
                 }
-                if let Some(page) = self.current_page_mut() {
+                if let Some(page) = self.editable_page_mut() {
                     page.blocks.retain(|block| !selection.contains(&block.id));
                     if page.blocks.is_empty() {
                         page.blocks.push(Block::new(
@@ -548,7 +554,7 @@ impl IonOfNotesApp {
             }
             Command::SetSelectedBlocksTextColor(color) => {
                 let ranges = self.selected_text_ranges();
-                if let Some(page) = self.current_page_mut() {
+                if let Some(page) = self.editable_page_mut() {
                     for (index, range) in ranges {
                         set_text_color(&mut page.blocks[index], range.start, range.end, &color);
                     }
@@ -556,7 +562,7 @@ impl IonOfNotesApp {
             }
             Command::ClearSelectedBlocksFormatting => {
                 let ranges = self.selected_text_ranges();
-                if let Some(page) = self.current_page_mut() {
+                if let Some(page) = self.editable_page_mut() {
                     for (index, range) in ranges {
                         clear_text_format(&mut page.blocks[index], range.start, range.end);
                     }
@@ -579,7 +585,7 @@ impl IonOfNotesApp {
             }
             Command::SetSelectedBlocksLink(url) => {
                 let ranges = self.selected_text_ranges();
-                if let Some(page) = self.current_page_mut() {
+                if let Some(page) = self.editable_page_mut() {
                     for (index, range) in ranges {
                         set_text_link(&mut page.blocks[index], range.start, range.end, &url);
                     }
@@ -603,7 +609,7 @@ impl IonOfNotesApp {
             Command::ToggleSelectedBlocksReaction(emoji) => {
                 let ranges = self.selected_text_ranges();
                 let text_selection = self.block_text_selection.is_some();
-                if let Some(page) = self.current_page_mut() {
+                if let Some(page) = self.editable_page_mut() {
                     for (index, range) in ranges
                         .into_iter()
                         .filter(|(_, range)| !text_selection || !range.is_empty())
@@ -704,7 +710,7 @@ impl IonOfNotesApp {
         self.block_toolbar_panel = None;
         self.inline_selection = None;
         let page_id = self.current_page.clone();
-        let Some(page) = self.current_page_mut() else {
+        let Some(page) = self.editable_page_mut() else {
             return;
         };
         let ranges = selection.ranges(&page.blocks);

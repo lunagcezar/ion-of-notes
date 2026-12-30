@@ -95,7 +95,7 @@ impl IonOfNotesApp {
         let (available_offline, lock_page) = self
             .workspace
             .page(&self.current_page)
-            .map(|p| (p.available_offline, p.locked))
+            .map(|p| (p.available_offline, !p.editable()))
             .unwrap_or((false, false));
         let page_icon = self
             .workspace
@@ -108,12 +108,7 @@ impl IonOfNotesApp {
                 .workspace
                 .pages
                 .iter()
-                .filter(|page| {
-                    self.can_move_image_between_pages()
-                        && !page.locked
-                        && !page.trashed
-                        && !page.archived
-                })
+                .filter(|page| self.can_move_image_between_pages() && page.editable())
                 .map(|page| (page.id.clone(), page.title.clone()))
                 .collect(),
             image_drop_slots: self
@@ -339,6 +334,7 @@ impl IonOfNotesApp {
         self.workspace
             .pages
             .iter_mut()
+            .filter(|p| p.editable())
             .flat_map(|p| p.blocks.iter_mut())
             .find(|b| b.id == block_id)
     }
@@ -346,6 +342,11 @@ impl IonOfNotesApp {
     fn current_page_mut(&mut self) -> Option<&mut Page> {
         let id = self.current_page.clone();
         self.workspace.page_mut(&id)
+    }
+
+    fn editable_page_mut(&mut self) -> Option<&mut Page> {
+        let id = self.current_page.clone();
+        self.workspace.page_mut(&id).filter(|page| page.editable())
     }
 
     pub(super) fn close_overlays(&mut self) {
@@ -492,8 +493,7 @@ impl IonOfNotesApp {
     fn page_locked(&self) -> bool {
         self.workspace
             .page(&self.current_page)
-            .map(|p| p.locked)
-            .unwrap_or(false)
+            .is_some_and(|p| !p.editable())
     }
 
     /// Refresh the member directory and the general-access level for the

@@ -1414,3 +1414,5 @@ versions from the same read transaction.
 - Spec 682. Reconcile MLS pending saves without confirming a different draft and reconcile persisted pending saves on catalog refresh (R20-02/03).
 
 - Spec 683. Return a consistent encrypted catalog snapshot with its matching cursor and use it for full catalog loads (R20-04).
+
+- Spec 684. Unify page editability across visual, keyboard and TalkBack inputs; non-editable pages reject edits and announce read-only state (R20-05).
