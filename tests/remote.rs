@@ -1179,6 +1179,45 @@ fn in_memory_mutation_identity_survives_response_eviction() {
 }
 
 #[test]
+fn oversized_idempotent_replies_bypass_the_response_cache() {
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
+
+    let mut server = WorkspaceServer::new(Workspace::seed("strict-reply-budget"));
+    server.configure_idempotency_cache(4, 4096, Duration::from_secs(3600));
+    let create = |id, title: &str| {
+        ApiRequest::new(
+            Method::Post,
+            "/api/v2/pages",
+            Some(serde_json::json!({"title": title, "icon": ""}).to_string()),
+        )
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header(
+            "Idempotency-Key",
+            format!("10afed1e-b8ea-4d84-86ec-00000000000{id}"),
+        )
+    };
+    let small = create(1, "Small response");
+    let large = create(2, &"L".repeat(12_000));
+    assert_eq!(server.handle(&small).status, 201);
+    let before_large = server.idempotency_cache_stats();
+    assert_eq!(before_large.entries, 1);
+
+    assert_eq!(server.handle(&large).status, 201);
+    let after_large = server.idempotency_cache_stats();
+    assert_eq!(after_large.entries, 1);
+    assert_eq!(after_large.bytes, before_large.bytes);
+    assert_eq!(server.handle(&small).status, 201);
+    assert_eq!(server.handle(&large).status, 410);
+
+    server.configure_idempotency_cache(4, 1, Duration::from_secs(3600));
+    let reconfigured = server.idempotency_cache_stats();
+    assert_eq!(reconfigured.entries, 0);
+    assert_eq!(reconfigured.bytes, 0);
+    assert_eq!(server.handle(&small).status, 410);
+}
+
+#[test]
 fn durable_mutation_retention_protects_pending_publication_then_releases_key() {
     use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
 

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0721. Keep the idempotency response cache within its byte budget for oversized writes and budget reductions (R22-06).
+
 - Spec 0720. Apply the HTTP mutation retention window to both durable outcomes and response receipts while retaining pending cluster publications (R22-05).
 
 - Spec 0719. Retain in-memory mutation identities after response eviction to prevent duplicate writes (R22-04).

@@ -314,7 +314,8 @@ Authentication still applies on every retry. Responses are stored in memory
 and durably in the existing `cluster_mutations` table for SQLite/PostgreSQL so
 another endpoint or a restart can replay them (specs 0429 and 0681). The
 in-memory cache is bounded by default to 1024 entries / 8 MiB with a 24-hour
-retention window. Servers without a durable mutation store retain up to
+retention window. Individual responses that exceed the byte budget bypass the
+response cache. Servers without a durable mutation store retain up to
 16,384 committed identities through that window independently of response
 eviction. When the ledger is full, a new keyed write returns `529` until
 an identity expires. Replays of evicted responses receive the committed

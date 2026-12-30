@@ -515,9 +515,7 @@ impl IdempotencyCache {
         self.max_bytes = max_bytes.max(1);
         self.retention = retention;
         self.purge_expired(std::time::Instant::now());
-        while self.entries.len() > self.max_entries
-            || (self.bytes > self.max_bytes && self.entries.len() > 1)
-        {
+        while self.entries.len() > self.max_entries || self.bytes > self.max_bytes {
             self.evict_oldest();
         }
     }
@@ -554,8 +552,9 @@ impl IdempotencyCache {
         self.memory_outcome_order.push_back((key.to_owned(), now));
     }
 
-    fn entry_bytes(stored: &crate::store::StoredIdempotentResponse) -> usize {
-        stored.body.len() + stored.fingerprint.len() + 64
+    fn entry_bytes(key: &str, stored: &crate::store::StoredIdempotentResponse) -> usize {
+        // Both the lookup map and eviction order own a copy of the key.
+        stored.body.len() + stored.fingerprint.len() + 2 * key.len() + 64
     }
 
     fn remove(&mut self, key: &str) -> Option<IdempotencyCacheEntry> {
@@ -615,9 +614,12 @@ impl IdempotencyCache {
     ) {
         self.purge_expired(now);
         self.remove(&key);
-        let bytes = Self::entry_bytes(&stored);
+        let bytes = Self::entry_bytes(&key, &stored);
+        if bytes > self.max_bytes {
+            return;
+        }
         while self.entries.len() >= self.max_entries
-            || (self.bytes.saturating_add(bytes) > self.max_bytes && !self.entries.is_empty())
+            || self.bytes.saturating_add(bytes) > self.max_bytes
         {
             self.evict_oldest();
         }
