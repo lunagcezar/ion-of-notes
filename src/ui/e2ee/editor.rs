@@ -235,10 +235,12 @@ fn load_full_catalog(
     shared: bool,
     key: Option<String>,
 ) -> Result<Outcome, Failure> {
+    let snapshot = client.encrypted_catalog_snapshot().map_err(Failure::save)?;
+    let cursor = snapshot.cursor;
     let mut pages = Vec::new();
     let mut issues = Vec::new();
     if let Some(key) = key {
-        let records = client.list_e2ee_pages_v2().map_err(Failure::save)?;
+        let records = snapshot.pages;
         let decrypted = decrypt_workspace_pages(&key, &input.workspace, &records)
             .map_err(|_| Failure::Message(ui_text("Could not decrypt the workspace pages.")))?;
         pages.extend(
@@ -249,7 +251,15 @@ fn load_full_catalog(
         );
     }
     let (members, devices) = if shared {
-        let sharing = input.sharing(client).refresh().map_err(Failure::sharing)?;
+        let sharing = input
+            .sharing(client)
+            .refresh_from_parts(
+                snapshot.devices,
+                snapshot.mls_packages,
+                snapshot.shared_pages,
+                snapshot.members,
+            )
+            .map_err(Failure::sharing)?;
         pages.extend(
             sharing
                 .pages
@@ -264,10 +274,6 @@ fn load_full_catalog(
     pages.sort_by(|left, right| {
         (&left.page.title, &left.page.id).cmp(&(&right.page.title, &right.page.id))
     });
-    let cursor = client
-        .encrypted_catalog_delta(0)
-        .map_err(Failure::save)?
-        .cursor;
     Ok(Outcome::Loaded {
         cursor,
         pages,

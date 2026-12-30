@@ -446,6 +446,73 @@ fn mls_history_retention_marks_stale_device_for_recovery_and_readmits_it() {
 }
 
 #[test]
+fn encrypted_catalog_snapshot_pairs_pages_with_matching_cursor() {
+    use ion_of_notes::e2ee::catalog::{EncryptedCatalogDelta, EncryptedCatalogSnapshot};
+
+    const WORKSPACE: &str = "ws-sharing";
+    const PAGE: &str = "p-home";
+    let mut server = sharing_server();
+    let owner = login(&mut server, "owner@workspace.local");
+    let page = Workspace::seed("snapshot").page(PAGE).unwrap().clone();
+    let (_, key) = keypairs(WORKSPACE, PAGE);
+    let put = |title: &str, expected: Option<u64>| {
+        let mut next = page.clone();
+        next.title = title.into();
+        serde_json::to_string(&EncryptedE2eePageInput {
+            blob: encrypt_page_content(&next, &key, WORKSPACE).unwrap(),
+            expected_revision: expected,
+        })
+        .unwrap()
+    };
+    assert_eq!(
+        server
+            .handle(&v2_auth(
+                &owner,
+                Method::Put,
+                "/api/v2/e2ee/pages/p-home",
+                Some(put("Initial snapshot title", Some(0))),
+            ))
+            .status,
+        200
+    );
+    let snapshot_response = server.handle(&v2_auth(
+        &owner,
+        Method::Get,
+        "/api/v2/e2ee/catalog/snapshot",
+        None,
+    ));
+    assert_eq!(snapshot_response.status, 200, "{}", snapshot_response.body);
+    let snapshot: EncryptedCatalogSnapshot = data(&snapshot_response);
+    assert_eq!(snapshot.cursor, 1);
+    assert_eq!(snapshot.pages.len(), 1);
+    assert_eq!(snapshot.pages[0].revision, 1);
+    assert!(snapshot.shared_pages.is_empty());
+
+    assert_eq!(
+        server
+            .handle(&v2_auth(
+                &owner,
+                Method::Put,
+                "/api/v2/e2ee/pages/p-home",
+                Some(put("Peer title after snapshot", Some(1))),
+            ))
+            .status,
+        200
+    );
+    let delta_response = server.handle(&v2_auth(
+        &owner,
+        Method::Get,
+        &format!("/api/v2/e2ee/catalog?since={}", snapshot.cursor),
+        None,
+    ));
+    let delta: EncryptedCatalogDelta = data(&delta_response);
+    assert_eq!(delta.cursor, 2);
+    assert!(!delta.reset_required);
+    assert_eq!(delta.changed_pages.len(), 1);
+    assert_eq!(delta.changed_pages[0].revision, 2);
+}
+
+#[test]
 fn encrypted_catalog_delta_tracks_page_changes_removals_and_directory_reset() {
     use ion_of_notes::e2ee::catalog::EncryptedCatalogDelta;
 

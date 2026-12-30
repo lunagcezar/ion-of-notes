@@ -11,7 +11,7 @@ use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, Worksp
 use super::encrypted_pages::write_encrypted_page;
 use super::mls::{group_readable, shared_page};
 use crate::collab::MemberDraft;
-use crate::e2ee::catalog::EncryptedCatalogDelta;
+use crate::e2ee::catalog::{EncryptedCatalogDelta, EncryptedCatalogSnapshot};
 use crate::model::{
     E2eeModeInput, EncryptedE2eePage, EncryptedE2eePageInput, EncryptedRecoveryInput, Page,
     PageDraft, Workspace, WorkspaceContentMode, recovery_record,
@@ -31,6 +31,57 @@ impl WorkspaceServer {
             return self.handle_mls_request(request, path, connection);
         }
         match (request.method, path) {
+            (Method::Get, "/api/v2/e2ee/catalog/snapshot") => {
+                require_e2ee_workspace(self)?;
+                let workspace = self.workspace.settings.id.clone();
+                let pages = self
+                    .collab
+                    .e2ee_pages
+                    .values()
+                    .filter(|page| {
+                        !self.collab.mls_pages.contains_key(&page.page_id)
+                            && self.can_read_page(connection, &page.page_id)
+                    })
+                    .cloned()
+                    .collect();
+                let shared_pages = self
+                    .collab
+                    .mls_pages
+                    .iter()
+                    .filter_map(|(page_id, group)| {
+                        group_readable(&self.collab, &workspace, group, &connection.member_id)
+                            .then(|| shared_page(&self.collab, page_id))
+                            .flatten()
+                    })
+                    .collect();
+                let mls_packages = self
+                    .collab
+                    .mls_packages
+                    .values()
+                    .filter(|package| {
+                        self.collab.e2ee_devices.iter().any(|record| {
+                            record.workspace_id == workspace
+                                && record.device_id == package.device_id
+                                && record.is_trusted()
+                                && self
+                                    .collab
+                                    .members
+                                    .iter()
+                                    .any(|member| member.id == record.member_id)
+                        })
+                    })
+                    .cloned()
+                    .collect();
+                let snapshot = EncryptedCatalogSnapshot {
+                    cursor: self.collab.encrypted_catalog_seq,
+                    pages,
+                    shared_pages,
+                    members: self.collab.members.clone(),
+                    devices: self.collab.e2ee_devices.clone(),
+                    mls_packages,
+                };
+                ok(json(200, Envelope::ok(snapshot)))
+            }
             (Method::Get, "/api/v2/e2ee/catalog") => {
                 require_e2ee_workspace(self)?;
                 let since_value = query_value(query, "since");

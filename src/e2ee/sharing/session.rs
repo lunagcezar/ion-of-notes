@@ -120,17 +120,39 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
 
     pub fn refresh(&mut self) -> SessionResult<SharingCatalog> {
         let devices = self.client.list_e2ee_devices_v2()?;
+        let packages = self.client.list_mls_packages_v2()?;
+        let shared_pages = self.client.list_mls_pages_v2()?;
+        let members = self.client.list_members()?;
+        self.refresh_catalog(devices, packages, shared_pages, members)
+    }
+
+    /// Refresh MLS pages from an already consistent catalog snapshot.
+    pub fn refresh_from_parts(
+        &mut self,
+        devices: Vec<DeviceRecord>,
+        packages: Vec<MlsPackage>,
+        shared_pages: Vec<MlsSharedPage>,
+        members: Vec<Member>,
+    ) -> SessionResult<SharingCatalog> {
+        self.refresh_catalog(devices, packages, shared_pages, members)
+    }
+
+    fn refresh_catalog(
+        &mut self,
+        devices: Vec<DeviceRecord>,
+        packages: Vec<MlsPackage>,
+        shared_pages: Vec<MlsSharedPage>,
+        members: Vec<Member>,
+    ) -> SessionResult<SharingCatalog> {
         let mut device = self.load_verified_device(&devices)?;
         let record = devices
             .iter()
             .find(|record| record.device_id == device.identity().device_id)
             .ok_or("MLS device is not enrolled")?;
-        let packages = self.client.list_mls_packages_v2()?;
         self.publish_if_needed(&device, record, &packages)?;
         let mut pages = Vec::new();
         let mut issues = Vec::new();
         let mut changed = false;
-        let shared_pages = self.client.list_mls_pages_v2()?;
         let device_id = device.identity().device_id.clone();
         for shared in &shared_pages {
             let page_id = shared.page.page_id.clone();
@@ -207,7 +229,7 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
             pages,
             issues,
             devices,
-            members: self.client.list_members()?,
+            members,
         })
     }
 

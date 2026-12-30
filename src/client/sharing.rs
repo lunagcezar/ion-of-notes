@@ -1,6 +1,6 @@
 use super::*;
 use crate::collab::{Role, WorkspaceInvitation, WorkspaceInvitationInput};
-use crate::e2ee::catalog::EncryptedCatalogDelta;
+use crate::e2ee::catalog::{EncryptedCatalogDelta, EncryptedCatalogSnapshot};
 
 impl<A: RequestTransport> Client<A> {
     pub fn list_members(&mut self) -> Result<Vec<Member>, ClientError> {
@@ -49,6 +49,12 @@ impl<A: RequestTransport> Client<A> {
     ) -> Result<EncryptedCatalogDelta, ClientError> {
         let path = format!("/api/v2/e2ee/catalog?since={since}");
         let request = self.v2_request(Method::Get, path, None)?;
+        self.call_v2(request)
+    }
+
+    /// Fetch a consistent full encrypted catalog snapshot and matching cursor.
+    pub fn encrypted_catalog_snapshot(&mut self) -> Result<EncryptedCatalogSnapshot, ClientError> {
+        let request = self.v2_request(Method::Get, "/api/v2/e2ee/catalog/snapshot", None)?;
         self.call_v2(request)
     }
 

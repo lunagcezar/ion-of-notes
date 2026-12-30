@@ -666,6 +666,7 @@ Implemented v2 routes:
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/recovery` | read / update opaque recovery envelope |
 | `GET` / `PUT` | `/api/v2/e2ee/mode` | read / update workspace E2EE mode (owner for PUT) |
 | `GET` | `/api/v2/e2ee/catalog` | read incremental encrypted catalog delta |
+| `GET` | `/api/v2/e2ee/catalog/snapshot` | consistent encrypted catalog snapshot with matching cursor (spec 0683) |
 | `GET` | `/api/v2/e2ee/pages` | read encrypted page records |
 | `GET` / `PUT` / `DELETE` | `/api/v2/e2ee/pages/{id}` | read / update encrypted page blob |
 | `GET` / `POST` | `/api/v2/pages` | read / insert content |

@@ -1412,3 +1412,5 @@ versions from the same read transaction.
 - Spec 681. Make v2 mutations idempotent across endpoint failover and server restarts with durable `Idempotency-Key` response replay (R20-01).
 
 - Spec 682. Reconcile MLS pending saves without confirming a different draft and reconcile persisted pending saves on catalog refresh (R20-02/03).
+
+- Spec 683. Return a consistent encrypted catalog snapshot with its matching cursor and use it for full catalog loads (R20-04).

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0683. Add an atomic encrypted catalog snapshot endpoint that pairs accessible pages/shared pages/directory state with its exact cursor, and use it for full editor loads so concurrent peer writes are never skipped (R20-04).
+
 - Spec 0682. Reconcile MLS pending saves by content fingerprint, preserve newer drafts after a lost acknowledgement, and reconcile persisted pending saves during refresh after credential reopen (R20-02/03).
 
 - Spec 0681. Prevent duplicate mutations during endpoint failover: attach client `Idempotency-Key` headers to v2 mutations, replay stored responses across nodes/restarts, and restrict failover retries to reads or keyed mutations (R20-01).
