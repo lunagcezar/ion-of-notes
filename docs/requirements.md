@@ -1458,3 +1458,5 @@ versions from the same read transaction.
 - Spec 704. Publish verified package/archive pairs into immutable generations switched by one atomic current pointer so interruption never leaves divergent directory and archive versions (R21-06).
 
 - Spec 705. Record the tested artifact path and require a well-formed tested hash that matches the packaged artifact during manifest verification (R21-07).
+
+- Spec 706. Share one idempotency/mutation conformance contract across memory, SQLite and opt-in PostgreSQL adapters (roadmap 0706).

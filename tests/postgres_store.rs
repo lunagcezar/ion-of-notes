@@ -13,7 +13,48 @@ use ion_of_notes::cluster::{
 };
 use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Workspace, now_iso};
+use ion_of_notes::server::WorkspaceServer;
 use ion_of_notes::store::{ClusterCrdtChanges, ClusterDocumentStore, PostgresStore, SnapshotStore};
+
+#[test]
+fn postgres_mutation_conformance_when_configured() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    let store = PostgresStore::open(&url).expect("open");
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
+    client
+        .batch_execute(
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, cluster_event_sequences, cluster_events, cluster_event_publications, cluster_content_objects",
+        )
+        .expect("truncate");
+    drop(client);
+    let workspace = Workspace::seed("conformance-postgres");
+    let collab = CollabState::new();
+    store
+        .persist_snapshots(&workspace, &collab)
+        .expect("snapshot");
+    let open = || {
+        let store = PostgresStore::open(&url).expect("reopen");
+        let workspace = store.load_workspace().expect("load").expect("workspace");
+        let collab = store.load_collab().expect("load").expect("collab");
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server
+    };
+    let mut server = open();
+    let key = "5a9a1f3a-1e6a-4b5f-9c4a-000000000003";
+    let request =
+        common::idempotency::assert_idempotency_contract(&mut server, key, "Conformance postgres");
+    drop(server);
+    let mut reopened = open();
+    common::idempotency::assert_replay_after_restart(
+        &mut reopened,
+        &request,
+        "Conformance postgres",
+    );
+}
 
 #[test]
 fn postgres_roundtrip_when_configured() {

@@ -9,6 +9,7 @@
 #![allow(dead_code)]
 
 pub mod history_contract;
+pub mod idempotency;
 #[cfg(feature = "postgres")]
 pub mod postgres_interleaving;
 

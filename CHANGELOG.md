@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0706. Add a shared cross-adapter idempotency conformance suite for memory, SQLite and opt-in PostgreSQL (roadmap 0706).
+
 - Spec 0705. Record `tested_artifact_path`, validate tested hash format, and reject manifests whose declared tested artifact hash differs from the packaged artifact (R21-07).
 
 - Spec 0704. Publish package/archive pairs through immutable generations and one atomic current pointer, with a backup/rollback fallback and shared publisher used by all six packagers (R21-06).
