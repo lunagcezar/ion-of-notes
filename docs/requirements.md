@@ -1430,3 +1430,5 @@ versions from the same read transaction.
 - Spec 690. Bound MLS refresh checkpoint work to one baseline per refresh while preserving failure isolation (R20-11).
 
 - Spec 691. Document product support separately from technical verification and reconcile historical E2EE release-gate wording with spec 0670 (R20-14).
+
+- Spec 692. Keep server mutation contracts in `ion-server`, guard async coordinator/presentation boundaries, and re-evaluate `ion-storage` after R20 stabilization (R20-13).

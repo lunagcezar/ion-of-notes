@@ -3,5 +3,8 @@
 //! remains in the root crate until storage/sync boundaries stabilize.
 
 pub mod capabilities;
+pub mod mutation;
 pub mod openapi;
 pub mod policy;
+
+pub use mutation::{ClusterMutationIdentity, ClusterMutationOutcome};

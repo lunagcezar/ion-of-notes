@@ -266,6 +266,36 @@ fn server_contracts_are_in_the_ion_server_crate() {
     });
     let policy = std::fs::read_to_string(root.join("src/server/routes/policy.rs")).unwrap();
     assert!(policy.contains("ion_server::policy"));
+    let mutation = std::fs::read_to_string(root.join("crates/ion-server/src/mutation.rs")).unwrap();
+    assert!(mutation.contains("pub struct ClusterMutationIdentity"));
+    assert!(mutation.contains("pub struct ClusterMutationOutcome"));
+    let facade = std::fs::read_to_string(root.join("src/cluster/mutations.rs")).unwrap();
+    assert!(
+        facade.contains("pub use ion_server::{ClusterMutationIdentity, ClusterMutationOutcome}")
+    );
+}
+
+#[test]
+fn operation_coordinators_stay_separated_from_presentation() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for path in [
+        "src/ui/account_operations.rs",
+        "src/ui/workspace_operation.rs",
+        "src/ui/transition/coordinator.rs",
+    ] {
+        let source = std::fs::read_to_string(root.join(path)).unwrap();
+        assert!(
+            !source.contains("egui::") && !source.contains("eframe::"),
+            "{path} must not depend on presentation crates"
+        );
+    }
+    let editor = std::fs::read_to_string(root.join("src/ui/e2ee/editor.rs")).unwrap();
+    assert!(
+        !editor.contains("egui::Ui") && !editor.contains("render("),
+        "E2EE operation coordinator must not own rendering"
+    );
+    let view = std::fs::read_to_string(root.join("src/ui/e2ee/editor/view.rs")).unwrap();
+    assert!(view.contains("egui::Ui"), "E2EE rendering stays in view.rs");
 }
 
 #[test]

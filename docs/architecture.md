@@ -252,7 +252,7 @@ Workspace crates live beside the root package:
 crates/
   ion-contract/         transport-neutral request/response/envelope/error contracts (spec 0655)
   ion-client/           typed core client and request-based resource calls (spec 0657)
-  ion-server/           declarative v2 route policy, capabilities and OpenAPI generation (spec 0659)
+  ion-server/           declarative v2 route policy, capabilities, OpenAPI generation and mutation identity contract (specs 0659, 0692)
   ion-e2ee/             device identities, HPKE envelopes, MLS groups/checkpoints and encrypted content helpers (spec 0656)
   ion-model/            domain-only crate (serde/uuid/jiff/base64; no UI, store, server, crypto or async runtime)
     Cargo.toml
@@ -275,7 +275,7 @@ crates/
       collab.rs/catalog.rs/comment.rs/diff.rs/file.rs/image_asset.rs/index.rs/seed.rs/settings.rs/text_edit.rs/user.rs
   ion-control files: ion-contract/src/{lib,url}.rs, ion-e2ee/src/{lib,crypto,e2ee,sharing}.rs + e2ee/{checkpoint,managed}.rs,
   ion-client/src/{lib,retry,blocks,databases,e2ee,pages,templates,views}.rs,
-  ion-server/src/{lib,policy,capabilities,openapi}.rs
+  ion-server/src/{lib,policy,capabilities,openapi,mutation}.rs
 ```
 
 `src/model.rs` is a thin facade re-exporting both `ion-model` (domain data) and

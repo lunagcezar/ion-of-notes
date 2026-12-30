@@ -226,7 +226,7 @@ src/
     deployment.rs   deployment modes, resolver and runtime adapter validation
     events.rs   sequenced ClusterEventBus with bounded resume and subscriptions
     failure.rs   typed cluster failure phases and underlying causes
-    mutations.rs   retry identities and durable cluster mutation outcomes
+    mutations.rs   re-export of server-owned mutation identity/outcome contract
     postgres/
       content.rs   workspace content object storage
       database_time.rs   authoritative PostgreSQL clock helpers

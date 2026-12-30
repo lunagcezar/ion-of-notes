@@ -35,3 +35,14 @@ adapters implement those ports and share history validation in `src/store.rs`.
 - No adapter rewrite risk is introduced by this spec.
 - The architecture guard checks that ports stay free of UI/eframe/HTTP
   dependencies.
+
+## Amendment (spec 0692)
+
+After the R20 stabilization fixes (idempotent mutation responses, consistent
+catalog snapshots and shared persistence receipts), the persistence ports still
+reference root-owned `CollabState` and cluster coordination value types. The
+cluster mutation identity/outcome contract now lives in `ion-server` and is
+re-exported by `src/cluster/mutations.rs`; this is the first compiler-enforced
+step toward the boundary needed before extracting `ion-storage`. Extraction
+remains deferred until collaboration state and sync DTOs move behind a stable
+crate boundary; SQLite/PostgreSQL/Redis adapters stay in the root crate.

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0692. Move retryable mutation identity/outcome contracts into `ion-server`, guard coordinator versus presentation boundaries in architecture tests, and record the post-R20 `ion-storage` re-evaluation (R20-13).
+
 - Spec 0691. Reconcile release policy documentation: separate product support (spec 0670 decision with disclaimer) from technical verification (outstanding independent audit/drills), retire stale `/app` and Android-pending wording, and add historical supersession notes (R20-14).
 
 - Spec 0690. Replace per-page MLS refresh checkpoints with one baseline checkpoint plus replay of successful pages on failure, preserving isolation without quadratic checkpoint cost (R20-11).

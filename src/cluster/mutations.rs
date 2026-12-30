@@ -1,29 +1,7 @@
-//! Identities and durable outcomes for retryable cluster document mutations.
+//! Re-export of the server-owned mutation identity contract (spec 0692).
+//!
+//! The types live in `ion-server` so persistence adapters and server routes
+//! share one compiler-enforced contract; this module preserves the historical
+//! `crate::cluster::mutations` path.
 
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClusterMutationIdentity {
-    pub id: String,
-    pub member_id: String,
-    pub fingerprint: String,
-}
-
-impl ClusterMutationIdentity {
-    pub(crate) fn fingerprint(kind: &str, resource: &str, payload: &[u8]) -> String {
-        let mut digest = Sha256::new();
-        for part in [kind.as_bytes(), resource.as_bytes(), payload] {
-            digest.update((part.len() as u64).to_be_bytes());
-            digest.update(part);
-        }
-        format!("{:x}", digest.finalize())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ClusterMutationOutcome {
-    pub identity: ClusterMutationIdentity,
-    pub workspace_revision: u64,
-    pub collaboration_revision: u64,
-}
+pub use ion_server::{ClusterMutationIdentity, ClusterMutationOutcome};
