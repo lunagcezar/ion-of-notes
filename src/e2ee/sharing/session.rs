@@ -419,6 +419,18 @@ impl<'a, A: RequestTransport> SharingSession<'a, A> {
             .map(|(_, shared)| shared)
     }
 
+    /// Recover a stale device and open the updated page content for the caller.
+    pub fn recover_device_page(
+        &mut self,
+        page_id: &str,
+        device_id: &str,
+    ) -> SessionResult<(Page, MlsSharedPage)> {
+        let shared = self.recover_device(page_id, device_id)?;
+        let device = self.load_device()?;
+        let page = device.open_group_page(&shared.page)?;
+        Ok((page, shared))
+    }
+
     pub fn set_permission(
         &mut self,
         page: &Page,

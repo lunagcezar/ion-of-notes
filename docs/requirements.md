@@ -1420,3 +1420,5 @@ versions from the same read transaction.
 - Spec 685. Publish packages transactionally with verified manifest/checksum/archive identity and reuse Android skip-build APKs without deleting them (R20-06/07).
 
 - Spec 686. Keep the official server smoke aligned with the v2 version-header contract (R20-08).
+
+- Spec 687. Expose MLS delayed-device recovery actions in the desktop encrypted editor and track recovery through page refresh (R20-09).

@@ -98,6 +98,7 @@ enum Outcome {
         removed_pages: Vec<String>,
     },
     Saved(Entry),
+    Recovered(Entry),
     SharingEnrollment {
         member_id: String,
         device: Result<(String, String), Failure>,
@@ -422,6 +423,28 @@ impl IonOfNotesApp {
                 });
             }
             Intent::Permission(change) => self.update_encrypted_permission(change),
+            Intent::RecoverDevice { page_id, device_id } => {
+                if !self.encrypted_pages_verified()
+                    || self.e2ee.editor.job.is_some()
+                    || self.e2ee.editor.dirty()
+                    || self.e2ee.editor.error.is_some()
+                {
+                    return;
+                }
+                let input = SessionInputs::new(self);
+                let generation = self.e2ee.editor.edit_generation;
+                self.run_editor_job(true, generation, move |client| {
+                    let (page, saved) = input
+                        .sharing(client)
+                        .recover_device_page(&page_id, &device_id)
+                        .map_err(Failure::sharing)?;
+                    Ok(Outcome::Recovered(Entry::managed(
+                        page,
+                        saved,
+                        &input.member,
+                    )))
+                });
+            }
             Intent::Refresh => self.refresh_encrypted_pages(ctx.input(|input| input.time), true),
             Intent::Save | Intent::None => {
                 self.save_encrypted_editor(ctx, matches!(intent, Intent::Save))
@@ -669,6 +692,23 @@ impl IonOfNotesApp {
                     if draft_unchanged {
                         self.e2ee.editor.dirty_since = None;
                     }
+                }
+            }
+            Ok(Outcome::Recovered(saved)) => {
+                if let Some(pages) = self.e2ee.editor.pages.as_mut()
+                    && let Some(entry) = pages.get_mut(self.e2ee.editor.selected)
+                {
+                    entry.remote = saved.page.clone();
+                    entry.page = saved.page;
+                    entry.revision = saved.revision;
+                    entry.group = saved.group;
+                    entry.access = saved.access;
+                    let page_id = entry.page.id.clone();
+                    self.e2ee
+                        .editor
+                        .issues
+                        .retain(|issue| issue.page_id != page_id);
+                    self.e2ee.editor.next_refresh = 0.;
                 }
             }
             Ok(Outcome::SharingEnrollment { member_id, device }) => {

@@ -425,10 +425,12 @@ fn mls_history_retention_marks_stale_device_for_recovery_and_readmits_it() {
     );
 
     let mut client = Client::with_token(client.into_inner(), owner.clone());
-    let recovered = SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
-        .recover_device(PAGE, &recipient_device)
-        .expect("explicit device recovery");
+    let (recovered_page, recovered) =
+        SharingSession::new(&mut client, &owner_store, WORKSPACE, "m-owner")
+            .recover_device_page(PAGE, &recipient_device)
+            .expect("explicit device recovery");
     assert!(recovered.group.devices.contains(&recipient_device));
+    assert_eq!(recovered_page.title, page.title);
 
     let mut client = Client::with_token(client.into_inner(), editor);
     let mut reader = SharingSession::new(&mut client, &editor_store, WORKSPACE, "m-editor");

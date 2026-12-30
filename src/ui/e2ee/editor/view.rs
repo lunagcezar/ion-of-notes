@@ -1,7 +1,7 @@
 //! Page list and text fields for the decrypted desktop projection.
 
 use crate::collab::Access;
-use crate::e2ee::sharing::PermissionChange;
+use crate::e2ee::sharing::{EncryptedPageState, PermissionChange};
 use crate::i18n::{t, ui_text};
 use crate::model::{Block, BlockKind, Page};
 use crate::ui::commands::Command;
@@ -36,6 +36,16 @@ impl Editor {
                     }
                     for issue in &self.issues {
                         ui.label(format!("{}: {}", issue.page_id, issue.message));
+                        if issue.state == EncryptedPageState::AwaitingEnrollment
+                            && ui
+                                .add_enabled(
+                                    self.job.is_none(),
+                                    egui::Button::new(ui_text("Request recovery")),
+                                )
+                                .clicked()
+                        {
+                            intent = Intent::Enable;
+                        }
                     }
                     if !unlocked && !shared_access {
                         ui.label(ui_text("Unlock this workspace to open encrypted pages."));
@@ -116,9 +126,14 @@ impl Editor {
                         return;
                     }
                     if self.access_open
-                        && let Some(change) = self.render_access(ui)
+                        && let Some(action) = self.render_access(ui)
                     {
-                        intent = Intent::Permission(change);
+                        intent = match action {
+                            AccessAction::Permission(change) => Intent::Permission(change),
+                            AccessAction::RecoverDevice { page_id, device_id } => {
+                                Intent::RecoverDevice { page_id, device_id }
+                            }
+                        };
                     }
                     let conflicted = matches!(self.error, Some(Failure::Conflict));
                     let now = ui.input(|input| input.time);
@@ -214,7 +229,7 @@ impl Editor {
         intent
     }
 
-    fn render_access(&mut self, ui: &mut egui::Ui) -> Option<PermissionChange> {
+    fn render_access(&mut self, ui: &mut egui::Ui) -> Option<AccessAction> {
         let entry = self.pages.as_ref()?.get(self.selected)?;
         ui.heading(ui_text("Encrypted page access"));
         if let Some(group) = &entry.group {
@@ -262,7 +277,35 @@ impl Editor {
                     ui_text("Rotate page keys")
                 };
                 if ui.add_enabled(!busy, egui::Button::new(label)).clicked() {
-                    intent = Some(PermissionChange::Reconcile);
+                    intent = Some(AccessAction::Permission(PermissionChange::Reconcile));
+                }
+                for device_id in group.devices.iter().filter(|id| {
+                    !self.devices.iter().any(|device| {
+                        device.device_id == **id
+                            && device.is_trusted()
+                            && self
+                                .members
+                                .iter()
+                                .any(|member| member.id == device.member_id)
+                    })
+                }) {
+                    let label = self
+                        .devices
+                        .iter()
+                        .find(|device| device.device_id == *device_id)
+                        .map_or(device_id.as_str(), |device| device.label.as_str());
+                    ui.horizontal(|ui| {
+                        ui.label(label);
+                        if ui
+                            .add_enabled(!busy, egui::Button::new(ui_text("Recover device")))
+                            .clicked()
+                        {
+                            intent = Some(AccessAction::RecoverDevice {
+                                page_id: entry.page.id.clone(),
+                                device_id: device_id.clone(),
+                            });
+                        }
+                    });
                 }
             }
             let selected = self
@@ -307,10 +350,10 @@ impl Editor {
                 .clicked()
                 && let Some(recipient) = self.recipient.clone()
             {
-                intent = Some(PermissionChange::Set {
+                intent = Some(AccessAction::Permission(PermissionChange::Set {
                     member_id: recipient,
                     access: self.access.unwrap_or(Access::View),
-                });
+                }));
             }
         });
         intent
@@ -326,10 +369,16 @@ fn access_label(access: Access) -> String {
     })
 }
 
+enum AccessAction {
+    Permission(PermissionChange),
+    RecoverDevice { page_id: String, device_id: String },
+}
+
 pub(in crate::ui) enum Intent {
     None,
     Enable,
     Permission(PermissionChange),
+    RecoverDevice { page_id: String, device_id: String },
     Refresh,
     Save,
 }
