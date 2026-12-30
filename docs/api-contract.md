@@ -307,8 +307,15 @@ A different request with the same key and member returns `409 conflict`.
 Authentication still applies on every retry. Responses are stored in memory
 and durably in the existing `cluster_mutations` table for SQLite/PostgreSQL so
 another endpoint or a restart can replay them (specs 0429 and 0681). The
-remote transport only fails over on transport errors or 502/503/504 for GET
-requests or mutations carrying an idempotency key.
+in-memory cache is bounded by default to 1024 entries / 8 MiB with a 24-hour
+retention window; the durable receipt window is the same retention period and
+expired receipts are rejected and pruned (spec 0702). Deployment can configure
+`ION_OF_NOTES_IDEMPOTENCY_CACHE_ENTRIES`,
+`ION_OF_NOTES_IDEMPOTENCY_CACHE_BYTES` and
+`ION_OF_NOTES_IDEMPOTENCY_RETENTION_SECS`; retries older than the retention
+window are treated as new operations. The remote transport only fails over on
+transport errors or 502/503/504 for GET requests or mutations carrying an
+idempotency key.
 | `WS` | `/ws/workspace/{id}?ticket=` | Real-time co-editing frames |
 
 ### 7.1 Auth and permissions (decided)

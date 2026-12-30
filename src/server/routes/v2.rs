@@ -293,19 +293,42 @@ impl WorkspaceServer {
         identity: &ClusterMutationIdentity,
     ) -> std::io::Result<Option<crate::store::StoredIdempotentResponse>> {
         let key = Self::idempotent_response_key(&self.workspace.settings.id, identity);
-        if let Ok(map) = self.runtime.idempotent_responses.lock()
-            && let Some(stored) = map.get(&key)
+        if let Ok(mut cache) = self.runtime.idempotent_responses.lock()
+            && let Some(stored) = cache.get(&key, std::time::Instant::now())
         {
-            return Ok(Some(stored.clone()));
+            return Ok(Some(stored));
         }
         let Some(store) = self.persistence.snapshot_store.as_ref() else {
             return Ok(None);
         };
-        store.load_idempotent_response(
+        let Some(stored) = store.load_idempotent_response(
             &self.workspace.settings.id,
             &identity.member_id,
             &identity.id,
-        )
+        )?
+        else {
+            return Ok(None);
+        };
+        let retention = self
+            .runtime
+            .idempotent_responses
+            .lock()
+            .map(|cache| cache.retention().as_secs())
+            .unwrap_or(crate::server::DEFAULT_IDEMPOTENCY_RETENTION_SECS);
+        if stored.created_at != 0
+            && crate::server::unix_seconds().saturating_sub(stored.created_at) > retention
+        {
+            let _ = store.delete_idempotent_response(
+                &self.workspace.settings.id,
+                &identity.member_id,
+                &identity.id,
+            );
+            return Ok(None);
+        }
+        if let Ok(mut cache) = self.runtime.idempotent_responses.lock() {
+            cache.insert(key, stored.clone(), std::time::Instant::now());
+        }
+        Ok(Some(stored))
     }
 
     fn remember_idempotent_response(
@@ -317,6 +340,7 @@ impl WorkspaceServer {
             fingerprint: identity.fingerprint.clone(),
             status: response.status,
             body: response.body.clone(),
+            created_at: crate::server::unix_seconds(),
         };
         if let Some(store) = self.persistence.snapshot_store.as_ref() {
             store.store_idempotent_response(
@@ -327,8 +351,16 @@ impl WorkspaceServer {
             )?;
         }
         let key = Self::idempotent_response_key(&self.workspace.settings.id, identity);
-        if let Ok(mut map) = self.runtime.idempotent_responses.lock() {
-            map.insert(key, stored);
+        if let Ok(mut cache) = self.runtime.idempotent_responses.lock() {
+            cache.insert(key, stored, std::time::Instant::now());
+        }
+        let writes = self
+            .runtime
+            .idempotent_writes_since_prune
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            + 1;
+        if writes.is_multiple_of(crate::server::IDEMPOTENCY_PRUNE_INTERVAL) {
+            let _ = self.prune_idempotent_responses();
         }
         Ok(())
     }

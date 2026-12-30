@@ -374,9 +374,8 @@ struct Runtime {
     session_cache: std::sync::Mutex<SessionCache>,
     realtime_tickets: std::sync::Mutex<TicketStore>,
     media_tickets: std::sync::Mutex<MediaTicketStore>,
-    idempotent_responses: std::sync::Mutex<
-        std::collections::BTreeMap<String, crate::store::StoredIdempotentResponse>,
-    >,
+    idempotent_responses: std::sync::Mutex<IdempotencyCache>,
+    idempotent_writes_since_prune: std::sync::atomic::AtomicU64,
 }
 
 /// Bounded, short-lived cache of resolved bearer sessions (spec-145).
@@ -446,6 +445,170 @@ impl TicketStore {
         self.entries.clear();
         self.order.clear();
     }
+}
+
+const DEFAULT_IDEMPOTENCY_CACHE_ENTRIES: usize = 1024;
+const DEFAULT_IDEMPOTENCY_CACHE_BYTES: usize = 8 * 1024 * 1024;
+const DEFAULT_IDEMPOTENCY_RETENTION_SECS: u64 = 24 * 60 * 60;
+pub(super) const IDEMPOTENCY_PRUNE_INTERVAL: u64 = 64;
+
+struct IdempotencyCacheEntry {
+    stored: crate::store::StoredIdempotentResponse,
+    inserted_at: std::time::Instant,
+    bytes: usize,
+}
+
+struct IdempotencyCache {
+    entries: std::collections::BTreeMap<String, IdempotencyCacheEntry>,
+    order: std::collections::VecDeque<String>,
+    bytes: usize,
+    max_entries: usize,
+    max_bytes: usize,
+    retention: Duration,
+    evictions: u64,
+    expired: u64,
+}
+
+/// Observable bounds and activity of the in-memory idempotency response cache
+/// (spec 0702).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IdempotencyCacheStats {
+    pub entries: usize,
+    pub bytes: usize,
+    pub max_entries: usize,
+    pub max_bytes: usize,
+    pub retention_secs: u64,
+    pub evictions: u64,
+    pub expired: u64,
+}
+
+impl IdempotencyCache {
+    fn new() -> Self {
+        Self {
+            entries: std::collections::BTreeMap::new(),
+            order: std::collections::VecDeque::new(),
+            bytes: 0,
+            max_entries: DEFAULT_IDEMPOTENCY_CACHE_ENTRIES,
+            max_bytes: DEFAULT_IDEMPOTENCY_CACHE_BYTES,
+            retention: Duration::from_secs(DEFAULT_IDEMPOTENCY_RETENTION_SECS),
+            evictions: 0,
+            expired: 0,
+        }
+    }
+
+    fn configure(&mut self, max_entries: usize, max_bytes: usize, retention: Duration) {
+        self.max_entries = max_entries.max(1);
+        self.max_bytes = max_bytes.max(1);
+        self.retention = retention;
+        self.purge_expired(std::time::Instant::now());
+        while self.entries.len() > self.max_entries
+            || (self.bytes > self.max_bytes && self.entries.len() > 1)
+        {
+            self.evict_oldest();
+        }
+    }
+
+    fn retention(&self) -> Duration {
+        self.retention
+    }
+
+    fn entry_bytes(stored: &crate::store::StoredIdempotentResponse) -> usize {
+        stored.body.len() + stored.fingerprint.len() + 64
+    }
+
+    fn remove(&mut self, key: &str) -> Option<IdempotencyCacheEntry> {
+        let entry = self.entries.remove(key)?;
+        self.bytes = self.bytes.saturating_sub(entry.bytes);
+        self.order.retain(|item| item != key);
+        Some(entry)
+    }
+
+    fn evict_oldest(&mut self) {
+        while let Some(key) = self.order.pop_front() {
+            if let Some(entry) = self.entries.remove(&key) {
+                self.bytes = self.bytes.saturating_sub(entry.bytes);
+                self.evictions = self.evictions.saturating_add(1);
+                return;
+            }
+        }
+    }
+
+    fn purge_expired(&mut self, now: std::time::Instant) {
+        let retention = self.retention;
+        let mut expired_keys = Vec::new();
+        for (key, entry) in &self.entries {
+            if now.duration_since(entry.inserted_at) >= retention {
+                expired_keys.push(key.clone());
+            }
+        }
+        for key in expired_keys {
+            self.remove(&key);
+            self.expired = self.expired.saturating_add(1);
+        }
+    }
+
+    fn get(
+        &mut self,
+        key: &str,
+        now: std::time::Instant,
+    ) -> Option<crate::store::StoredIdempotentResponse> {
+        let retention = self.retention;
+        let expired = self
+            .entries
+            .get(key)
+            .is_some_and(|entry| now.duration_since(entry.inserted_at) >= retention);
+        if expired {
+            self.remove(key);
+            self.expired = self.expired.saturating_add(1);
+            return None;
+        }
+        self.entries.get(key).map(|entry| entry.stored.clone())
+    }
+
+    fn insert(
+        &mut self,
+        key: String,
+        stored: crate::store::StoredIdempotentResponse,
+        now: std::time::Instant,
+    ) {
+        self.purge_expired(now);
+        self.remove(&key);
+        let bytes = Self::entry_bytes(&stored);
+        while self.entries.len() >= self.max_entries
+            || (self.bytes.saturating_add(bytes) > self.max_bytes && !self.entries.is_empty())
+        {
+            self.evict_oldest();
+        }
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.order.push_back(key.clone());
+        self.entries.insert(
+            key,
+            IdempotencyCacheEntry {
+                stored,
+                inserted_at: now,
+                bytes,
+            },
+        );
+    }
+
+    fn stats(&self) -> IdempotencyCacheStats {
+        IdempotencyCacheStats {
+            entries: self.entries.len(),
+            bytes: self.bytes,
+            max_entries: self.max_entries,
+            max_bytes: self.max_bytes,
+            retention_secs: self.retention.as_secs(),
+            evictions: self.evictions,
+            expired: self.expired,
+        }
+    }
+}
+
+pub(super) fn unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
 }
 
 /// Short-lived reusable media tickets (spec-352).
@@ -700,7 +863,8 @@ impl WorkspaceServer {
                 session_cache: std::sync::Mutex::new(SessionCache::new()),
                 realtime_tickets: std::sync::Mutex::new(TicketStore::new()),
                 media_tickets: std::sync::Mutex::new(MediaTicketStore::new()),
-                idempotent_responses: std::sync::Mutex::new(std::collections::BTreeMap::new()),
+                idempotent_responses: std::sync::Mutex::new(IdempotencyCache::new()),
+                idempotent_writes_since_prune: std::sync::atomic::AtomicU64::new(0),
             },
             webhooks: services::WebhookService::new(),
             notification_emails: None,
@@ -1038,6 +1202,52 @@ impl WorkspaceServer {
             let excess = self.runtime.request_log.len() - self.runtime.request_log_cap;
             self.runtime.request_log.drain(0..excess);
         }
+    }
+
+    /// Configure the bounded in-memory idempotency cache and durable receipt
+    /// retention window (spec 0702).
+    pub fn configure_idempotency_cache(
+        &mut self,
+        max_entries: usize,
+        max_bytes: usize,
+        retention: Duration,
+    ) {
+        if let Ok(mut cache) = self.runtime.idempotent_responses.lock() {
+            cache.configure(max_entries, max_bytes, retention);
+        }
+    }
+
+    /// Current idempotency cache bounds and counters for metrics/tests.
+    pub fn idempotency_cache_stats(&self) -> IdempotencyCacheStats {
+        self.runtime
+            .idempotent_responses
+            .lock()
+            .map(|cache| cache.stats())
+            .unwrap_or(IdempotencyCacheStats {
+                entries: 0,
+                bytes: 0,
+                max_entries: 0,
+                max_bytes: 0,
+                retention_secs: 0,
+                evictions: 0,
+                expired: 0,
+            })
+    }
+
+    /// Remove durable idempotency receipts older than the configured retention
+    /// window and return the number removed (spec 0702).
+    pub fn prune_idempotent_responses(&self) -> std::io::Result<usize> {
+        let Some(store) = self.persistence.snapshot_store.as_ref() else {
+            return Ok(0);
+        };
+        let retention = self
+            .runtime
+            .idempotent_responses
+            .lock()
+            .map(|cache| cache.retention().as_secs())
+            .unwrap_or(DEFAULT_IDEMPOTENCY_RETENTION_SECS);
+        let cutoff = unix_seconds().saturating_sub(retention);
+        store.prune_idempotent_responses(&self.workspace.settings.id, cutoff)
     }
 
     /// Replace the login-attempt budget (tests and deployment configuration).

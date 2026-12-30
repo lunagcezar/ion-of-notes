@@ -373,8 +373,43 @@ pub(crate) fn compose_http_server(database: Option<PathBuf>) -> io::Result<Works
         crate::cluster::RuntimeDatabase::JsonFiles => build_server()?,
     };
     configure_redis(&mut server, resolved.redis_url.as_deref())?;
+    configure_idempotency_cache(&mut server, &vars)?;
     server.validate_readiness()?;
     Ok(server)
+}
+
+fn configure_idempotency_cache(
+    server: &mut WorkspaceServer,
+    vars: &std::collections::BTreeMap<String, String>,
+) -> io::Result<()> {
+    let parse = |name: &str| -> io::Result<Option<u64>> {
+        vars.get(name)
+            .map(|value| {
+                value.parse::<u64>().map_err(|_| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("{name} must be a non-negative integer"),
+                    )
+                })
+            })
+            .transpose()
+    };
+    let entries = parse("ION_OF_NOTES_IDEMPOTENCY_CACHE_ENTRIES")?;
+    let bytes = parse("ION_OF_NOTES_IDEMPOTENCY_CACHE_BYTES")?;
+    let retention = parse("ION_OF_NOTES_IDEMPOTENCY_RETENTION_SECS")?;
+    if entries.is_none() && bytes.is_none() && retention.is_none() {
+        return Ok(());
+    }
+    let stats = server.idempotency_cache_stats();
+    let entries = entries
+        .map(|value| usize::try_from(value).unwrap_or(usize::MAX))
+        .unwrap_or(stats.max_entries);
+    let bytes = bytes
+        .map(|value| usize::try_from(value).unwrap_or(usize::MAX))
+        .unwrap_or(stats.max_bytes);
+    let retention = std::time::Duration::from_secs(retention.unwrap_or(stats.retention_secs));
+    server.configure_idempotency_cache(entries, bytes, retention);
+    Ok(())
 }
 
 fn invalid_configuration(errors: Vec<crate::cluster::DeploymentError>) -> io::Error {

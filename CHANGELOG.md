@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0702. Bound idempotency responses by entries/bytes/TTL, enforce and prune durable receipt retention with SQLite/PostgreSQL support, expose cache metrics, and document/configure the retry window (R21-08).
+
 - Spec 0701. Apply minimal multi-range character diffs during REST-to-CRDT snapshot reseeds, preserving offline middle edits across changes at both ends and Unicode boundaries (R21-05).
 
 - Spec 0700. Unify idempotency identity across in-memory and durable adapters, rejecting the same operation id with a different payload as 409 while retaining fingerprint-checked replay (R21-04).

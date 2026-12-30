@@ -47,6 +47,7 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
     let snapshot = tokio::task::spawn_blocking(move || {
         let server = server.lock_or_log();
         let stats = server.webhook_stats();
+        let idempotency = server.idempotency_cache_stats();
         let recovery = server.cluster_recovery_metrics();
         (
             stats.pending,
@@ -61,6 +62,7 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
             server.upload_usage(),
             server.upload_quota_remaining(),
             server.async_persistence_failures(),
+            idempotency,
             recovery,
         )
     })
@@ -79,6 +81,7 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
         upload_bytes,
         upload_free,
         async_persistence_failures,
+        idempotency,
         recovery,
     ) = snapshot.unwrap_or((
         0,
@@ -93,6 +96,7 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
         0,
         0,
         0,
+        crate::server::IdempotencyCacheStats::default(),
         crate::cluster::RecoveryMetrics::default(),
     ));
     let body = format!(
@@ -144,6 +148,27 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
          # HELP ion_of_notes_async_persistence_failures_total Background writes that failed.\n\
          # TYPE ion_of_notes_async_persistence_failures_total counter\n\
          ion_of_notes_async_persistence_failures_total {async_persistence_failures}\n\
+         # HELP ion_of_notes_idempotency_cache_entries In-memory idempotency response cache entries.\n\
+         # TYPE ion_of_notes_idempotency_cache_entries gauge\n\
+         ion_of_notes_idempotency_cache_entries {idempotency_entries}\n\
+         # HELP ion_of_notes_idempotency_cache_bytes In-memory idempotency response cache bytes.\n\
+         # TYPE ion_of_notes_idempotency_cache_bytes gauge\n\
+         ion_of_notes_idempotency_cache_bytes {idempotency_bytes}\n\
+         # HELP ion_of_notes_idempotency_cache_max_entries Configured entry budget.\n\
+         # TYPE ion_of_notes_idempotency_cache_max_entries gauge\n\
+         ion_of_notes_idempotency_cache_max_entries {idempotency_max_entries}\n\
+         # HELP ion_of_notes_idempotency_cache_max_bytes Configured byte budget.\n\
+         # TYPE ion_of_notes_idempotency_cache_max_bytes gauge\n\
+         ion_of_notes_idempotency_cache_max_bytes {idempotency_max_bytes}\n\
+         # HELP ion_of_notes_idempotency_cache_retention_seconds Configured receipt retention.\n\
+         # TYPE ion_of_notes_idempotency_cache_retention_seconds gauge\n\
+         ion_of_notes_idempotency_cache_retention_seconds {idempotency_retention}\n\
+         # HELP ion_of_notes_idempotency_cache_evictions_total Cache entries evicted by bounds.\n\
+         # TYPE ion_of_notes_idempotency_cache_evictions_total counter\n\
+         ion_of_notes_idempotency_cache_evictions_total {idempotency_evictions}\n\
+         # HELP ion_of_notes_idempotency_cache_expired_total Cache entries expired by retention.\n\
+         # TYPE ion_of_notes_idempotency_cache_expired_total counter\n\
+         ion_of_notes_idempotency_cache_expired_total {idempotency_expired}\n\
          # HELP ion_of_notes_cluster_reseed_applied_total Authoritative collaborative reseeds applied.\n\
          # TYPE ion_of_notes_cluster_reseed_applied_total counter\n\
          ion_of_notes_cluster_reseed_applied_total {reseed_applied}\n\
@@ -174,6 +199,13 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Response {
          # HELP ion_of_notes_cluster_recovery_outstanding Outstanding cluster recoveries.\n\
          # TYPE ion_of_notes_cluster_recovery_outstanding gauge\n\
          ion_of_notes_cluster_recovery_outstanding {recovery_outstanding}\n",
+        idempotency_entries = idempotency.entries,
+        idempotency_bytes = idempotency.bytes,
+        idempotency_max_entries = idempotency.max_entries,
+        idempotency_max_bytes = idempotency.max_bytes,
+        idempotency_retention = idempotency.retention_secs,
+        idempotency_evictions = idempotency.evictions,
+        idempotency_expired = idempotency.expired,
         poisoned = crate::lock::POISONED_LOCKS.load(Ordering::Relaxed),
         reseed_applied = recovery.authoritative_reseed_applications,
         reseed_missing = recovery.missing_reseed_updates,

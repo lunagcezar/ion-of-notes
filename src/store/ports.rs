@@ -42,6 +42,9 @@ pub struct StoredIdempotentResponse {
     pub fingerprint: String,
     pub status: u16,
     pub body: String,
+    /// Unix timestamp when this receipt was recorded; zero for legacy rows.
+    #[serde(default)]
+    pub created_at: u64,
 }
 
 /// Atomic snapshot port for adapters that can commit both documents together.
@@ -149,6 +152,28 @@ pub trait SnapshotStore: Send + Sync {
     ) -> io::Result<()> {
         let _ = (workspace_id, member_id, mutation_id, response);
         Ok(())
+    }
+
+    /// Delete one expired durable idempotency receipt (spec 0702).
+    fn delete_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<()> {
+        let _ = (workspace_id, member_id, mutation_id);
+        Ok(())
+    }
+
+    /// Delete durable idempotency receipts older than the retention cutoff
+    /// and return how many rows were removed (spec 0702).
+    fn prune_idempotent_responses(
+        &self,
+        workspace_id: &str,
+        older_than_unix: u64,
+    ) -> io::Result<usize> {
+        let _ = (workspace_id, older_than_unix);
+        Ok(0)
     }
 }
 

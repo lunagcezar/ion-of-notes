@@ -1450,3 +1450,5 @@ versions from the same read transaction.
 - Spec 700. Use one idempotency identity (workspace, member, operation id) in memory and durable adapters and return 409 when an existing operation id is reused with a different payload (R21-04).
 
 - Spec 701. Reconcile REST snapshot reseeds with a minimal multi-range character diff so offline middle edits keep their position across changes at both ends (R21-05).
+
+- Spec 702. Bound the in-memory idempotency response cache by entries, bytes and retention, enforce and prune durable receipt retention, and expose cache/retention metrics and environment configuration (R21-08).

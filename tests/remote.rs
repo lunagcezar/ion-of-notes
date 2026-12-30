@@ -1104,6 +1104,126 @@ fn idempotency_key_reused_with_different_payload_conflicts_after_restart() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn idempotency_cache_bounds_and_durable_retention_are_explicit() {
+    use ion_of_notes::cluster::ClusterMutationIdentity;
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
+    use ion_of_notes::store::StoredIdempotentResponse;
+
+    let mut memory = WorkspaceServer::new(Workspace::seed("idempotency-bounds"));
+    memory.configure_idempotency_cache(2, 4096, Duration::from_secs(3600));
+    for index in 0..3 {
+        let key = format!("2a1b8e31-6f3e-4d8b-9a9f-00000000000{index}");
+        let request = ApiRequest::new(
+            Method::Post,
+            "/api/v2/pages",
+            Some(serde_json::json!({"title": format!("Bounded {index}"), "icon": ""}).to_string()),
+        )
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("Idempotency-Key", &key);
+        assert_eq!(memory.handle(&request).status, 201);
+    }
+    let stats = memory.idempotency_cache_stats();
+    assert_eq!(stats.entries, 2);
+    assert_eq!(stats.max_entries, 2);
+    assert_eq!(stats.max_bytes, 4096);
+    assert!(stats.bytes <= stats.max_bytes);
+    assert!(stats.evictions >= 1);
+    assert_eq!(stats.retention_secs, 3600);
+
+    let dir = common::temp_dir("idempotency-retention");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("idempotency-retention");
+    let collab = CollabState::new();
+    let store = SqliteStore::open(&db).expect("store");
+    store
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let mut server = WorkspaceServer::with_stores(
+        workspace.clone(),
+        collab.clone(),
+        store.clone(),
+        store.clone(),
+    );
+    server.use_snapshot_store(store.clone());
+    server.configure_idempotency_cache(8, 4096, Duration::from_secs(60));
+    let owner = server.collab.owner_id();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+
+    let old_key = "2a1b8e31-6f3e-4d8b-9a9f-000000000099";
+    let old_body =
+        serde_json::json!({"title": "Expired receipt must not replay", "icon": ""}).to_string();
+    let old_fingerprint = ClusterMutationIdentity::fingerprint(
+        Method::Post.as_str(),
+        "/api/v2/pages",
+        old_body.as_bytes(),
+    );
+    store
+        .store_idempotent_response(
+            &workspace.settings.id,
+            &owner,
+            old_key,
+            &StoredIdempotentResponse {
+                fingerprint: old_fingerprint,
+                status: 201,
+                body: r#"{"data":"stale receipt","error":null}"#.into(),
+                created_at: now.saturating_sub(3600),
+            },
+        )
+        .unwrap();
+    let old_request = ApiRequest::new(Method::Post, "/api/v2/pages", Some(old_body))
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("Idempotency-Key", old_key);
+    let executed = server.handle(&old_request);
+    assert_eq!(executed.status, 201, "{}", executed.body);
+    assert!(
+        server
+            .workspace
+            .pages
+            .iter()
+            .any(|page| page.title == "Expired receipt must not replay")
+    );
+
+    let old_receipt = StoredIdempotentResponse {
+        fingerprint: "old".into(),
+        status: 201,
+        body: "{}".into(),
+        created_at: now.saturating_sub(3600),
+    };
+    store
+        .store_idempotent_response(&workspace.settings.id, &owner, "old-id", &old_receipt)
+        .unwrap();
+    let recent_key = "2a1b8e31-6f3e-4d8b-9a9f-000000000098";
+    let recent = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Recent receipt", "icon": ""}).to_string()),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", recent_key);
+    assert_eq!(server.handle(&recent).status, 201);
+    assert_eq!(server.prune_idempotent_responses().unwrap(), 1);
+    assert!(
+        store
+            .load_idempotent_response(&workspace.settings.id, &owner, "old-id")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        store
+            .load_idempotent_response(&workspace.settings.id, &owner, recent_key)
+            .unwrap()
+            .is_some()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn websocket_uses_the_shared_failover_endpoint_pool() {
     let workspace = Workspace::seed("failover-websocket");

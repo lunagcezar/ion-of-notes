@@ -1888,6 +1888,41 @@ impl SnapshotStore for SqliteStore {
             Ok(())
         })
     }
+
+    fn delete_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<()> {
+        let key = format!("idempotent:{mutation_id}");
+        self.with_connection(|connection| {
+            connection.execute(
+                "DELETE FROM cluster_mutations
+                 WHERE workspace_id = ?1 AND member_id = ?2 AND mutation_id = ?3",
+                params![workspace_id, member_id, key],
+            )?;
+            Ok(())
+        })
+    }
+
+    fn prune_idempotent_responses(
+        &self,
+        workspace_id: &str,
+        older_than_unix: u64,
+    ) -> io::Result<usize> {
+        let cutoff = i64::try_from(older_than_unix).unwrap_or(i64::MAX);
+        self.with_connection(|connection| {
+            connection.execute(
+                "DELETE FROM cluster_mutations
+                 WHERE workspace_id = ?1
+                   AND mutation_id LIKE 'idempotent:%'
+                   AND CAST(json_extract(outcome_json, '$.created_at') AS INTEGER) > 0
+                   AND CAST(json_extract(outcome_json, '$.created_at') AS INTEGER) < ?2",
+                params![workspace_id, cutoff],
+            )
+        })
+    }
 }
 
 impl ClusterDocumentStore for SqliteStore {
