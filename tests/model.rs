@@ -908,6 +908,42 @@ fn text_diff_preserves_common_segments_and_unicode() {
 }
 
 #[test]
+fn text_diff_bounds_work_on_large_unicode_replacements() {
+    use ion_of_notes::model::TextEdit;
+
+    let old = format!("Pré {} fin", "😀".repeat(12_000));
+    let inserted = "界".repeat(12_000);
+    let new = format!("Pré {inserted} fin");
+    assert_eq!(
+        TextEdit::diff_between(&old, &new),
+        vec![TextEdit {
+            at: 4,
+            delete: 12_000,
+            insert: inserted,
+        }]
+    );
+
+    let middle = "interior 😀 ".repeat(8_000);
+    let old = format!("x{middle}y");
+    let new = format!("X{middle}Y");
+    assert_eq!(
+        TextEdit::diff_between(&old, &new),
+        vec![
+            TextEdit {
+                at: 0,
+                delete: 1,
+                insert: "X".into()
+            },
+            TextEdit {
+                at: 1 + middle.chars().count(),
+                delete: 1,
+                insert: "Y".into()
+            },
+        ]
+    );
+}
+
+#[test]
 fn text_edits_rebase_comment_anchors_in_every_direction() {
     use ion_of_notes::model::{
         CommentAnchor, TextEdit, rebase_comment_anchor, rebase_comments_for_block,

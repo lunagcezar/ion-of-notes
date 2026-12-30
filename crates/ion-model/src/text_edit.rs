@@ -62,17 +62,27 @@ impl TextEdit {
         })
     }
 
-    /// Derive a minimal sequence of character edits between two strings,
-    /// preserving unchanged substrings in the middle (spec 0701).
+    /// Derive character edits between two strings. A bounded Myers search
+    /// preserves unchanged middle runs in ordinary edits (spec 0701). Changes
+    /// outside the search budget replace the changed interval in one edit.
     pub fn diff_between(old: &str, new: &str) -> Vec<Self> {
-        if old == new {
+        let Some(replacement) = Self::between(old, new) else {
             return Vec::new();
+        };
+        if replacement.delete == 0 || replacement.insert.is_empty() {
+            return vec![replacement];
         }
-        let old_chars: Vec<char> = old.chars().collect();
-        let new_chars: Vec<char> = new.chars().collect();
-        let ops = shortest_edit(&old_chars, &new_chars);
+        let old_chars: Vec<char> = old
+            .chars()
+            .skip(replacement.at)
+            .take(replacement.delete)
+            .collect();
+        let new_chars: Vec<char> = replacement.insert.chars().collect();
+        let Some(ops) = shortest_edit(&old_chars, &new_chars) else {
+            return vec![replacement];
+        };
         let mut edits = Vec::new();
-        let mut old_pos = 0usize;
+        let mut old_pos = replacement.at;
         let mut pending: Option<Self> = None;
         let flush = |edits: &mut Vec<Self>, pending: &mut Option<Self>| {
             if let Some(edit) = pending.take() {
@@ -120,10 +130,17 @@ enum DiffOp {
     Insert(char),
 }
 
-fn shortest_edit(old: &[char], new: &[char]) -> Vec<DiffOp> {
+// The search trace stores at most 257 rows of 514 offsets (about 1 MiB
+// with 64-bit offsets), independently of the size of the changed interval.
+const MAX_EDIT_DISTANCE: usize = 256;
+
+fn shortest_edit(old: &[char], new: &[char]) -> Option<Vec<DiffOp>> {
+    if old.len().abs_diff(new.len()) > MAX_EDIT_DISTANCE {
+        return None;
+    }
     let n = old.len() as isize;
     let m = new.len() as isize;
-    let max = (n + m) as usize;
+    let max = (old.len() + new.len()).min(MAX_EDIT_DISTANCE);
     let offset = max as isize;
     let mut v = vec![0isize; 2 * max + 2];
     let mut trace = Vec::new();
@@ -144,12 +161,12 @@ fn shortest_edit(old: &[char], new: &[char]) -> Vec<DiffOp> {
             }
             v[idx] = x;
             if x >= n && y >= m {
-                return backtrack(&trace, old, new, d, offset);
+                return Some(backtrack(&trace, old, new, d, offset));
             }
             k += 2;
         }
     }
-    Vec::new()
+    None
 }
 
 fn backtrack(

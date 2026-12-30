@@ -1467,6 +1467,7 @@ versions from the same read transaction.
 
 - Spec 709. Surface encrypted entry conflict/stale/recovery state in editor and accessibility status while preserving drafts and conflict resolution actions (roadmap 0709).
 - Spec 713. Locking an encrypted workspace with an unresolved draft conflict preserves both versions and asks the user to resolve the conflict.
+- Spec 714. Bound text reconciliation search memory while preserving small multi-range edits and the shared edges of larger replacements.
 
 - Spec 710. Re-evaluate storage boundaries after R21 and defer `ion-storage` extraction until transactional mutation, revision, retention and conformance contracts stabilize (roadmap 0710).
 

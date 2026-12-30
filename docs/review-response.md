@@ -749,3 +749,4 @@ specs are implemented sequentially with one local commit per spec.
 | Finding | Spec | Result | Evidence |
 | --- | --- | --- | --- |
 | R22-01 locking can overwrite an unresolved encrypted edit | [0713](../spec/spec-0713-conflict-safe-encrypted-workspace-locking.md) | Fixed | Desktop conflict test clicks Lock workspace after comparison, then checks the remote revision and both titles before resolving explicitly |
+| R22-02 Myers trace grows quadratically on large replacements | [0714](../spec/spec-0714-bounded-crdt-text-reconciliation.md) | Fixed | Large Unicode replacement passes under the same process memory cap that aborted before the fix; multi-range CRDT tests preserve offline ordering |
