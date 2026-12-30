@@ -1422,3 +1422,5 @@ versions from the same read transaction.
 - Spec 686. Keep the official server smoke aligned with the v2 version-header contract (R20-08).
 
 - Spec 687. Expose MLS delayed-device recovery actions in the desktop encrypted editor and track recovery through page refresh (R20-09).
+
+- Spec 688. Expose the E2EE editor projection, status, conflicts, read-only access and recovery actions to TalkBack (R20-12).

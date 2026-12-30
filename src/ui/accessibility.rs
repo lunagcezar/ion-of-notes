@@ -21,6 +21,7 @@ use crate::ui::constants::{
     DIALOG_INSET, ROW_HEIGHT, SETTINGS_CONTENT_PADDING, SETTINGS_MAX_HEIGHT, SETTINGS_MAX_WIDTH,
     SETTINGS_RAIL_WIDTH, SIDEBAR_WIDTH, SPACE_8, SPACE_16, SPACE_24, TITLE_BAR_HEIGHT,
 };
+use crate::ui::e2ee::editor::Intent as EncryptedIntent;
 
 use super::app::IonOfNotesApp;
 use super::dialogs::SETTINGS_NAV;
@@ -69,6 +70,18 @@ enum Target {
     ServerAction(ServerCommand),
     Block { page_id: String, block_id: String },
     Todo(String),
+    OpenEncryptionSettings,
+    EncryptedEnable,
+    EncryptedRefresh,
+    EncryptedNewPage,
+    EncryptedSelectPage(String),
+    EncryptedAddBlock { page_id: String },
+    EncryptedSave,
+    EncryptedTitle { page_id: String },
+    EncryptedBlock { page_id: String, block_id: String },
+    EncryptedConflictSaveNew,
+    EncryptedConflictReload,
+    EncryptedRecoverDevice { page_id: String, device_id: String },
 }
 
 struct ActionSpec<'a> {
@@ -511,6 +524,111 @@ impl IonOfNotesApp {
                 }
                 commands.push(Command::ToggleTodo(block_id));
             }
+            (Action::Click, Target::OpenEncryptionSettings) => {
+                commands.push(Command::OpenE2eeSettings);
+            }
+            (Action::Click, Target::EncryptedEnable) => {
+                self.apply_encrypted_editor_intent(EncryptedIntent::Enable, ctx);
+                ctx.request_repaint();
+                return true;
+            }
+            (Action::Click, Target::EncryptedRefresh) => {
+                let now = ctx.input(|input| input.time);
+                self.refresh_encrypted_pages(now, true);
+                ctx.request_repaint();
+                return true;
+            }
+            (Action::Click, Target::EncryptedNewPage) => {
+                let now = ctx.input(|input| input.time);
+                let created = self.e2ee.editor.new_accessibility_page(now);
+                if created {
+                    ctx.request_repaint();
+                }
+                return created;
+            }
+            (Action::Click, Target::EncryptedSelectPage(page_id)) => {
+                let selected = self.e2ee.editor.select_accessibility_page(&page_id);
+                if selected {
+                    ctx.request_repaint();
+                }
+                return selected;
+            }
+            (Action::Click, Target::EncryptedAddBlock { page_id }) => {
+                let now = ctx.input(|input| input.time);
+                let added = self.e2ee.editor.append_accessibility_block(&page_id, now);
+                if added {
+                    ctx.request_repaint();
+                }
+                return added;
+            }
+            (Action::Click, Target::EncryptedSave) => {
+                self.apply_encrypted_editor_intent(EncryptedIntent::Save, ctx);
+                ctx.request_repaint();
+                return true;
+            }
+            (Action::Click, Target::EncryptedConflictSaveNew) => {
+                let now = ctx.input(|input| input.time);
+                self.e2ee.editor.save_conflict_draft_as_new_page(now);
+                ctx.request_repaint();
+                return true;
+            }
+            (Action::Click, Target::EncryptedConflictReload) => {
+                self.e2ee.editor.reload_conflict_remote_version();
+                ctx.request_repaint();
+                return true;
+            }
+            (Action::Click, Target::EncryptedRecoverDevice { page_id, device_id }) => {
+                self.apply_encrypted_editor_intent(
+                    EncryptedIntent::RecoverDevice { page_id, device_id },
+                    ctx,
+                );
+                ctx.request_repaint();
+                return true;
+            }
+            (Action::Click, Target::EncryptedTitle { page_id }) => {
+                let id = egui::Id::unique(("encrypted_title", &page_id));
+                ctx.memory_mut(|memory| memory.request_focus(id));
+                #[cfg(target_os = "android")]
+                crate::android::request_keyboard();
+                ctx.request_repaint();
+                return true;
+            }
+            (Action::SetValue, Target::EncryptedTitle { page_id }) => {
+                let Some(ActionData::Value(text)) = &request.data else {
+                    return false;
+                };
+                let now = ctx.input(|input| input.time);
+                let changed = self
+                    .e2ee
+                    .editor
+                    .set_accessibility_text(&page_id, None, text, now);
+                if changed {
+                    ctx.request_repaint();
+                }
+                return changed;
+            }
+            (Action::Click, Target::EncryptedBlock { page_id, block_id }) => {
+                let id = egui::Id::unique(("encrypted_block", page_id.as_str(), &block_id));
+                ctx.memory_mut(|memory| memory.request_focus(id));
+                #[cfg(target_os = "android")]
+                crate::android::request_keyboard();
+                ctx.request_repaint();
+                return true;
+            }
+            (Action::SetValue, Target::EncryptedBlock { page_id, block_id }) => {
+                let Some(ActionData::Value(text)) = &request.data else {
+                    return false;
+                };
+                let now = ctx.input(|input| input.time);
+                let changed =
+                    self.e2ee
+                        .editor
+                        .set_accessibility_text(&page_id, Some(&block_id), text, now);
+                if changed {
+                    ctx.request_repaint();
+                }
+                return changed;
+            }
             _ => return false,
         }
         if commands.is_empty() {
@@ -854,6 +972,9 @@ impl IonOfNotesApp {
     }
 
     fn accessibility_main(&self, tree: &mut TreeBuilder, content: Rect) -> NodeId {
+        if self.workspace.settings.content_mode == crate::model::WorkspaceContentMode::E2ee {
+            return self.accessibility_encrypted_main(tree, content);
+        }
         let left = content.left()
             + if self.sidebar_open {
                 SIDEBAR_WIDTH
@@ -1097,6 +1218,446 @@ impl IonOfNotesApp {
                 .find(|(candidate, _)| *candidate == id)
             {
                 node.set_read_only();
+                node.set_disabled();
+            }
+            children.push(id);
+        }
+        tree.container("main", Role::Document, rect, Some("Page content"), children)
+    }
+
+    fn accessibility_encrypted_main(&self, tree: &mut TreeBuilder, content: Rect) -> NodeId {
+        let left = content.left()
+            + if self.sidebar_open {
+                SIDEBAR_WIDTH
+            } else {
+                0.0
+            };
+        let rect = Rect::from_min_max(
+            Pos2::new(left, content.top() + TITLE_BAR_HEIGHT),
+            content.max,
+        );
+        let column_left = left + 48.0;
+        let column_width = (rect.width() - 96.0).clamp(200.0, 760.0);
+        let projection = self.e2ee.editor.accessibility_projection(
+            self.e2ee.unlocked(),
+            self.e2ee.shared_access,
+            self.encrypted_pages_verified(),
+        );
+        let mut children = Vec::new();
+        let status_rect = Rect::from_min_size(
+            Pos2::new(column_left, rect.top() + 24.0),
+            egui::vec2(column_width, 24.0),
+        );
+        let status_id = tree.node(
+            "main.status",
+            Role::Status,
+            status_rect,
+            Some(&projection.status),
+            None,
+            Some("Encrypted save status"),
+        );
+        if let Some((_, node)) = tree
+            .nodes
+            .iter_mut()
+            .find(|(candidate, _)| *candidate == status_id)
+        {
+            node.set_live(Live::Polite);
+        }
+        children.push(status_id);
+        let mut y = rect.top() + 64.0;
+        if !projection.unlocked && !projection.shared_access {
+            children.push(tree.node(
+                "main.encrypted.locked",
+                Role::Label,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 32.0)),
+                Some(&crate::i18n::ui_text(
+                    "Unlock this workspace to open encrypted pages.",
+                )),
+                None,
+                None,
+            ));
+            y += 48.0;
+            children.push(tree.action(
+                "main.encrypted.open_settings",
+                Role::Button,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(220.0, ROW_HEIGHT)),
+                &crate::i18n::ui_text("Open encryption settings"),
+                None,
+                Target::OpenEncryptionSettings,
+            ));
+            y += ROW_HEIGHT + SPACE_8;
+            if projection.job_active {
+                let id = tree.node(
+                    "main.encrypted.enable",
+                    Role::Button,
+                    Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(260.0, ROW_HEIGHT)),
+                    Some(&crate::i18n::ui_text("Enable shared encrypted pages")),
+                    None,
+                    None,
+                );
+                if let Some((_, node)) = tree
+                    .nodes
+                    .iter_mut()
+                    .find(|(candidate, _)| *candidate == id)
+                {
+                    node.set_disabled();
+                }
+                children.push(id);
+            } else {
+                children.push(tree.action(
+                    "main.encrypted.enable",
+                    Role::Button,
+                    Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(260.0, ROW_HEIGHT)),
+                    &crate::i18n::ui_text("Enable shared encrypted pages"),
+                    None,
+                    Target::EncryptedEnable,
+                ));
+            }
+            return tree.container("main", Role::Document, rect, Some("Page content"), children);
+        }
+        if !projection.verified {
+            children.push(tree.node(
+                "main.encrypted.unverified",
+                Role::Label,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 32.0)),
+                Some(&crate::i18n::ui_text(
+                    "Waiting for trusted device confirmation.",
+                )),
+                None,
+                None,
+            ));
+            return tree.container("main", Role::Document, rect, Some("Page content"), children);
+        }
+        let mut x = column_left;
+        if !projection.job_active {
+            children.push(tree.action(
+                "main.encrypted.refresh",
+                Role::Button,
+                Rect::from_min_size(Pos2::new(x, y), egui::vec2(180.0, ROW_HEIGHT)),
+                &crate::i18n::ui_text("Refresh encrypted pages"),
+                None,
+                Target::EncryptedRefresh,
+            ));
+        } else {
+            let id = tree.node(
+                "main.encrypted.refresh",
+                Role::Button,
+                Rect::from_min_size(Pos2::new(x, y), egui::vec2(180.0, ROW_HEIGHT)),
+                Some(&crate::i18n::ui_text("Refresh encrypted pages")),
+                None,
+                None,
+            );
+            if let Some((_, node)) = tree
+                .nodes
+                .iter_mut()
+                .find(|(candidate, _)| *candidate == id)
+            {
+                node.set_disabled();
+            }
+            children.push(id);
+        }
+        x += 188.0;
+        if projection.unlocked
+            && !projection.dirty
+            && !projection.job_active
+            && !projection.page_list.is_empty()
+        {
+            children.push(tree.action(
+                "main.encrypted.new_page",
+                Role::Button,
+                Rect::from_min_size(Pos2::new(x, y), egui::vec2(180.0, ROW_HEIGHT)),
+                &crate::i18n::ui_text("New encrypted page"),
+                None,
+                Target::EncryptedNewPage,
+            ));
+        }
+        y += ROW_HEIGHT + SPACE_16;
+        if projection.page_list.is_empty() {
+            children.push(tree.node(
+                "main.encrypted.empty",
+                Role::Label,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 24.0)),
+                Some(&crate::i18n::ui_text("No encrypted pages yet")),
+                None,
+                None,
+            ));
+            y += 32.0;
+        } else {
+            children.push(tree.node(
+                "main.encrypted.pages",
+                Role::Heading,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 24.0)),
+                Some("Encrypted pages"),
+                None,
+                None,
+            ));
+            y += 28.0;
+            for (id, title) in &projection.page_list {
+                let selected = projection
+                    .selected
+                    .as_ref()
+                    .is_some_and(|page| &page.id == id);
+                let node_id = tree.action(
+                    &format!("main.encrypted.page.{id}"),
+                    Role::Button,
+                    Rect::from_min_size(
+                        Pos2::new(column_left, y),
+                        egui::vec2(column_width, ROW_HEIGHT),
+                    ),
+                    title,
+                    None,
+                    Target::EncryptedSelectPage(id.clone()),
+                );
+                if let Some((_, node)) = tree
+                    .nodes
+                    .iter_mut()
+                    .find(|(candidate, _)| *candidate == node_id)
+                {
+                    node.set_selected(selected);
+                }
+                children.push(node_id);
+                y += ROW_HEIGHT + 4.0;
+            }
+            y += SPACE_8;
+        }
+        if let Some(page) = &projection.selected {
+            if !page.editable {
+                children.push(tree.node(
+                    "main.encrypted.readonly",
+                    Role::Label,
+                    Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 24.0)),
+                    Some(&crate::i18n::ui_text("Read-only encrypted access")),
+                    None,
+                    None,
+                ));
+                y += 32.0;
+            }
+            let title_rect =
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 44.0));
+            let title_id = if page.editable {
+                tree.action_with(
+                    ActionSpec {
+                        key: "main.encrypted.title",
+                        role: Role::TextInput,
+                        rect: title_rect,
+                        label: &crate::i18n::ui_text("Encrypted page title"),
+                        description: Some("Double tap to edit"),
+                        target: Target::EncryptedTitle {
+                            page_id: page.id.clone(),
+                        },
+                    },
+                    &[Action::Click, Action::SetValue],
+                )
+            } else {
+                tree.node(
+                    "main.encrypted.title",
+                    Role::Heading,
+                    title_rect,
+                    Some(&page.title),
+                    None,
+                    Some("Read-only encrypted page"),
+                )
+            };
+            if let Some((_, node)) = tree
+                .nodes
+                .iter_mut()
+                .find(|(candidate, _)| *candidate == title_id)
+            {
+                if page.editable {
+                    node.set_value(page.title.as_str());
+                } else {
+                    node.set_read_only();
+                    node.set_disabled();
+                }
+            }
+            children.push(title_id);
+            y += 56.0;
+            for block in &page.blocks {
+                let height = 40.0;
+                let block_rect = Rect::from_min_size(
+                    Pos2::new(column_left, y),
+                    egui::vec2(column_width, height),
+                );
+                y += height + SPACE_8;
+                if block.kind == crate::model::BlockKind::Divider {
+                    children.push(tree.node(
+                        &format!("main.encrypted.block.{}.{}", page.id, block.id),
+                        Role::Label,
+                        block_rect,
+                        Some("Divider"),
+                        None,
+                        None,
+                    ));
+                    continue;
+                }
+                let label = format!("{} block", block.kind.label());
+                let block_id = if page.editable {
+                    tree.action_with(
+                        ActionSpec {
+                            key: &format!("main.encrypted.block.{}.{}", page.id, block.id),
+                            role: Role::MultilineTextInput,
+                            rect: block_rect,
+                            label: &label,
+                            description: Some("Double tap to edit"),
+                            target: Target::EncryptedBlock {
+                                page_id: page.id.clone(),
+                                block_id: block.id.clone(),
+                            },
+                        },
+                        &[Action::Click, Action::SetValue],
+                    )
+                } else {
+                    tree.node(
+                        &format!("main.encrypted.block.{}.{}", page.id, block.id),
+                        Role::MultilineTextInput,
+                        block_rect,
+                        Some(&label),
+                        Some(block.text.as_str()),
+                        Some("Read-only encrypted block"),
+                    )
+                };
+                if let Some((_, node)) = tree
+                    .nodes
+                    .iter_mut()
+                    .find(|(candidate, _)| *candidate == block_id)
+                {
+                    if page.editable {
+                        node.set_value(block.text.as_str());
+                    } else {
+                        node.set_read_only();
+                        node.set_disabled();
+                    }
+                }
+                children.push(block_id);
+            }
+            if page.editable {
+                children.push(tree.action(
+                    "main.encrypted.add_block",
+                    Role::Button,
+                    Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(160.0, ROW_HEIGHT)),
+                    &crate::i18n::ui_text("Add text block"),
+                    None,
+                    Target::EncryptedAddBlock {
+                        page_id: page.id.clone(),
+                    },
+                ));
+                y += ROW_HEIGHT + SPACE_8;
+            }
+        }
+        if !projection.issues.is_empty() {
+            children.push(tree.node(
+                "main.encrypted.issues",
+                Role::Heading,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 24.0)),
+                Some("Encrypted page issues"),
+                None,
+                None,
+            ));
+            y += 28.0;
+            for issue in &projection.issues {
+                children.push(tree.node(
+                    &format!("main.encrypted.issue.{}", issue.page_id),
+                    Role::Label,
+                    Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 32.0)),
+                    Some(&format!("{}: {}", issue.page_id, issue.message)),
+                    None,
+                    None,
+                ));
+                y += 36.0;
+                if issue.state == crate::e2ee::sharing::EncryptedPageState::AwaitingEnrollment
+                    && !projection.job_active
+                {
+                    children.push(tree.action(
+                        &format!("main.encrypted.request_recovery.{}", issue.page_id),
+                        Role::Button,
+                        Rect::from_min_size(
+                            Pos2::new(column_left, y),
+                            egui::vec2(160.0, ROW_HEIGHT),
+                        ),
+                        &crate::i18n::ui_text("Request recovery"),
+                        None,
+                        Target::EncryptedEnable,
+                    ));
+                    y += ROW_HEIGHT + SPACE_8;
+                }
+            }
+        }
+        if let Some(page) = &projection.selected
+            && page.access == crate::collab::Access::Full
+            && !page.stale_devices.is_empty()
+        {
+            for (device_id, label) in &page.stale_devices {
+                children.push(tree.action(
+                    &format!("main.encrypted.recover.{device_id}"),
+                    Role::Button,
+                    Rect::from_min_size(
+                        Pos2::new(column_left, y),
+                        egui::vec2(column_width, ROW_HEIGHT),
+                    ),
+                    &format!("{}: {}", label, crate::i18n::ui_text("Recover device")),
+                    None,
+                    Target::EncryptedRecoverDevice {
+                        page_id: page.id.clone(),
+                        device_id: device_id.clone(),
+                    },
+                ));
+                y += ROW_HEIGHT + SPACE_8;
+            }
+        }
+        if projection.conflict {
+            children.push(tree.node(
+                "main.encrypted.conflict",
+                Role::Heading,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 28.0)),
+                Some(&crate::i18n::ui_text("Resolve encrypted page conflict")),
+                None,
+                None,
+            ));
+            y += 36.0;
+            children.push(tree.action(
+                "main.encrypted.conflict_save_new",
+                Role::Button,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(200.0, ROW_HEIGHT)),
+                &crate::i18n::ui_text("Save draft as new page"),
+                None,
+                Target::EncryptedConflictSaveNew,
+            ));
+            children.push(tree.action(
+                "main.encrypted.conflict_reload",
+                Role::Button,
+                Rect::from_min_size(
+                    Pos2::new(column_left + 208.0, y),
+                    egui::vec2(200.0, ROW_HEIGHT),
+                ),
+                &crate::i18n::ui_text("Reload remote version"),
+                None,
+                Target::EncryptedConflictReload,
+            ));
+            y += ROW_HEIGHT + SPACE_8;
+        }
+        if projection.dirty && !projection.job_active {
+            children.push(tree.action(
+                "main.encrypted.save",
+                Role::Button,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(180.0, ROW_HEIGHT)),
+                &crate::i18n::ui_text("Save encrypted page"),
+                None,
+                Target::EncryptedSave,
+            ));
+        } else {
+            let id = tree.node(
+                "main.encrypted.save",
+                Role::Button,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(180.0, ROW_HEIGHT)),
+                Some(&crate::i18n::ui_text("Save encrypted page")),
+                None,
+                None,
+            );
+            if let Some((_, node)) = tree
+                .nodes
+                .iter_mut()
+                .find(|(candidate, _)| *candidate == id)
+            {
                 node.set_disabled();
             }
             children.push(id);

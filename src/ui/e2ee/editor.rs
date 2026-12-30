@@ -18,8 +18,8 @@ use crate::e2ee::sharing::{
 };
 use crate::i18n::ui_text;
 use crate::model::{
-    DeviceRecord, EncryptedE2eePageInput, Page, decrypt_workspace_pages, derive_page_key,
-    encrypt_page_content,
+    Block, BlockKind, DeviceRecord, EncryptedE2eePageInput, Page, decrypt_workspace_pages,
+    derive_page_key, encrypt_page_content,
 };
 
 use crate::ui::app::IonOfNotesApp;
@@ -162,6 +162,212 @@ pub(in crate::ui) struct Editor {
 }
 
 impl Editor {
+    pub(in crate::ui) fn accessibility_projection(
+        &self,
+        unlocked: bool,
+        shared_access: bool,
+        verified: bool,
+    ) -> EncryptedEditorAccessibility {
+        let page_list = self
+            .pages
+            .as_ref()
+            .map(|pages| {
+                pages
+                    .iter()
+                    .map(|entry| {
+                        let title = if entry.page.title.trim().is_empty() {
+                            crate::i18n::t("untitled")
+                        } else {
+                            entry.page.title.clone()
+                        };
+                        (entry.page.id.clone(), title)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let selected = self
+            .pages
+            .as_ref()
+            .and_then(|pages| pages.get(self.selected))
+            .map(|entry| {
+                let stale_devices = entry
+                    .group
+                    .as_ref()
+                    .map(|group| {
+                        group
+                            .devices
+                            .iter()
+                            .filter(|id| {
+                                !self.devices.iter().any(|device| {
+                                    device.device_id == **id
+                                        && device.is_trusted()
+                                        && self
+                                            .members
+                                            .iter()
+                                            .any(|member| member.id == device.member_id)
+                                })
+                            })
+                            .map(|id| {
+                                let label = self
+                                    .devices
+                                    .iter()
+                                    .find(|device| device.device_id == *id)
+                                    .map_or(id.as_str(), |device| device.label.as_str())
+                                    .to_string();
+                                (id.clone(), label)
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                EncryptedAccessibilityPage {
+                    id: entry.page.id.clone(),
+                    title: entry.page.title.clone(),
+                    blocks: entry
+                        .page
+                        .blocks
+                        .iter()
+                        .map(|block| EncryptedAccessibilityBlock {
+                            id: block.id.clone(),
+                            kind: block.kind,
+                            text: block.plain_text(),
+                        })
+                        .collect(),
+                    editable: entry.access.can_write() && entry.page.editable(),
+                    access: entry.access,
+                    stale_devices,
+                }
+            });
+        let error = self.error();
+        let status = if let Some(error) = &error {
+            error.clone()
+        } else if self.pending_write() {
+            ui_text("Saving encrypted page")
+        } else if self.dirty() {
+            ui_text("Unsaved encrypted changes")
+        } else if self.job.is_some() {
+            ui_text("Updating encrypted pages")
+        } else {
+            ui_text("All encrypted changes saved")
+        };
+        EncryptedEditorAccessibility {
+            unlocked,
+            shared_access,
+            verified,
+            page_list,
+            selected,
+            issues: self.issues.clone(),
+            status,
+            dirty: self.dirty(),
+            conflict: matches!(self.error, Some(Failure::Conflict)),
+            job_active: self.job.is_some(),
+        }
+    }
+
+    pub(in crate::ui) fn select_accessibility_page(&mut self, page_id: &str) -> bool {
+        let Some(index) = self
+            .pages
+            .as_ref()
+            .and_then(|pages| pages.iter().position(|entry| entry.page.id == page_id))
+        else {
+            return false;
+        };
+        if self.selected != index {
+            self.selected = index;
+            self.recipient = None;
+            self.access_open = false;
+        }
+        true
+    }
+
+    pub(in crate::ui) fn new_accessibility_page(&mut self, now: f64) -> bool {
+        if self.dirty() || self.job.is_some() {
+            return false;
+        }
+        let Some(pages) = &mut self.pages else {
+            return false;
+        };
+        let page = Page::new(uuid::Uuid::new_v4().to_string(), "", "");
+        self.selected = pages.len();
+        pages.push(Entry::draft(page));
+        self.dirty_since = Some(now);
+        self.edit_generation = self.edit_generation.wrapping_add(1);
+        true
+    }
+
+    pub(in crate::ui) fn append_accessibility_block(&mut self, page_id: &str, now: f64) -> bool {
+        let Some(entry) = self
+            .pages
+            .as_mut()
+            .and_then(|pages| pages.iter_mut().find(|entry| entry.page.id == page_id))
+        else {
+            return false;
+        };
+        if !entry.access.can_write() || !entry.page.editable() {
+            return false;
+        }
+        entry.page.blocks.push(Block::new(
+            uuid::Uuid::new_v4().to_string(),
+            BlockKind::Paragraph,
+            "",
+        ));
+        self.dirty_since = Some(now);
+        self.edit_generation = self.edit_generation.wrapping_add(1);
+        true
+    }
+
+    pub(in crate::ui) fn set_accessibility_text(
+        &mut self,
+        page_id: &str,
+        block_id: Option<&str>,
+        text: &str,
+        now: f64,
+    ) -> bool {
+        let Some(entry) = self
+            .pages
+            .as_mut()
+            .and_then(|pages| pages.iter_mut().find(|entry| entry.page.id == page_id))
+        else {
+            return false;
+        };
+        if !entry.access.can_write() || !entry.page.editable() {
+            return false;
+        }
+        let changed = match block_id {
+            None => {
+                if entry.page.title == text {
+                    false
+                } else {
+                    entry.page.title = text.to_string();
+                    true
+                }
+            }
+            Some(block_id) => {
+                let Some(block) = entry
+                    .page
+                    .blocks
+                    .iter_mut()
+                    .find(|block| block.id == block_id)
+                else {
+                    return false;
+                };
+                if block.plain_text() == text {
+                    false
+                } else {
+                    block.apply_plain_text(text.to_string());
+                    true
+                }
+            }
+        };
+        if changed {
+            self.dirty_since = Some(now);
+            self.edit_generation = self.edit_generation.wrapping_add(1);
+            if !matches!(self.error, Some(Failure::Conflict)) {
+                self.error = None;
+            }
+        }
+        changed
+    }
+
     pub(in crate::ui) fn dirty(&self) -> bool {
         self.dirty_since.is_some()
     }
@@ -208,6 +414,34 @@ impl Editor {
         self.conflict_compare = false;
         self.confirm_reload = false;
     }
+}
+
+pub(in crate::ui) struct EncryptedAccessibilityBlock {
+    pub id: String,
+    pub kind: BlockKind,
+    pub text: String,
+}
+
+pub(in crate::ui) struct EncryptedAccessibilityPage {
+    pub id: String,
+    pub title: String,
+    pub blocks: Vec<EncryptedAccessibilityBlock>,
+    pub editable: bool,
+    pub access: Access,
+    pub stale_devices: Vec<(String, String)>,
+}
+
+pub(in crate::ui) struct EncryptedEditorAccessibility {
+    pub unlocked: bool,
+    pub shared_access: bool,
+    pub verified: bool,
+    pub page_list: Vec<(String, String)>,
+    pub selected: Option<EncryptedAccessibilityPage>,
+    pub issues: Vec<SharedPageIssue>,
+    pub status: String,
+    pub dirty: bool,
+    pub conflict: bool,
+    pub job_active: bool,
 }
 
 struct SessionInputs {

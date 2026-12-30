@@ -401,3 +401,136 @@ fn accessibility_onboarding_and_first_run_dialogs_are_named_and_actionable() {
     );
     let _ = std::fs::remove_dir_all(profile);
 }
+
+#[test]
+fn accessibility_represents_encrypted_editor_projection_and_actions() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::initialize_e2ee_workspace;
+    use ion_of_notes::model::{
+        Block, BlockKind, EncryptedE2eePageInput, Page, derive_page_key, encrypt_page_content,
+    };
+    use std::sync::Arc;
+
+    let mut workspace = Workspace::default();
+    workspace.settings.id = "accessibility-e2ee".into();
+    workspace.settings.onboarding_completed = true;
+    let credentials: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    let mut client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let setup = initialize_e2ee_workspace(
+        &mut client,
+        "accessibility-e2ee",
+        "m-owner",
+        credentials.as_ref(),
+    )
+    .unwrap();
+    let mut page = Page::new("encrypted-page", "Encrypted initial title", "");
+    page.blocks = vec![Block::new(
+        "encrypted-block",
+        BlockKind::Paragraph,
+        "Encrypted body text",
+    )];
+    let page_key =
+        derive_page_key(&setup.content_key, "accessibility-e2ee", "encrypted-page").unwrap();
+    client
+        .put_e2ee_page_v2(
+            "encrypted-page",
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&page, &page_key, "accessibility-e2ee").unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    let mut locked_page = Page::new("locked-encrypted", "Locked encrypted page", "");
+    locked_page.locked = true;
+    locked_page.blocks = vec![Block::new(
+        "locked-encrypted-block",
+        BlockKind::Paragraph,
+        "Locked encrypted body",
+    )];
+    let locked_key =
+        derive_page_key(&setup.content_key, "accessibility-e2ee", "locked-encrypted").unwrap();
+    client
+        .put_e2ee_page_v2(
+            "locked-encrypted",
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&locked_page, &locked_key, "accessibility-e2ee")
+                    .unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    let workspace = client.workspace().unwrap();
+    let ctx = egui::Context::default();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut app = IonOfNotesApp::with_client(&creation, None, client, workspace);
+    app.set_e2ee_credential_store(credentials);
+    for _ in 0..10 {
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1320.0, 900.0),
+                )),
+                time: Some(1.0),
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+    }
+    let tree_update = tree(&app);
+    assert_interactive_nodes_named(&tree_update);
+    find_label(&tree_update, Role::Status, "All encrypted changes saved");
+    find_value(&tree_update, Role::TextInput, "Encrypted initial title");
+    let block_id = find_value(
+        &tree_update,
+        Role::MultilineTextInput,
+        "Encrypted body text",
+    );
+    assert!(app.apply_accessibility_action(
+        &set_value(block_id, "Encrypted updated body"),
+        CONTENT,
+        1.0,
+        &ctx
+    ));
+    let updated = tree(&app);
+    find_value(&updated, Role::MultilineTextInput, "Encrypted updated body");
+    assert!(
+        updated.nodes.iter().any(|(_, node)| {
+            node.role() == Role::Status
+                && node
+                    .label()
+                    .is_some_and(|label| label.contains("Unsaved encrypted changes"))
+        }),
+        "encrypted dirty status must be exposed"
+    );
+    find_label(&updated, Role::Button, "Save encrypted page");
+
+    let locked_tab = find_label(&updated, Role::Button, "Locked encrypted page").0;
+    assert!(app.apply_accessibility_action(&click(locked_tab), CONTENT, 1.0, &ctx));
+    let locked_tree = tree(&app);
+    find_label(&locked_tree, Role::Label, "Read-only encrypted access");
+    let locked_block = find_value(
+        &locked_tree,
+        Role::MultilineTextInput,
+        "Locked encrypted body",
+    );
+    let locked_node = &locked_tree
+        .nodes
+        .iter()
+        .find(|(id, _)| *id == locked_block)
+        .unwrap()
+        .1;
+    assert!(locked_node.is_read_only());
+    assert!(!locked_node.supports_action(Action::SetValue));
+    assert!(!app.apply_accessibility_action(
+        &set_value(locked_block, "should not change"),
+        CONTENT,
+        1.0,
+        &ctx
+    ));
+}
