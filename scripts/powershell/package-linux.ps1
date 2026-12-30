@@ -68,10 +68,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'archive creation failed' }
     & python3 (Join-Path $root 'scripts/package_manifest.py') verify --out $stage --archive $archiveTmp
     if ($LASTEXITCODE -ne 0) { throw 'package verification failed' }
-    if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
-    Move-Item -LiteralPath $stage -Destination $out
+    & python3 (Join-Path $root 'scripts/package_publish.py') --package $stage --archive-temp $archiveTmp --output-dir $out --archive $archive
+    if ($LASTEXITCODE -ne 0) { throw 'package publication failed' }
     $stage = $null
-    Move-Item -LiteralPath $archiveTmp -Destination $archive -Force
     $archiveTmp = $null
     Write-Host "package directory: $out"
     Write-Host "archive: $archive"

@@ -231,6 +231,176 @@ fn package_manifest_verifies_directory_and_archive_identity() {
     fs::remove_dir_all(temp).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn package_publication_uses_one_generation_pointer_and_preserves_previous_on_failure() {
+    use std::process::Command;
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let temp = std::env::temp_dir().join(format!(
+        "ion-pkg-publish-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let dist = temp.join("dist");
+    let out = dist.join("linux-x86_64");
+    let archive = dist.join("ion-of-notes-0.1.0-test-debug.tar.gz");
+    fs::create_dir_all(&dist).unwrap();
+    let helper = root.join("scripts/package_manifest.py");
+    let publisher = root.join("scripts/package_publish.py");
+
+    let make_package = |label: &str| {
+        let package = temp.join(format!("stage-{label}"));
+        let archive_tmp = dist.join(format!("archive-{label}.tmp"));
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("payload.txt"), label).unwrap();
+        let write = Command::new("python3")
+            .arg(&helper)
+            .args([
+                "write",
+                "--root",
+                root.to_str().unwrap(),
+                "--out",
+                package.to_str().unwrap(),
+                "--platform",
+                "linux",
+                "--version",
+                "0.1.0",
+                "--profile",
+                "debug",
+                "--target",
+                "x86_64-test",
+            ])
+            .output()
+            .expect("write manifest");
+        assert!(
+            write.status.success(),
+            "{:?}",
+            String::from_utf8_lossy(&write.stderr)
+        );
+        let tar = Command::new("tar")
+            .args([
+                "-czf",
+                archive_tmp.to_str().unwrap(),
+                "-C",
+                package.to_str().unwrap(),
+                ".",
+            ])
+            .output()
+            .expect("tar package");
+        assert!(tar.status.success());
+        (package, archive_tmp)
+    };
+    let publish = |package: &std::path::Path, archive_tmp: &std::path::Path| {
+        Command::new("python3")
+            .arg(&publisher)
+            .args([
+                "--package",
+                package.to_str().unwrap(),
+                "--archive-temp",
+                archive_tmp.to_str().unwrap(),
+                "--output-dir",
+                out.to_str().unwrap(),
+                "--archive",
+                archive.to_str().unwrap(),
+            ])
+            .output()
+            .expect("publish package")
+    };
+    let archive_payload = || {
+        let output = Command::new("tar")
+            .args(["-xOf", archive.to_str().unwrap(), "./payload.txt"])
+            .output()
+            .expect("read archive payload");
+        assert!(
+            output.status.success(),
+            "{:?}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+
+    let (v1, v1_archive) = make_package("v1");
+    let first = publish(&v1, &v1_archive);
+    assert!(
+        first.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert_eq!(fs::read_to_string(out.join("payload.txt")).unwrap(), "v1");
+    assert_eq!(archive_payload(), "v1");
+    assert!(fs::symlink_metadata(&out).unwrap().file_type().is_symlink());
+    assert!(
+        fs::symlink_metadata(&archive)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    let v1_generation = fs::canonicalize(&out)
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    assert_eq!(
+        fs::canonicalize(&archive).unwrap().parent().unwrap(),
+        v1_generation
+    );
+
+    let (v2_bad, v2_bad_archive) = make_package("v2-bad");
+    fs::write(&v2_bad_archive, b"corrupted archive").unwrap();
+    let failed = publish(&v2_bad, &v2_bad_archive);
+    assert!(
+        !failed.status.success(),
+        "corrupt archive must fail publication"
+    );
+    assert_eq!(fs::read_to_string(out.join("payload.txt")).unwrap(), "v1");
+    assert_eq!(archive_payload(), "v1");
+    assert_eq!(
+        fs::canonicalize(&out).unwrap().parent().unwrap(),
+        v1_generation
+    );
+
+    let (v2, v2_archive) = make_package("v2");
+    let second = publish(&v2, &v2_archive);
+    assert!(
+        second.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    assert_eq!(fs::read_to_string(out.join("payload.txt")).unwrap(), "v2");
+    assert_eq!(archive_payload(), "v2");
+    let v2_generation = fs::canonicalize(&out)
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    assert_eq!(
+        fs::canonicalize(&archive).unwrap().parent().unwrap(),
+        v2_generation
+    );
+    assert_ne!(v1_generation, v2_generation);
+    let verify = Command::new("python3")
+        .arg(&helper)
+        .args([
+            "verify",
+            "--out",
+            out.to_str().unwrap(),
+            "--archive",
+            archive.to_str().unwrap(),
+        ])
+        .output()
+        .expect("verify published package");
+    assert!(
+        verify.status.success(),
+        "{:?}",
+        String::from_utf8_lossy(&verify.stderr)
+    );
+    fs::remove_dir_all(temp).unwrap();
+}
+
 #[test]
 fn packaging_scripts_stage_transactionally_and_verify_manifests() {
     for pair in ["package-linux", "package-android", "package-windows"] {
@@ -252,6 +422,10 @@ fn packaging_scripts_stage_transactionally_and_verify_manifests() {
             assert!(
                 text.contains("tested-sha256") || text.contains("TestedSha256"),
                 "{pair}.{ext} must record tested artifact identity"
+            );
+            assert!(
+                text.contains("package_publish.py"),
+                "{pair}.{ext} must publish through the recoverable generation helper"
             );
         }
     }

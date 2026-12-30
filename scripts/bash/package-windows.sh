@@ -63,15 +63,14 @@ if [ "$use_docker" -eq 1 ]; then
     trap 'cleanup_stage; cleanup_container_out' EXIT
     rm -rf -- "$stage_dir"
     cp -R "$container_out/windows" "$stage_dir"
-    rm -rf -- "$out_dir"
-    mv "$stage_dir" "$out_dir"
     archive_dir="${ION_OF_NOTES_DIST_DIR:-$root/dist}"
     mkdir -p "$archive_dir"
     archive_src="$(ls -1t "$container_out"/ion-of-notes-*.zip 2>/dev/null | head -1 || true)"
     [ -n "$archive_src" ] || { echo "missing Windows archive in container output" >&2; exit 1; }
     archive="$archive_dir/$(basename "$archive_src")"
-    cp "$archive_src" "$archive.tmp.$$"
-    mv "$archive.tmp.$$" "$archive"
+    archive_tmp="$archive.tmp.$$"
+    cp "$archive_src" "$archive_tmp"
+    python3 scripts/package_publish.py --package "$stage_dir" --archive-temp "$archive_tmp" --output-dir "$out_dir" --archive "$archive"
     echo "package directory: $out_dir"
     echo "archive: $archive"
     exit 0
@@ -134,9 +133,7 @@ with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.write(path, path.relative_to(stage).as_posix())
 PY
 python3 scripts/package_manifest.py verify --out "$stage_dir" --archive "$archive_tmp"
-rm -rf -- "$out_dir"
-mv "$stage_dir" "$out_dir"
-mv "$archive_tmp" "$archive"
+python3 scripts/package_publish.py --package "$stage_dir" --archive-temp "$archive_tmp" --output-dir "$out_dir" --archive "$archive"
 trap - EXIT
 echo "package directory: $out_dir"
 echo "archive: $archive"

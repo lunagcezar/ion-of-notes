@@ -1454,3 +1454,5 @@ versions from the same read transaction.
 - Spec 702. Bound the in-memory idempotency response cache by entries, bytes and retention, enforce and prune durable receipt retention, and expose cache/retention metrics and environment configuration (R21-08).
 
 - Spec 703. Model encrypted catalog entry state (current/stale/recovery/conflict/removed), replace repeated incremental issues by page id, and disable stale/recovery entries while preserving drafts (R21-09).
+
+- Spec 704. Publish verified package/archive pairs into immutable generations switched by one atomic current pointer so interruption never leaves divergent directory and archive versions (R21-06).

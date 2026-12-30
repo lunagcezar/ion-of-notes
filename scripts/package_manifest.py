@@ -95,6 +95,8 @@ def read_manifest(out: Path) -> dict:
 
 
 def verify(out: Path, archive: Path | None) -> None:
+    display = out
+    out = out.resolve()
     manifest = read_manifest(out)
     artifacts = {item["path"]: item for item in manifest["artifacts"]}
     failures = []
@@ -161,7 +163,7 @@ def verify(out: Path, archive: Path | None) -> None:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         raise SystemExit(1)
-    print(f"package verified: {out} ({len(artifacts)} artifacts)")
+    print(f"package verified: {display} ({len(artifacts)} artifacts)")
     if archive is not None:
         print(f"archive verified: {archive}")
 

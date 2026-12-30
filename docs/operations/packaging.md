@@ -90,12 +90,14 @@ zip archive is copied into `dist/`.
 
 ## Verification rules
 
-- Packaging is transactional (spec 0685): every script stages the package in a
-  sibling temporary directory, validates inputs, generates and verifies the
-  manifest/checksums/archive, and only then replaces the previous output
-  directory and archive. A failed build or verification leaves the last valid
-  package intact. `--skip-build` / `-SkipBuild` reuses an existing Android APK
-  from the output directory without deleting it first.
+- Packaging is transactional (specs 0685 and 0704): every script stages the
+  package in a sibling temporary directory, validates inputs, generates and
+  verifies the manifest/checksums/archive, and publishes into an immutable
+  generation directory through one atomic `current` pointer. The output
+  directory and archive are stable paths through that pointer, so both switch
+  together; a failed build or verification leaves the previous complete
+  distribution intact. `--skip-build` / `-SkipBuild` reuses an existing Android
+  APK from the output directory without deleting it first.
 - Packages carry both the client and server artifacts in one directory and
   manifest; `scripts/package_manifest.py` writes `manifest.json` and
   `SHA256SUMS` and records platform, target triple, profile, version, source

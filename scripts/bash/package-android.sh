@@ -82,9 +82,7 @@ archive_tmp="${archive}.tmp.$$"
 mkdir -p "$archive_dir"
 tar -czf "$archive_tmp" -C "$stage_dir" .
 python3 scripts/package_manifest.py verify --out "$stage_dir" --archive "$archive_tmp"
-rm -rf -- "$out_dir"
-mv "$stage_dir" "$out_dir"
-mv "$archive_tmp" "$archive"
+python3 scripts/package_publish.py --package "$stage_dir" --archive-temp "$archive_tmp" --output-dir "$out_dir" --archive "$archive"
 trap - EXIT
 echo "package directory: $out_dir"
 echo "archive: $archive"
