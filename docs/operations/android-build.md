@@ -41,8 +41,10 @@ Runtime smoke was re-verified on 2026-12-21 with the
 2026-12-29 a connected Galaxy Tab A11+ Wi-Fi (`SM-X230`, Android 17/API 37)
 passed `scripts/bash/smoke-android-physical.sh` (`physical-smoke-captured`,
 evidence under `target/android/physical`) including tap editing, soft-keyboard
-text input and persistence across force-stop/relaunch. IME preedit, TalkBack
-and the remaining manual checks stay pending.
+text input and persistence across force-stop/relaunch. Spec 0679 completed the
+physical protocol checks (IME preedit/rotation, keyboard insets, background and
+force-stop flush, offline retry/merge, history restore, export and backup
+restore); TalkBack/accessibility remains a release blocker.
 
 ## Build
 
@@ -65,10 +67,14 @@ the manifest
 - `IonActivity` (`android:hasCode="true"`,
   `android/java/com/ionofnotes/app/IonActivity.java`) extends
   `android.app.NativeActivity` and loads `libion_of_notes.so` via
-  `android_main`; it forwards status/navigation/cutout `WindowInsets` to Rust
-  so edge-to-edge Android 15+ layouts keep app chrome inside the safe area.
-  There is no Java UI, no WebView and no Gradle project; `build-android`
-  compiles the class with `javac` and converts it to `classes.dex` with `d8`.
+  `android_main`; it forwards status/navigation/cutout/IME `WindowInsets` to
+  Rust so edge-to-edge Android 15+ layouts keep app chrome and the focused
+  block inside the safe area above the keyboard. A focusable overlay
+  `IonContentView` provides an `InputConnection` whose preedit/commit/backspace
+  events are forwarded to egui through JNI, and `IonActivity` exposes the
+  app-specific external files directory for workspace exports. There is no
+  Java UI, no WebView and no Gradle project; `build-android` compiles the class
+  with `javac` and converts it to `classes.dex` with `d8`.
 - eframe uses `android-native-activity` (accesskit is disabled on Android
   because eframe restricts it to game-activity).
 - Android does not read Windows system fonts; emoji glyphs (picker, page
@@ -86,7 +92,10 @@ the manifest
   private file path under that directory.
 - Desktop-only file/clipboard APIs are stubbed on Android (`ui/platform.rs`):
   dialogs return no selection and clipboard paste reports unavailable until
-  native SAF/clipboard integrations are added.
+  native SAF/clipboard integrations are added. Workspace export on Android
+  writes to the app-specific external files directory
+  (`/storage/emulated/0/Android/data/com.ionofnotes.app/files/`) so the result
+  can be inspected or pulled with `adb`.
 - Tablet layout: full desktop sidebar/content layout, landscape orientation;
   phone/mobile layout and its hidden-element study are not part of this slice.
 
@@ -138,8 +147,8 @@ ordered persistence worker before replacement or close; reopening recovers
 acknowledged pages and opens a corrupt durable document as a temporary preview
 without overwriting the original bytes. These paths are covered by
 `tests/android.rs`. The editor smoke verified Android pause/resume and durable
-reopen after termination on an emulator. Runtime flushing of pending edits
-still needs evidence.
+reopen after termination on an emulator. Spec 0679 verified background/Home
+flush and immediate force-stop edit durability on the physical tablet.
 
 ## Touch, keyboard, accessibility and density (spec-399)
 
@@ -151,14 +160,18 @@ unnamed buttons, and a keyboard event opens the localized Settings surface.
 Android touch and soft-keyboard input profile. The editor smoke verified real
 touch navigation, virtual keyboard insertion and deletion, and live density
 and rotation changes. The [document scrolling smoke](../../spec/spec-0435-document-touch-scrolling.md)
-verified swipes across block text in an overflowing document. IME preedit and
-device screen-reader behavior remain pending.
+verified swipes across block text in an overflowing document. Spec 0679
+verified physical IME preedit/commit (IPA and constructed script), rotation with
+preedit, keyboard inset scrolling and Back/retap reopen. Device screen-reader
+(TalkBack) semantics remain a release blocker: the NativeActivity surface
+exposes only generic views without semantic labels.
 
-Physical-device smoke (clean install, first frame, touch/soft-keyboard input
-and local persistence across force-stop/relaunch) is recorded in the
-[Android physical validation protocol](android-physical-validation.md)
-(spec 0675). IME preedit, TalkBack accessibility, unacknowledged edit recovery
-and the remaining manual protocol rows stay pending.
+Physical-device evidence (spec 0675 clean install/first frame/persistence and
+spec 0679 IME preedit/rotation, keyboard insets, background/force-stop flush,
+offline retry/merge, history restore, export and complete backup/restore) is
+recorded in the [Android physical validation protocol](android-physical-validation.md).
+TalkBack/accessibility semantics and the independent cryptographic audit remain
+the open release blockers.
 
 ## Emulator smoke test (spec-396)
 

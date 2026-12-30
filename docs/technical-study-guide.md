@@ -2257,3 +2257,54 @@ nodes. The client sticks to the last-good node to avoid flapping.
 **Exercises.** Stop node A while a client is connected and predict the new
 `base_url()` and `/ready` sequence. Explain why the credential key stays keyed
 by the primary URL even when `last_good_url` is node B.
+
+## 27. Android physical validation and offline CRDT recovery (spec 0679)
+
+**Problem.** Passing a desktop-style headless test does not prove a native
+Android tablet behaves correctly: the soft keyboard can cover the focused
+block, the Java `NativeActivity` shell must provide an `InputConnection`, and
+an offline edit can fail after the local CRDT document has already advanced.
+If the retry falls back to a whole-page REST `PATCH`, a concurrent remote edit
+can be overwritten; if a successful retry does not resync, the tablet UI can
+show stale text while the server already merged both edits.
+
+**Mechanism.** `IonActivity` extends `NativeActivity`, reports
+system-bars/cutout/IME insets to Rust, hosts a focusable `IonContentView` with
+an `IonInputConnection` forwarding preedit/commit/backspace through JNI, and
+exposes the app-specific external files directory for workspace exports. The
+UI applies the IME bottom inset to its safe area, widens the focused block clip
+for the frame where the keyboard opens, scrolls that block above the keyboard,
+and defers keyboard reopen to the next frame so egui-winit does not hide it.
+On the sync side, failed text CRDT updates are requeued and retried on the
+debounce timer; structural CRDT updates keep an optimistic baseline that is
+restored on failure; text-only diffs wait for CRDT retry/recovery instead of
+falling back to a page-replacing REST `PATCH`; and a successful retried update
+triggers a CRDT sync so the merged server state reaches the UI.
+
+**Where to read.** [`src/android.rs`](../src/android.rs),
+[`android/java/com/ionofnotes/app/IonActivity.java`](../android/java/com/ionofnotes/app/IonActivity.java),
+[`src/ui/app.rs`](../src/ui/app.rs),
+[`src/ui/render/content/blocks.rs`](../src/ui/render/content/blocks.rs),
+[`src/ui/apply/remote.rs`](../src/ui/apply/remote.rs),
+[`src/ui/apply.rs`](../src/ui/apply.rs),
+[`src/ui/remote_worker.rs`](../src/ui/remote_worker.rs),
+[`tests/remote.rs`](../tests/remote.rs)
+(`remote_crdt_update_failure_is_retried_until_saved`,
+`remote_structural_crdt_update_failure_is_retried_until_saved`,
+`remote_offline_text_edit_merges_with_concurrent_remote_edit`),
+[`docs/operations/android-physical-validation.md`](operations/android-physical-validation.md).
+
+**Limits.** TalkBack/accessibility is still a release blocker: the
+NativeActivity surface exposes only generic Android views without semantic
+labels, and eframe restricts accesskit to `android-game-activity`. The
+independent third-party cryptographic audit remains external. Gboard hides
+itself on rotation while text/cursor survive; a custom IME with a visible
+preedit kept the preedit and keyboard through rotation. A 15-second HTTP
+timeout means offline retry can take up to timeout plus the 5-second debounce.
+
+**Exercises.** Trace what happens when a tablet text edit fails while another
+client edits a different block and the tablet reconnects: which update is
+requeued, why no REST `PATCH` is sent, when the server generation reset is
+observed, and how the post-retry sync updates the tablet UI? Then open the
+Android UI hierarchy with TalkBack enabled and explain why a screen reader
+cannot find a block label.

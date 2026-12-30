@@ -51,6 +51,7 @@ pub(super) enum RemoteCommand {
         text: String,
         update: Vec<u8>,
         generation: u64,
+        resync: bool,
     },
     CreateComment {
         temp_id: String,
@@ -113,6 +114,9 @@ pub(super) enum RemoteResult {
         page_id: String,
         block_id: String,
         text: String,
+        update: Vec<u8>,
+        generation: u64,
+        resync: bool,
         result: Result<crate::server::crdt::CrdtUpdateOutcome, String>,
     },
     CommentCreated {
@@ -236,14 +240,21 @@ fn run(
                 text,
                 update,
                 generation,
-            } => RemoteResult::CrdtUpdate {
-                result: client
+                resync,
+            } => {
+                let result = client
                     .apply_crdt_update_detailed(&page_id, &update, "m-owner", Some(generation))
-                    .map_err(|error| error.to_string()),
-                page_id,
-                block_id,
-                text,
-            },
+                    .map_err(|error| error.to_string());
+                RemoteResult::CrdtUpdate {
+                    result,
+                    page_id,
+                    block_id,
+                    text,
+                    update,
+                    generation,
+                    resync,
+                }
+            }
             RemoteCommand::CreateComment {
                 temp_id,
                 page_id,

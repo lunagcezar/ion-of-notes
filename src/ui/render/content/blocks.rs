@@ -460,6 +460,19 @@ pub(super) fn render_block(
             };
             let highlight = ui.painter().add(egui::Shape::Noop);
             let mut text = std::borrow::Cow::Borrowed(block.text.as_str());
+            #[cfg(target_os = "android")]
+            let previous_clip = ui.clip_rect();
+            #[cfg(target_os = "android")]
+            let keep_ime_alive =
+                ui.memory(|memory| memory.has_focus(edit_id)) && crate::android::keyboard_visible();
+            #[cfg(target_os = "android")]
+            if keep_ime_alive {
+                // A focused editor that slides behind the soft keyboard must
+                // still report IME output for one frame while we scroll it
+                // above the keyboard (spec 0679).
+                let viewport = ui.input(|input| input.viewport_rect());
+                ui.set_clip_rect(previous_clip.union(viewport));
+            }
             let mut output = egui::TextEdit::multiline(&mut text)
                 .id(edit_id)
                 .font(font.clone())
@@ -471,6 +484,17 @@ pub(super) fn render_block(
                 .text_color(foreground)
                 .layouter(&mut layouter)
                 .show(ui);
+            #[cfg(target_os = "android")]
+            if keep_ime_alive {
+                ui.set_clip_rect(previous_clip);
+            }
+            #[cfg(target_os = "android")]
+            if output.response.has_focus() && crate::android::take_keyboard_opened() {
+                ui.scroll_to_rect(
+                    output.response.rect.expand2(Vec2::new(0.0, SPACE_16)),
+                    Some(egui::Align::BOTTOM),
+                );
+            }
             if output.response.hovered()
                 && let Some(pointer) = ui.ctx().pointer_hover_pos()
             {

@@ -686,6 +686,16 @@ impl IonOfNotesApp {
             if !self.shutdown.is_active() && self.try_dispatch_crdt_commit(&diff) {
                 return;
             }
+            if self.text_only_diff(&diff)
+                && (!self.pending_crdt.is_empty()
+                    || self.remote.crdt_sync_in_flight.is_some()
+                    || self.remote.crdt_updates_in_flight > 0)
+            {
+                // A text edit failed while offline or is being rebased after a
+                // checkpoint reset. Wait for the CRDT retry/recovery instead of
+                // replacing the whole page over REST and clobbering remote text.
+                return;
+            }
             self.dispatch_plan(&plan);
             self.pending_edits.waiting();
             return;
@@ -977,6 +987,7 @@ impl IonOfNotesApp {
                 edit.text,
                 edit.update,
                 generation,
+                false,
             );
         }
         if let Some(update) = rebase.other_update {
@@ -986,6 +997,7 @@ impl IonOfNotesApp {
                 String::new(),
                 update,
                 generation,
+                false,
             );
         }
         if !rebase.conflicts.is_empty() {

@@ -162,6 +162,10 @@ pub(super) struct RemoteState {
     pub replace_in_flight: bool,
     pub crdt_sync_in_flight: Option<String>,
     pub crdt_updates_in_flight: usize,
+    /// Set while a structural/property CRDT commit is in flight so its
+    /// optimistic baseline can be restored if the request fails (spec 0679).
+    pub crdt_commit_in_flight: bool,
+    pub crdt_commit_baseline: Option<Workspace>,
 }
 
 impl RemoteState {
@@ -177,6 +181,8 @@ impl RemoteState {
             replace_in_flight: false,
             crdt_sync_in_flight: None,
             crdt_updates_in_flight: 0,
+            crdt_commit_in_flight: false,
+            crdt_commit_baseline: None,
         }
     }
 
@@ -1281,6 +1287,33 @@ impl eframe::App for IonOfNotesApp {
             .and_then(|viewport| viewport.native_pixels_per_point)
             .unwrap_or_else(|| ctx.pixels_per_point());
         raw_input.safe_area_insets = Some(crate::android::safe_area_insets(scale));
+        crate::android::install_ime_context(ctx);
+        for event in crate::android::drain_ime_events() {
+            match event {
+                crate::android::ImeEvent::Preedit(text) => {
+                    raw_input
+                        .events
+                        .push(egui::Event::Ime(egui::ImeEvent::Preedit {
+                            text,
+                            active_range_chars: None,
+                        }));
+                }
+                crate::android::ImeEvent::Commit(text) => {
+                    raw_input
+                        .events
+                        .push(egui::Event::Ime(egui::ImeEvent::Commit(text)));
+                }
+                crate::android::ImeEvent::Backspace => {
+                    raw_input.events.push(egui::Event::Key {
+                        key: egui::Key::Backspace,
+                        physical_key: None,
+                        pressed: true,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+            }
+        }
     }
 
     fn ui(&mut self, root_ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -1299,6 +1332,8 @@ impl eframe::App for IonOfNotesApp {
         #[cfg(not(target_os = "android"))]
         let ui = root_ui;
         let ctx = ui.ctx().clone();
+        #[cfg(target_os = "android")]
+        crate::android::show_keyboard_if_requested(&ctx);
         super::image_drop::sample_pointer(&ctx, frame);
         self.poll_video(&ctx);
         if self.screenshot.is_none()
@@ -1833,6 +1868,19 @@ impl eframe::App for IonOfNotesApp {
         }
         super::render::resize_window_from_edges(&ctx);
 
+        #[cfg(target_os = "android")]
+        if !ctx.egui_wants_keyboard_input() {
+            crate::android::clear_keyboard_opened();
+        }
+        #[cfg(target_os = "android")]
+        if ctx.input(|input| input.pointer.any_click()) {
+            // Android can hide the soft keyboard without clearing egui focus;
+            // tapping an editor must reopen the IME. Defer to the next frame so
+            // egui has updated focus and egui-winit has applied this frame's
+            // IME visibility.
+            crate::android::request_keyboard();
+            ctx.request_repaint();
+        }
         self.capture_requested_screenshot(&ctx);
     }
 

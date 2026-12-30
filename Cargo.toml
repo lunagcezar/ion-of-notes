@@ -125,6 +125,8 @@ egui_material_icons = { version = "0.9", default-features = false, features = ["
 
 # Native Android tablet target: NativeActivity avoids a Java/WebView shell.
 [target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.4.1"
+ndk-context = "0.1.1"
 eframe = { version = "0.37", default-features = false, features = [
     "android-native-activity",
     "clipboard",

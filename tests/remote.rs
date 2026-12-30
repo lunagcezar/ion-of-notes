@@ -3762,3 +3762,438 @@ async fn mls_recipient_enables_shared_pages_for_authenticated_member_over_http()
     handle.abort();
     result.unwrap();
 }
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_crdt_update_failure_is_retried_until_saved() {
+    use axum::{extract::Request, http::StatusCode, middleware::Next, response::IntoResponse};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    use std::time::Instant;
+
+    let mut workspace = Workspace::seed("remote-crdt-retry");
+    workspace.page_mut("p-home").expect("home").title = "Remote CRDT retry".into();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let syncs = Arc::new(AtomicUsize::new(0));
+    let offline = Arc::new(AtomicBool::new(false));
+    let gate = Arc::clone(&attempts);
+    let sync_gate = Arc::clone(&syncs);
+    let offline_gate = Arc::clone(&offline);
+    let app = router(WorkspaceServer::new(workspace.clone())).layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            let gate = Arc::clone(&gate);
+            let sync_gate = Arc::clone(&sync_gate);
+            let offline = Arc::clone(&offline_gate);
+            async move {
+                let path = request.uri().path().to_string();
+                if path == "/api/v2/crdt/sync" {
+                    sync_gate.fetch_add(1, Ordering::SeqCst);
+                }
+                let writes = path == "/api/v2/crdt/update"
+                    || path.starts_with("/api/pages/")
+                    || path.starts_with("/api/v2/pages/");
+                if writes {
+                    gate.fetch_add(1, Ordering::SeqCst);
+                }
+                if offline.load(Ordering::SeqCst) && writes {
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+                next.run(request).await
+            }
+        },
+    ));
+    let (base, server) = start_router(app).await;
+    let check_base = base.clone();
+    let observed_attempts = Arc::clone(&attempts);
+    let observed_syncs = Arc::clone(&syncs);
+    let offline_control = Arc::clone(&offline);
+    let saved = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        desktop.connect_server_with_token(base.clone(), "owner-token".into());
+        let time = std::cell::Cell::new(1.0);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Remote CRDT retry") && frame_shows(&screen, "Overview") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "remote workspace did not render: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        loop {
+            let _ = render(&mut desktop, vec![], false);
+            if observed_syncs.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "initial CRDT sync did not run");
+            std::thread::yield_now();
+        }
+        for _ in 0..4 {
+            render(&mut desktop, vec![], false);
+        }
+        offline_control.store(true, Ordering::SeqCst);
+        type_at_end(&mut render, &mut desktop, "Overview", " offline");
+        time.set(7.0);
+        render(&mut desktop, vec![], false);
+        time.set(13.0);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Could not save all edits. Retrying.") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "save failure was not reported: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        assert!(
+            observed_attempts.load(Ordering::SeqCst) >= 1,
+            "no write was attempted while offline"
+        );
+        offline_control.store(false, Ordering::SeqCst);
+        time.set(19.0);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if !frame_shows(&screen, "Could not save all edits. Retrying.") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the failed edit was never retried: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        let page = remote_client(&check_base)
+            .get_page("p-home")
+            .expect("read page");
+        let text = page
+            .blocks
+            .iter()
+            .find(|block| block.text.starts_with("Overview"))
+            .map(|block| block.text.clone())
+            .unwrap_or_default();
+        assert_eq!(text, "Overview offline");
+    })
+    .await;
+    server.abort();
+    saved.expect("desktop task");
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_structural_crdt_update_failure_is_retried_until_saved() {
+    use axum::{extract::Request, http::StatusCode, middleware::Next, response::IntoResponse};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    use std::time::Instant;
+
+    fn text_left_center(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes
+                .iter()
+                .filter_map(|child| text_left_center(child, label))
+                .next(),
+            egui::Shape::Text(text) if text.galley.text() == label => {
+                Some(text.pos + egui::vec2(0.0, text.galley.size().y * 0.5))
+            }
+            _ => None,
+        }
+    }
+
+    let workspace = Workspace::seed("remote-crdt-structural-retry");
+    let offline = Arc::new(AtomicBool::new(false));
+    let offline_gate = Arc::clone(&offline);
+    let app = router(WorkspaceServer::new(workspace.clone())).layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            let offline = Arc::clone(&offline_gate);
+            async move {
+                let path = request.uri().path().to_string();
+                let writes = path == "/api/v2/crdt/update"
+                    || path.starts_with("/api/pages/")
+                    || path.starts_with("/api/v2/pages/");
+                if offline.load(Ordering::SeqCst) && writes {
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+                next.run(request).await
+            }
+        },
+    ));
+    let (base, server) = start_router(app).await;
+    let check_base = base.clone();
+    let offline_control = Arc::clone(&offline);
+    let saved = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        let time = std::cell::Cell::new(1.0);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Getting Started") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "remote workspace did not render: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        click_desktop(&mut render, &mut desktop, "Getting Started");
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Rename this page") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "todo page did not open: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        let screen = render(&mut desktop, vec![], false);
+        let (_, text_pos) = screen
+            .shapes
+            .iter()
+            .find_map(|shape| {
+                text_left_center(&shape.shape, "Rename this page").map(|pos| (0, pos))
+            })
+            .expect("todo label");
+        let checkbox = text_pos - egui::vec2(16.0, 0.0);
+        for pressed in [true, false] {
+            render(
+                &mut desktop,
+                vec![
+                    egui::Event::PointerMoved(checkbox),
+                    egui::Event::PointerButton {
+                        pos: checkbox,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                false,
+            );
+        }
+        offline_control.store(true, Ordering::SeqCst);
+        time.set(7.0);
+        render(&mut desktop, vec![], false);
+        time.set(13.0);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Could not save all edits. Retrying.") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "structural save failure was not reported: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        offline_control.store(false, Ordering::SeqCst);
+        time.set(19.0);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if !frame_shows(&screen, "Could not save all edits. Retrying.") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the failed structural update was never retried: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        let page = remote_client(&check_base)
+            .get_page("p-start")
+            .expect("read page");
+        let checked = page
+            .blocks
+            .iter()
+            .find(|block| block.id == "s4")
+            .map(|block| block.checked)
+            .unwrap_or(false);
+        assert!(checked, "server never received the todo toggle");
+    })
+    .await;
+    server.abort();
+    saved.expect("desktop task");
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_offline_text_edit_merges_with_concurrent_remote_edit() {
+    use axum::{extract::Request, http::StatusCode, middleware::Next, response::IntoResponse};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    };
+    use std::time::Instant;
+
+    let mut workspace = Workspace::seed("remote-conflict-merge");
+    workspace.page_mut("p-home").expect("home").title = "Remote conflict merge".into();
+    let offline = Arc::new(AtomicBool::new(false));
+    let syncs = Arc::new(AtomicUsize::new(0));
+    let offline_gate = Arc::clone(&offline);
+    let sync_gate = Arc::clone(&syncs);
+    let app = router(WorkspaceServer::new(workspace.clone())).layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            let offline = Arc::clone(&offline_gate);
+            let sync_gate = Arc::clone(&sync_gate);
+            async move {
+                let path = request.uri().path().to_string();
+                if path == "/api/v2/crdt/sync" {
+                    sync_gate.fetch_add(1, Ordering::SeqCst);
+                }
+                if offline.load(Ordering::SeqCst) && path == "/api/v2/crdt/update" {
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+                next.run(request).await
+            }
+        },
+    ));
+    let (base, server) = start_router(app).await;
+    let check_base = base.clone();
+    let other_base = base.clone();
+    let offline_control = Arc::clone(&offline);
+    let observed_syncs = Arc::clone(&syncs);
+    let saved = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base),
+            workspace,
+        );
+        desktop.connect_server_with_token(base.clone(), "owner-token".into());
+        let time = std::cell::Cell::new(1.0);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Remote conflict merge") && frame_shows(&screen, "Overview") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "remote workspace did not render: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        loop {
+            let _ = render(&mut desktop, vec![], false);
+            if observed_syncs.load(Ordering::SeqCst) > 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "initial CRDT sync did not run");
+            std::thread::yield_now();
+        }
+        for _ in 0..4 {
+            render(&mut desktop, vec![], false);
+        }
+        offline_control.store(true, Ordering::SeqCst);
+        type_at_end(&mut render, &mut desktop, "Overview", " Tablet");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        time.set(7.0);
+        render(&mut desktop, vec![], false);
+        time.set(13.0);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Could not save all edits. Retrying.") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "offline edit failure was not reported: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        let mut other = remote_client(&other_base);
+        let mut remote_page = other.get_page("p-home").expect("remote page");
+        remote_page
+            .blocks
+            .iter_mut()
+            .find(|block| block.id == "h2")
+            .expect("heading")
+            .apply_plain_text("Server Overview");
+        other.update_page(&remote_page).expect("remote update");
+        offline_control.store(false, Ordering::SeqCst);
+        time.set(19.0);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if !frame_shows(&screen, "Could not save all edits. Retrying.") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "offline edit was not retried after reconnect: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let screen = render(&mut desktop, vec![], false);
+            if frame_shows(&screen, "Server Overview Tablet") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "merged remote text was not shown: {:?}",
+                frame_texts(&screen)
+            );
+            std::thread::yield_now();
+        }
+        let page = remote_client(&check_base)
+            .get_page("p-home")
+            .expect("read page");
+        let text = page
+            .blocks
+            .iter()
+            .find(|block| block.id == "h2")
+            .map(|block| block.text.clone())
+            .unwrap_or_default();
+        assert_eq!(
+            text, "Server Overview Tablet",
+            "non-overlapping offline and remote edits must merge"
+        );
+    })
+    .await;
+    server.abort();
+    saved.expect("desktop task");
+}

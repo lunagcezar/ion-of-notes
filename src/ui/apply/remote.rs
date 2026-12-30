@@ -28,7 +28,53 @@ impl IonOfNotesApp {
 
     /// True while a commit is waiting for the worker.
     pub(crate) fn remote_commit_busy(&self) -> bool {
-        self.remote.saves_in_flight > 0 || self.remote.replace_in_flight
+        self.remote.saves_in_flight > 0
+            || self.remote.replace_in_flight
+            || self.remote.crdt_commit_in_flight
+    }
+
+    /// True when the only pending difference is block text/rich-text on the
+    /// current page, which must travel through CRDT merge rather than a whole
+    /// page PATCH that could overwrite concurrent remote edits (spec 0679).
+    pub(crate) fn text_only_diff(&self, diff: &crate::model::PageDiff) -> bool {
+        if !diff.added.is_empty()
+            || !diff.removed.is_empty()
+            || diff.reordered
+            || diff.settings_changed
+            || diff.comments_changed
+            || diff.moved_image
+            || diff.databases_changed
+            || diff.changed.len() != 1
+        {
+            return false;
+        }
+        let page_id = &diff.changed[0];
+        if page_id != &self.collaboration.page
+            || self.last_committed.data_sources != self.workspace.data_sources
+        {
+            return false;
+        }
+        let (Some(old), Some(new)) = (
+            self.last_committed.page(page_id),
+            self.workspace.page(page_id),
+        ) else {
+            return false;
+        };
+        fn strip(blocks: &mut [crate::model::Block]) {
+            for block in blocks {
+                block.text.clear();
+                block.rich_text.clear();
+                block.last_edited_time.clear();
+                block.last_edited_by = None;
+                strip(&mut block.children);
+            }
+        }
+        let mut old = old.clone();
+        let mut new = new.clone();
+        old.updated_at.clone_from(&new.updated_at);
+        strip(&mut old.blocks);
+        strip(&mut new.blocks);
+        old == new
     }
 
     /// Enqueue one page save.
@@ -144,7 +190,10 @@ impl IonOfNotesApp {
             String::new(),
             update,
             self.collaboration.crdt.generation(),
+            false,
         ) {
+            self.remote.crdt_commit_in_flight = true;
+            self.remote.crdt_commit_baseline = Some(self.last_committed.clone());
             self.last_committed = self.workspace.clone();
             self.pending_edits.flushed();
             true
@@ -196,6 +245,7 @@ impl IonOfNotesApp {
         text: String,
         update: Vec<u8>,
         generation: u64,
+        resync: bool,
     ) -> bool {
         let sent = {
             let Some(worker) = self.remote.worker.as_ref() else {
@@ -207,6 +257,7 @@ impl IonOfNotesApp {
                 text,
                 update,
                 generation,
+                resync,
             })
         };
         if sent {
@@ -297,6 +348,10 @@ impl IonOfNotesApp {
                                     self.collaboration.crdt.baseline_page(&page);
                                 }
                                 self.project_crdt_page();
+                                if self.last_committed.diff(&self.workspace).is_empty() {
+                                    self.saves.request_error = None;
+                                    self.pending_edits.flushed();
+                                }
                             }
                         }
                     }
@@ -313,22 +368,95 @@ impl IonOfNotesApp {
                 page_id,
                 block_id,
                 text,
+                update,
+                generation,
+                resync,
                 result,
             } => {
                 self.remote.crdt_updates_in_flight =
                     self.remote.crdt_updates_in_flight.saturating_sub(1);
+                let structural = block_id.is_empty();
                 match result {
                     Ok(outcome) => {
+                        if structural {
+                            self.remote.crdt_commit_in_flight = false;
+                            self.remote.crdt_commit_baseline = None;
+                        }
                         if outcome.reset_required
                             || outcome.generation != self.collaboration.crdt.generation()
                         {
                             self.recover_crdt_reset(&page_id, &outcome.update, outcome.generation);
-                        } else if let Some(page) = self.last_committed.page_mut(&page_id) {
+                        } else if !structural
+                            && let Some(page) = self.last_committed.page_mut(&page_id)
+                        {
                             set_block_text(&mut page.blocks, &block_id, &text);
+                        }
+                        let mut remaining = self.last_committed.diff(&self.workspace);
+                        if !remaining.is_empty()
+                            && !structural
+                            && self.remote.crdt_updates_in_flight == 0
+                            && self.pending_crdt.is_empty()
+                            && self.text_only_diff(&remaining)
+                            && let Some(page) = self.workspace.page(&page_id).cloned()
+                            && let Some(slot) = self.last_committed.page_mut(&page_id)
+                        {
+                            *slot = page;
+                            remaining = self.last_committed.diff(&self.workspace);
+                        }
+                        if remaining.is_empty() {
+                            self.saves.request_error = None;
+                            self.pending_edits.flushed();
+                        }
+                        if resync
+                            && !outcome.reset_required
+                            && outcome.generation == self.collaboration.crdt.generation()
+                            && self.remote.crdt_sync_in_flight.is_none()
+                        {
+                            self.dispatch_crdt_sync(page_id.clone());
                         }
                     }
                     Err(error) => {
-                        if error.contains("generation changed") {
+                        if structural {
+                            self.remote.crdt_commit_in_flight = false;
+                            if let Some(baseline) = self.remote.crdt_commit_baseline.take() {
+                                self.last_committed = baseline;
+                                self.pending_edits.mark(now);
+                            }
+                        } else if !self.last_committed.diff(&self.workspace).is_empty() {
+                            let generation_changed = error.contains("generation changed");
+                            if generation_changed {
+                                self.dispatch_crdt_sync(page_id.clone());
+                            } else {
+                                let duplicate = self.pending_crdt.iter().any(
+                                    |(
+                                        pending_page,
+                                        pending_block,
+                                        pending_text,
+                                        pending_update,
+                                        pending_generation,
+                                    )| {
+                                        pending_page == &page_id
+                                            && pending_block == &block_id
+                                            && pending_text == &text
+                                            && pending_update == &update
+                                            && *pending_generation == generation
+                                    },
+                                );
+                                if !duplicate {
+                                    if self.pending_crdt.len() >= 512 {
+                                        self.pending_crdt.remove(0);
+                                    }
+                                    self.pending_crdt.push((
+                                        page_id.clone(),
+                                        block_id.clone(),
+                                        text.clone(),
+                                        update.clone(),
+                                        generation,
+                                    ));
+                                }
+                            }
+                            self.pending_edits.mark(now);
+                        } else if error.contains("generation changed") {
                             self.dispatch_crdt_sync(page_id.clone());
                         }
                         self.report_save_error(&error);

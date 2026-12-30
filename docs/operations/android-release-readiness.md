@@ -13,9 +13,9 @@ is not runtime or operational verification.
 | 3 | Debug signing and manifest verification | **Build verified** | `apksigner verify` on both ABIs |
 | 4 | Emulator launch and first frame | **Runtime verified** | `Samsung_Galaxy_Tab_A11_Plus` AVD launch succeeded with `scripts/powershell/smoke-android.ps1`; process alive, 1200x1920 `first-frame.png`, summary and logcat captured |
 | 5 | Editing and persistence after restart | **Runtime verified** on the emulator | Edits saved through the NativeActivity editor survived force-stop, a new process and reopening Notes. [Spec 434](../../spec/spec-0434-android-editor-runtime.md) |
-| 6 | Lifecycle pause/resume and recovery | **Runtime verified** for resume and persisted edits | Home and foreground kept the open page. Committed text survived process replacement. Flush of unacknowledged edits needs runtime evidence. [Spec 434](../../spec/spec-0434-android-editor-runtime.md) |
-| 7 | Touch, soft keyboard, accessibility and density on device | **Runtime verified** for tablet touch, key insertion and deletion, density and rotation | System keyboard and live display changes on API 36. IME preedit, device screen reader and physical touch target checks remain pending. [Spec 434](../../spec/spec-0434-android-editor-runtime.md) |
-| 8 | Real-device validation and release approval | **Partial — physical smoke verified; manual release checks pending** | Spec 0675 verified clean install, first frame, touch/soft-keyboard input and persistence across force-stop/relaunch on a Samsung Galaxy Tab A11+ Wi-Fi (`SM-X230`, API 37, 1920x1200); see [physical validation protocol](android-physical-validation.md). IME preedit, TalkBack, unacknowledged edit flush, offline conflict, history restore and backup/export checks remain open before release approval |
+| 6 | Lifecycle pause/resume and recovery | **Runtime verified** for resume, background flush and force-stop durability | Home and foreground kept the open page. Committed text survived process replacement, and unacknowledged edits survived Home/background and immediate force-stop on the physical tablet (spec 0679). [Spec 434](../../spec/spec-0434-android-editor-runtime.md), [physical validation](android-physical-validation.md) |
+| 7 | Touch, soft keyboard, accessibility and density on device | **Partial — physical IME, keyboard insets and rotation verified; TalkBack blocked** | Physical SM-X230 verified Gboard and test-IME preedit/commit, IPA/runic glyphs, keyboard inset/focused-block scroll, Back/retap reopen and rotation. TalkBack exposes only generic views without semantic labels, so accessibility remains a release blocker. [Spec 0679](../../spec/spec-0679-android-physical-validation-completion.md) |
+| 8 | Real-device validation and release approval | **Partial — physical protocol verified; TalkBack and independent audit remain release blockers** | Spec 0675 verified clean install, first frame, touch/soft-keyboard input and persistence across force-stop/relaunch on a Samsung Galaxy Tab A11+ Wi-Fi (`SM-X230`, API 37, 1920x1200). Spec 0679 completed IME preedit/rotation, background/force-stop flush, offline retry and non-overlapping conflict merge, history restore, Markdown/CSV export, complete backup/restore and Windows Docker packaging evidence; see [physical validation protocol](android-physical-validation.md). TalkBack/accessibility and the independent third-party cryptographic audit remain open before release approval |
 
 ## Physical validation protocol
 
@@ -23,9 +23,10 @@ is not runtime or operational verification.
 defines the required physical-device checks: IPA/constructed-script IME
 preedit, TalkBack accessibility, touch targets, rotation, background/terminate
 with unacknowledged edits, HTTPS reconnect, history restore and complete
-backup/restore evidence. Automated ADB smoke is now verified on the physical tablet (spec 0675); the
-remaining manual checks in the protocol still require physical evidence and no
-emulator run substitutes for them.
+backup/restore evidence. Automated ADB smoke is verified on the physical
+tablet (spec 0675), and the spec 0679 evidence table records every row except
+TalkBack/accessibility (a release blocker) and the external independent audit.
+No emulator run substitutes for physical-device evidence.
 
 ## Verification commands
 
@@ -40,9 +41,11 @@ pwsh -File scripts/powershell/smoke-android-physical.ps1 -Serial <serial>
 ## Release decision
 
 Android release approval remains pending. Build evidence, the emulator editor
-smoke and the physical tablet smoke (spec 0675) cover startup, touch, keyboard
-entry, local persistence and display basics. The remaining manual physical
-checks — IME preedit, TalkBack accessibility, unacknowledged edit recovery,
-offline conflict, history restore and backup/export restore — remain open. The live app reconnected and
-received a peer edit after a loopback server restart in the Android emulator.
-Physical device network checks remain pending. [Spec 436](../../spec/spec-0436-android-network-runtime.md)
+smoke, the physical tablet smoke (spec 0675) and the physical protocol
+completion run (spec 0679) cover startup, touch, IME preedit/commit, rotation,
+keyboard insets, local persistence, background/force-stop flush, offline retry
+and merge, history restore, export, complete backup/restore and packaging.
+Two release blockers remain: TalkBack/accessibility semantics on the
+NativeActivity/egui surface (only generic views without semantic labels are
+exposed) and the independent third-party cryptographic audit required by the
+E2EE production disclaimer. [Spec 436](../../spec/spec-0436-android-network-runtime.md)

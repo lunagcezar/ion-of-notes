@@ -19,8 +19,9 @@ try {
         $tempOut = Join-Path ([System.IO.Path]::GetTempPath()) ('ion-win-dist-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
         New-Item -ItemType Directory -Force -Path $tempOut | Out-Null
         # Convert host paths individually; Docker Desktop handles -v on Windows.
-        & docker run --rm -v "${root}:/src" -v "${tempOut}:/out" $image bash -lc "
+        & docker run --rm -v "${root}:/src" -v "${tempOut}:/out" $image bash -c "
             set -euo pipefail
+            export PATH="/usr/local/cargo/bin:$PATH"
             cd /src
             flags=(); [ '$Profile' = release ] && flags+=(--release)
             cargo build --locked \"\${flags[@]}\" --bin ion-of-notes --target x86_64-pc-windows-gnu
@@ -31,8 +32,21 @@ try {
         $out = if ([System.IO.Path]::IsPathRooted($OutputDir)) { $OutputDir } else { Join-Path $root $OutputDir }
         if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Recurse -Force }
         Copy-Item -LiteralPath (Join-Path $tempOut 'windows') -Destination $out -Recurse
-        Remove-Item -LiteralPath $tempOut -Recurse -Force -ErrorAction SilentlyContinue
+        $dist = Join-Path $root 'dist'
+        New-Item -ItemType Directory -Force -Path $dist | Out-Null
+        Get-ChildItem -LiteralPath $tempOut -Filter 'ion-of-notes-*.zip' | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $dist -Force
+        }
+        $archive = Get-ChildItem -LiteralPath $dist -Filter "ion-of-notes-*-$Profile.zip" |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        try {
+            Remove-Item -LiteralPath $tempOut -Recurse -Force -ErrorAction Stop
+        } catch {
+            & docker run --rm -v "${tempOut}:/out" $image bash -c 'rm -rf /out/*' | Out-Null
+            Remove-Item -LiteralPath $tempOut -Recurse -Force -ErrorAction SilentlyContinue
+        }
         Write-Host "package directory: $out"
+        if ($archive) { Write-Host "archive: $($archive.FullName)" }
         exit 0
     }
     $out = if ([System.IO.Path]::IsPathRooted($OutputDir)) { $OutputDir } else { Join-Path $root $OutputDir }

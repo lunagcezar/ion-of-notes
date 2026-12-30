@@ -730,6 +730,16 @@ fn scripts_are_grouped_by_language_with_bilingual_counterparts() {
                 text.contains("ion-of-notes"),
                 "{pair}.{ext} must include client artifact"
             );
+            if pair == "package-windows" {
+                assert!(
+                    text.contains("/usr/local/cargo/bin"),
+                    "package-windows.{ext} must keep the container Rust PATH"
+                );
+                assert!(
+                    text.contains("ion-of-notes-*.zip") || text.contains("/out/*"),
+                    "package-windows.{ext} must copy/clean the Docker archive output"
+                );
+            }
         }
     }
     let packaging = fs::read_to_string(root().join("docs/operations/packaging.md")).unwrap();

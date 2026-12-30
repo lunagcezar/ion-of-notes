@@ -187,6 +187,25 @@ pub fn install_fonts(ctx: &egui::Context) {
     } else {
         None
     };
+    let android_text_fonts: Vec<(&str, Vec<u8>)> = if cfg!(target_os = "android") {
+        [
+            ("android-sans", "/system/fonts/DroidSans.ttf"),
+            ("android-runic", "/system/fonts/NotoSansRunic-Regular.ttf"),
+            (
+                "android-symbols",
+                "/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf",
+            ),
+            (
+                "android-symbols2",
+                "/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(name, path)| std::fs::read(path).ok().map(|bytes| (name, bytes)))
+        .collect()
+    } else {
+        Vec::new()
+    };
     let serif = std::fs::read(r"C:\Windows\Fonts\times.ttf").ok();
 
     let mut defs = FontDefinitions::default();
@@ -201,11 +220,11 @@ pub fn install_fonts(ctx: &egui::Context) {
             .insert(0, "ui-regular".to_owned());
     }
     if let Some(bytes) = bold {
-        let fallback = defs
+        let fallback_chain = defs
             .families
             .get(&FontFamily::Proportional)
-            .and_then(|v| v.first())
-            .cloned();
+            .cloned()
+            .unwrap_or_default();
         defs.font_data.insert(
             "ui-strong".to_owned(),
             Arc::new(FontData::from_owned(bytes)),
@@ -215,9 +234,7 @@ pub fn install_fonts(ctx: &egui::Context) {
             .entry(FontFamily::Name("Strong".into()))
             .or_default();
         strong.insert(0, "ui-strong".to_owned());
-        if let Some(name) = fallback {
-            strong.push(name);
-        }
+        strong.extend(fallback_chain);
         STRONG_FONT.store(true, Ordering::SeqCst);
     }
     if let Some(bytes) = emoji {
@@ -237,6 +254,18 @@ pub fn install_fonts(ctx: &egui::Context) {
             .entry(FontFamily::Proportional)
             .or_default()
             .push("ui-symbol".to_owned());
+    }
+    for (name, bytes) in android_text_fonts {
+        defs.font_data
+            .insert(name.to_owned(), Arc::new(FontData::from_owned(bytes)));
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            let chain = defs.families.entry(family).or_default();
+            let index = chain
+                .iter()
+                .position(|existing| existing == "egui-icons")
+                .unwrap_or(0);
+            chain.insert(index, name.to_owned());
+        }
     }
     if let Some(bytes) = android_color_emoji {
         defs.font_data.insert(

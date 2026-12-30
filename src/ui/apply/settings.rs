@@ -190,9 +190,11 @@ impl IonOfNotesApp {
                 }
             }
             Command::ExportWorkspace => {
-                if let Some(folder) =
-                    super::super::platform::pick_folder("Choose export destination")
-                {
+                #[cfg(target_os = "android")]
+                let folder = crate::android::external_files_dir().map(std::path::PathBuf::from);
+                #[cfg(not(target_os = "android"))]
+                let folder = super::super::platform::pick_folder("Choose export destination");
+                if let Some(folder) = folder {
                     self.settings.status =
                         Some(match write_workspace_export(&self.workspace, &folder) {
                             Ok(path) => {

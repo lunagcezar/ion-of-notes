@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0679. Complete physical Android validation on SM-X230 (IME preedit/commit/rotation, keyboard insets and focused-block scroll, remembered session, background/force-stop durability, offline retry and merge, history restore, Markdown/CSV export, complete backup/restore), fix failed CRDT update retry/merge resync and Windows Docker packaging PATH/cleanup/archive, and document TalkBack and independent-audit release blockers.
+
 - Spec 0678. Consolidate README/study-guide references for scripts, packaging, failover, Android safe area/emoji and Linux + Android multi-node evidence; run final gate.
 
 - Spec 0677. Add and run the Linux + Android multi-node rehearsal (PostgreSQL/Redis, adb reverse/forward, cross-node models/media, node offline/restart recovery) and document offline operation.

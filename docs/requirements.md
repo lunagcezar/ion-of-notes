@@ -558,7 +558,8 @@ capabilities) is implemented; the rest are planned.
   validation protocol covering IME preedit/IPA, TalkBack accessibility, touch
   targets, rotation, lifecycle flush/recovery, HTTPS reconnect, history and
   complete backup/restore evidence; until then the gate stays deferred
-  (implemented document/protocol in `spec-586`).
+  (protocol in `spec-586`; physical evidence for all rows except TalkBack and
+  the independent cryptographic audit recorded in `spec-679`).
 - FR-160: `GET /api/v2/openapi.json` publishes an OpenAPI 3.1 document
   generated from the v2 route policy table, including every method/path,
   capability/owner/page-scope extensions, Bearer security, the required
@@ -1403,3 +1404,4 @@ versions from the same read transaction.
 - Spec 677. Exercise Linux + Android multi-node redundancy and document offline node behavior, shared PostgreSQL/Redis requirement and rehearsal evidence.
 
 - Spec 678. Consolidate current documentation and evidence for the scripts, packaging, failover and physical Android validation batch.
+- Spec 679. Complete the remaining Android physical protocol checks with evidence and fix offline CRDT retry/merge resync and Windows Docker packaging output handling; record TalkBack and independent-audit release blockers honestly.

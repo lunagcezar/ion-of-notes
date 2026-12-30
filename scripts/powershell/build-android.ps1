@@ -87,7 +87,8 @@ if (Test-Path $dexDir) { Remove-Item -LiteralPath $dexDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $classesDir, $dexDir | Out-Null
 & $javac -encoding UTF-8 --release 11 -classpath $androidJar -d $classesDir (Join-Path $root 'android/java/com/ionofnotes/app/IonActivity.java')
 if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
-& $d8 --lib $androidJar --min-api 28 --output $dexDir (Join-Path $classesDir 'com/ionofnotes/app/IonActivity.class')
+$classFiles = Get-ChildItem -LiteralPath $classesDir -Recurse -Filter '*.class' | ForEach-Object { $_.FullName }
+& $d8 --lib $androidJar --min-api 28 --output $dexDir @classFiles
 if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $dexDir 'classes.dex'))) { throw 'd8 failed' }
 & $aapt2 link -o $unsigned -I $androidJar --manifest $manifest --min-sdk-version 28 --target-sdk-version 36
 if ($LASTEXITCODE -ne 0) { throw 'aapt2 link failed' }

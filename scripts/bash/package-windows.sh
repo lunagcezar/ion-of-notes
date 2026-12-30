@@ -35,9 +35,18 @@ if [ "$use_docker" -eq 1 ]; then
     image="ion-of-notes-windows-builder:local"
     docker build -f packaging/windows/Dockerfile -t "$image" .
     container_out="$(mktemp -d "${TMPDIR:-/tmp}/ion-win-dist-XXXXXX")"
-    trap 'rm -rf -- "$container_out"' EXIT
-    docker run --rm -v "$root:/src" -v "$container_out:/out" "$image" bash -lc "
+    cleanup_container_out() {
+        if ! rm -rf -- "$container_out" 2>/dev/null; then
+            # Files written by the container are root-owned on Linux; remove
+            # them from inside the same image before removing the directory.
+            docker run --rm -v "$container_out:/out" "$image" bash -c 'rm -rf /out/*' >/dev/null 2>&1 || true
+            rm -rf -- "$container_out" 2>/dev/null || true
+        fi
+    }
+    trap cleanup_container_out EXIT
+    docker run --rm -v "$root:/src" -v "$container_out:/out" "$image" bash -c "
         set -euo pipefail
+        export PATH="/usr/local/cargo/bin:$PATH"
         cd /src
         flags=(); [ '$profile' = release ] && flags+=(--release)
         cargo build --locked \"\${flags[@]}\" --bin ion-of-notes --target $triple
@@ -46,7 +55,11 @@ if [ "$use_docker" -eq 1 ]; then
     "
     rm -rf -- "$out_dir"
     cp -R "$container_out/windows" "$out_dir"
+    mkdir -p "$root/dist"
+    cp "$container_out"/ion-of-notes-*.zip "$root/dist/" 2>/dev/null || true
     echo "package directory: $out_dir"
+    archive="$(ls -1t "$root"/dist/ion-of-notes-*-"$profile".zip 2>/dev/null | head -1 || true)"
+    [ -z "$archive" ] || echo "archive: $archive"
     exit 0
 fi
 profile_dir="$profile"
@@ -87,7 +100,7 @@ cp "$root/LICENSE" "$out_dir/share/licenses/ion-of-notes/LICENSE"
 cp "$root/THIRD_PARTY_NOTICES.md" "$out_dir/share/licenses/ion-of-notes/THIRD_PARTY_NOTICES.md"
 cp -R "$root/vendor/dictionaries" "$out_dir/share/ion-of-notes/vendor/dictionaries"
 version="$(python3 -c 'import re; print(re.search(r"^version = \"([^\"]+)\"", open("Cargo.toml").read(), re.M).group(1))')"
-python3 - "$out_dir" "$version" "$triple" "$profile" <<'PY'
+archive="$(python3 - "$out_dir" "$version" "$triple" "$profile" <<'PY'
 import datetime, hashlib, json, sys, zipfile
 from pathlib import Path
 out, version, triple, profile = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
@@ -125,6 +138,6 @@ with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.write(path, path.relative_to(out).as_posix())
 print(archive)
 PY
-archive="$root/dist/ion-of-notes-${version}-${triple}-${profile}.zip"
+)"
 echo "package directory: $out_dir"
 echo "archive: $archive"

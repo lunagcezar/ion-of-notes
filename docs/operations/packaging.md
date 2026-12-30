@@ -80,8 +80,13 @@ bash scripts/bash/package-windows.sh --profile release
 
 Outputs under `dist/windows-x86_64/`: `bin/ion-of-notes.exe` (client),
 `bin/ion-of-notes-server.exe` (server), licenses, shared dictionaries,
-`manifest.json`, `SHA256SUMS` and the zip archive. The Docker builder is
-`packaging/windows/Dockerfile` (Rust 1.100.1 + MinGW-w64).
+`manifest.json` and `SHA256SUMS`; the zip archive is written next to the
+package directory as
+`dist/ion-of-notes-0.1.0-x86_64-pc-windows-gnu-<profile>.zip`. The Docker
+builder is `packaging/windows/Dockerfile` (Rust 1.100.1 + MinGW-w64). Spec
+0679 verified the debug Docker build on Linux: the container keeps the Rust
+toolchain on `PATH`, root-owned container output is cleaned safely, and the
+zip archive is copied into `dist/`.
 
 ## Verification rules
 

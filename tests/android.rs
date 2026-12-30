@@ -84,11 +84,17 @@ fn android_physical_smoke_scripts_and_evidence_contract_are_documented() {
         .unwrap();
     for required in [
         "spec 0675",
+        "spec 0679",
         "smoke-android-physical.sh",
         "SM-X230",
         "physical-smoke-captured",
         "manual_protocol_pending",
-        "Remaining manual",
+        "remaining manual checks",
+        "TalkBack",
+        "final-unicode-committed.png",
+        "conflict4-after-reconnect.png",
+        "history-restored-restart.png",
+        "restored-server-tablet.png",
     ] {
         assert!(
             docs.contains(required),
@@ -98,6 +104,7 @@ fn android_physical_smoke_scripts_and_evidence_contract_are_documented() {
     let readiness =
         std::fs::read_to_string(root.join("docs/operations/android-release-readiness.md")).unwrap();
     assert!(readiness.contains("spec 0675") || readiness.contains("Spec 0675"));
+    assert!(readiness.contains("0679") || readiness.contains("Spec 0679"));
     let java =
         std::fs::read_to_string(root.join("android/java/com/ionofnotes/app/IonActivity.java"))
             .unwrap();
@@ -105,7 +112,14 @@ fn android_physical_smoke_scripts_and_evidence_contract_are_documented() {
         "extends NativeActivity",
         "WindowInsets.Type.systemBars()",
         "WindowInsets.Type.displayCutout()",
+        "WindowInsets.Type.ime()",
         "onInsetsChanged",
+        "IonInputConnection",
+        "onImePreedit",
+        "onImeCommit",
+        "onImeBackspace",
+        "externalFilesDirFromNative",
+        "SOFT_INPUT_STATE_HIDDEN",
     ] {
         assert!(
             java.contains(required),
@@ -113,10 +127,29 @@ fn android_physical_smoke_scripts_and_evidence_contract_are_documented() {
         );
     }
     let android_rs = std::fs::read_to_string(root.join("src/android.rs")).unwrap();
-    assert!(android_rs.contains("Java_com_ionofnotes_app_IonActivity_onInsetsChanged"));
-    assert!(android_rs.contains("safe_area_insets"));
+    for required in [
+        "Java_com_ionofnotes_app_IonActivity_onInsetsChanged",
+        "Java_com_ionofnotes_app_IonActivity_onImePreedit",
+        "Java_com_ionofnotes_app_IonActivity_onImeCommit",
+        "Java_com_ionofnotes_app_IonActivity_onImeBackspace",
+        "safe_area_insets",
+        "external_files_dir",
+        "keyboard_visible",
+        "resume_saved_server",
+    ] {
+        assert!(
+            android_rs.contains(required),
+            "src/android.rs missing {required}"
+        );
+    }
     let app = std::fs::read_to_string(root.join("src/ui/app.rs")).unwrap();
     assert!(app.contains("raw_input_hook") && app.contains("safe_area_insets"));
+    assert!(app.contains("show_keyboard_if_requested"));
+    assert!(app.contains("request_keyboard"));
+    let settings = std::fs::read_to_string(root.join("src/ui/apply/settings.rs")).unwrap();
+    assert!(settings.contains("external_files_dir"));
+    let blocks = std::fs::read_to_string(root.join("src/ui/render/content/blocks.rs")).unwrap();
+    assert!(blocks.contains("take_keyboard_opened"));
     let manifest = std::fs::read_to_string(root.join("android/AndroidManifest.xml")).unwrap();
     assert!(manifest.contains("com.ionofnotes.app.IonActivity"));
     assert!(manifest.contains("android:hasCode=\"true\""));
@@ -374,7 +407,7 @@ fn physical_device_validation_protocol_covers_release_blockers() {
     assert!(matrix.contains("android-physical-validation.md"));
     assert!(protocol.contains("docs/operations/android-release-readiness.md"));
     assert!(
-        matrix.contains("**Partial — physical smoke verified; manual release checks pending**")
+        matrix.contains("**Partial — physical protocol verified; TalkBack and independent audit remain release blockers**")
     );
 }
 
@@ -401,15 +434,15 @@ fn android_release_readiness_matrix_keeps_runtime_pending_honest() {
         ),
         (
             "6 | Lifecycle pause/resume and recovery",
-            "**Runtime verified**",
+            "**Runtime verified** for resume, background flush and force-stop durability",
         ),
         (
             "7 | Touch, soft keyboard, accessibility and density on device",
-            "**Runtime verified**",
+            "**Partial — physical IME, keyboard insets and rotation verified; TalkBack blocked**",
         ),
         (
             "8 | Real-device validation and release approval",
-            "**Partial — physical smoke verified; manual release checks pending**",
+            "**Partial — physical protocol verified; TalkBack and independent audit remain release blockers**",
         ),
     ] {
         assert!(

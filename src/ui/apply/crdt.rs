@@ -10,7 +10,7 @@ impl IonOfNotesApp {
         while let Some((page_id, block_id, text, update, generation)) =
             self.pending_crdt.first().cloned()
         {
-            if !self.dispatch_crdt_update(page_id, block_id, text, update, generation) {
+            if !self.dispatch_crdt_update(page_id, block_id, text, update, generation, true) {
                 break;
             }
             self.pending_crdt.remove(0);
@@ -66,6 +66,7 @@ impl IonOfNotesApp {
                                 text.clone(),
                                 update.clone(),
                                 generation,
+                                false,
                             ) {
                                 // Never block the UI on an HTTP round trip when
                                 // the worker queue is full (spec-141).

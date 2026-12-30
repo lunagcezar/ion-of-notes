@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-27)
 
-- **Specs:** `spec-0001` .. `spec-0678` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-0001` .. `spec-0679` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr/adr-025-authoritative-collaborative-generations.md)
@@ -158,9 +158,13 @@ toolchain, release evidence and spec history stay here.
   **Runtime verified** on the `Samsung_Galaxy_Tab_A11_Plus` AVD for launch,
   first frame, touch/keyboard editing, lifecycle/resume, restart persistence,
   density/rotation changes and sign-in plus peer-edit reconnection after a
-  server restart (evidence in `target/android/review6-evidence/`). Physical
-  device validation, IME preedit and device accessibility remain pending. See
-  `docs/operations/android-build.md` and the
+  server restart (evidence in `target/android/review6-evidence/`). Spec 0675
+  verified the physical SM-X230 smoke, and spec 0679 completed physical IME
+  preedit/commit/rotation, keyboard insets, background/force-stop flush,
+  offline retry and merge, history restore, Markdown/CSV export and complete
+  backup/restore evidence under `target/android/physical/`. TalkBack
+  accessibility semantics and the independent cryptographic audit remain
+  release blockers. See `docs/operations/android-build.md` and the
   [Android release readiness matrix](operations/android-release-readiness.md).
 - **Deployment:** `ion-of-notes-server` builds without the desktop stack;
   `Dockerfile`, `compose.yml`, `compose.prod.yml` (Caddy TLS) and the optional

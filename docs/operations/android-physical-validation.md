@@ -1,14 +1,23 @@
-# Android physical tablet validation protocol (specs 0586 and 0675)
+# Android physical tablet validation protocol (specs 0586, 0675 and 0679)
 
-Status: **Automated physical smoke verified** on a connected Samsung Galaxy
-Tab A11+ Wi-Fi (`SM-X230`, `gta11pwifixx`, Android 17 / API 37, 1920x1200
-landscape) via `scripts/bash/smoke-android-physical.sh` and
-`scripts/powershell/smoke-android-physical.ps1` (spec 0675). Clean install,
-NativeActivity first frame, process/logcat checks, soft-keyboard text input,
-touch editing and local persistence across force-stop/relaunch passed. The
-remaining manual protocol rows below (IME preedit, TalkBack, unacknowledged
-edit flush, offline conflict, history restore, export/backup restore) remain
-open release gates and cannot be closed from an ADB smoke alone.
+Status: **Physical protocol exercised with evidence; two release blockers
+remain** on a connected Samsung Galaxy Tab A11+ Wi-Fi (`SM-X230`,
+`gta11pwifixx`, Android 17 / API 37, 1920x1200 landscape).
+
+Spec 0675 established automated physical smoke (`physical-smoke-captured`)
+via `scripts/bash/smoke-android-physical.sh` and
+`scripts/powershell/smoke-android-physical.ps1`. Spec 0679 completed the
+remaining protocol rows on the same tablet: Unicode/IPA and constructed-script
+IME preedit/commit and rotation, soft-keyboard inset and focused-block scroll,
+remembered server session cold start, background/force-stop edit durability,
+offline retry, non-overlapping offline conflict merge, history restore,
+Markdown/CSV export, complete workspace backup/restore and Windows Docker
+packaging. **TalkBack/accessibility remains a release blocker** because the
+NativeActivity/egui surface exposes only generic Android views without semantic
+labels; **independent third-party cryptographic audit** remains an external
+blocker for the E2EE production disclaimer. The historical `spec 0675` rows
+that still name `manual_protocol_pending` / remaining manual checks are
+superseded by the spec 0679 evidence table below.
 
 ## Device and build prerequisites
 
@@ -59,9 +68,9 @@ now extends `NativeActivity`, reports `WindowInsets` safe-area insets to Rust
 (`Java_com_ionofnotes_app_IonActivity_onInsetsChanged`), and the UI feeds them
 into egui `safe_area_insets` so the title bar, sidebar and dialogs stay below
 the status bar and above the navigation bar. The rebuilt APK was re-verified on
-the same tablet. Remaining manual checks are listed in `summary.json` as
-`manual_protocol_pending` (IME preedit, TalkBack, unacknowledged edit flush,
-offline conflict, history restore and export/backup restore).
+the same tablet. The original `summary.json` recorded those checks as
+`manual_protocol_pending`; spec 0679 subsequently completed them with evidence
+except TalkBack/accessibility, which remains a release blocker.
 
 ## Evidence collection
 
@@ -159,21 +168,66 @@ record:
 
 | Check | Pass/Fail | Evidence | Notes |
 | --- | --- | --- | --- |
-| First run and local persistence | | | |
-| HTTPS server login and restart | | | |
-| IPA and constructed script input | | | |
-| IME preedit and rotation | | | |
-| Touch targets and layout | | | |
-| TalkBack labels and focus order | | | |
-| Unacknowledged edit flush/recovery | | | |
-| Offline reconnect and conflict | | | |
-| History restore | | | |
-| Export and complete backup restore | | | |
+| First run and local persistence | Pass | `first-frame.png`, `after-edit.png`, `after-restart.png`, `summary.json` | Spec 0675 clean install and persistence |
+| HTTPS server login and restart | Pass (loopback development tunnel) | `login-before.png`, `login-after.png`, `login-restart.png` | `adb reverse tcp:8787 tcp:8787` with documented development-only cleartext setup; remembered session restored on cold start after spec 0679 |
+| IPA and constructed script input | Pass | `final-unicode-preedit.png`, `final-unicode-committed.png` | Test IME committed `ŋʔə · ᚦᛟᚱ` through Android `InputConnection`; IPA/runic glyphs rendered with system font fallbacks |
+| IME preedit and rotation | Pass | `final-rotation-preedit-portrait.png`, `final-rotation-committed-landscape.png`, `gboard-rotation-portrait.png` | Preedit survived rotation with keyboard visible; Gboard hides on rotation while text/cursor survive; focused block stays above keyboard |
+| Touch targets and layout | Pass | `ime-scroll-open4.png`, `after-back-full.png`, `ime-retap-open.png`, `settings-general-scroll.png` | Soft keyboard inset shrinks safe area, focused block scrolls above keyboard, Back hides and retap reopens IME |
+| TalkBack labels and focus order | **Fail / release blocker** | `talkback-enabled.png`, `talkback-window.xml` | Android UI hierarchy exposes only generic `View`/`IonContentView` nodes with no semantic labels/roles; enabling TalkBack cannot navigate app content. Requires a separate accessibility architecture (AccessKit/GameActivity or Java accessibility provider) |
+| Unacknowledged edit flush/recovery | Pass | `flush-after-return.png`, `force-stop-after.png` | Home/background flush and immediate `force-stop` retained edits on server and after relaunch |
+| Offline reconnect and conflict | Pass | `offline-retry-edit.png`, `offline-retry-after.png`, `conflict4-tablet-offline.png`, `conflict4-after-reconnect.png` | Failed CRDT update retried automatically after server restore; non-overlapping offline/remote edits merged on server and tablet UI (`Server4` + `Tablet4`) |
+| History restore | Pass | `history-dialog.png`, `history-restored.png`, `history-restored-restart.png` | Restored Version 3 from page actions, verified server rollback and persistence after force-stop/relaunch |
+| Export and complete backup restore | Pass | `export-result.png`, `export/`, `export-api/files/People_all.csv`, `restored-server-tablet.png` | Android export wrote Markdown tree to app-specific external files and pulled via `adb`; server export included People CSV; `--backup-workspace`/`--restore-workspace` restored SQLite + uploads (24-byte MP4 matched byte-for-byte) and tablet loaded restored pages |
 
 Automated smoke covers first launch, touch/keyboard entry, local persistence
-and system-bar safe-area layout on the physical tablet (spec 0675); see
-[Android release readiness](android-release-readiness.md) (`docs/operations/android-release-readiness.md`) and
-the manual rows above that still need evidence. Release approval remains **Deferred** until every row has
-physical-device evidence and no data-loss or accessibility blocker remains. See
-[Android release readiness](android-release-readiness.md) for the current
-matrix and [Android build](android-build.md) for build commands.
+and system-bar safe-area layout on the physical tablet (spec 0675). Spec 0679
+recorded evidence for every remaining row except TalkBack/accessibility; see
+[Android release readiness](android-release-readiness.md)
+(`docs/operations/android-release-readiness.md`). Release approval remains
+**Deferred** until the TalkBack accessibility blocker and the independent
+cryptographic audit are resolved. See [Android build](android-build.md) for
+build commands.
+
+
+## Spec 0679 physical completion record
+
+The following runs were captured on 2026-12-30 against the debug APK
+`dist/android-arm64-v8a/ion-of-notes.apk` (SHA-256 recorded by the packaging
+script) and a disposable SQLite server under `/tmp/ion-physical/`:
+
+- **Keyboard and IME:** Android `IonActivity` reports IME insets in addition to
+  system bars/cutouts, keeps the focused block visible above the keyboard,
+  reopens the IME on tap after Back, and accepts `InputConnection`
+  preedit/commit/backspace events through JNI. Test IME evidence:
+  `final-unicode-preedit.png`, `final-unicode-committed.png`,
+  `final-rotation-preedit-portrait.png`,
+  `final-rotation-committed-landscape.png`.
+- **Durability:** Home/background edit (`BGFlush1`) and immediate force-stop
+  edit (`BGFstop1`) survived on server and after relaunch (`flush-after-return.png`,
+  `force-stop-after.png`).
+- **Offline retry and merge:** Stopping the server produced the retry banner;
+  restarting it synced `OffFix1` (`offline-retry-edit.png`,
+  `offline-retry-after.png`). While offline, a tablet edit and a concurrent
+  server edit merged without loss (`conflict4-tablet-offline.png`,
+  `conflict4-after-reconnect.png`).
+- **History:** Version 3 restored from the page-actions dialog and remained
+  after force-stop/relaunch (`history-dialog.png`, `history-restored.png`,
+  `history-restored-restart.png`).
+- **Export:** Settings → Workspace → General → Export content wrote
+  `/storage/emulated/0/Android/data/com.ionofnotes.app/files/Workspace export`
+  and `adb pull` retrieved valid Markdown; `/api/v2/export` also yielded
+  `People_all.csv`.
+- **Backup/restore:** `--backup-workspace` captured SQLite + uploads;
+  `--restore-workspace` restored to a fresh data root; the restored server
+  served all six pages and the uploaded MP4 matched byte-for-byte; the tablet
+  loaded the restored server session (`restored-server-tablet.png`).
+- **Windows packaging:** `scripts/bash/package-windows.sh --profile debug
+  --docker` completed with exit 0, wrote
+  `dist/ion-of-notes-0.1.0-x86_64-pc-windows-gnu-debug.zip`, and cleaned its
+  container output directory (`target/windows-package.log`).
+
+**Remaining release blockers:** TalkBack/accessibility semantics and the
+independent third-party cryptographic audit. TalkBack evidence is preserved in
+`target/android/physical/talkback-window.xml` and `talkback-enabled.png`; the
+accessibility hierarchy has no content descriptions, labels or focusable app
+controls.

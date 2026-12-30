@@ -92,8 +92,8 @@ rm -rf "$classes_dir" "$dex_dir"
 mkdir -p "$classes_dir" "$dex_dir"
 "$javac" -encoding UTF-8 --release 11 -classpath "$android_jar" -d "$classes_dir" \
     "$root/android/java/com/ionofnotes/app/IonActivity.java"
-"$d8" --lib "$android_jar" --min-api 28 --output "$dex_dir" \
-    "$classes_dir/com/ionofnotes/app/IonActivity.class"
+mapfile -t class_files < <(find "$classes_dir" -type f -name '*.class' | sort)
+"$d8" --lib "$android_jar" --min-api 28 --output "$dex_dir" "${class_files[@]}"
 [ -f "$dex_dir/classes.dex" ] || { echo "d8 did not produce classes.dex" >&2; exit 1; }
 "$aapt2" link -o "$unsigned" -I "$android_jar" --manifest "$manifest" \
     --min-sdk-version 28 --target-sdk-version 36
