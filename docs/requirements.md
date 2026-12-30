@@ -1462,3 +1462,5 @@ versions from the same read transaction.
 - Spec 706. Share one idempotency/mutation conformance contract across memory, SQLite and opt-in PostgreSQL adapters (roadmap 0706).
 
 - Spec 707. Rehearse lost MLS acknowledgement, peer-confirmed revision, conflict rejection, consistent refresh, recovery save and SQLite/device restart in one combined test (roadmap 0707).
+
+- Spec 708. Add an opt-in MLS mixed-failure refresh benchmark over 50/200/1000 groups and 0/10/50% page failures with duration, replay and peak RSS reporting (roadmap 0708).

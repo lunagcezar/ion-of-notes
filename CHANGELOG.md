@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0708. Add an opt-in MLS mixed-failure refresh benchmark and record 50-group debug timing/RSS measurements (roadmap 0708).
+
 - Spec 0707. Add the combined MLS lost-acknowledgement, peer-edit, conflict, refresh and SQLite restart rehearsal (roadmap 0707).
 
 - Spec 0706. Add a shared cross-adapter idempotency conformance suite for memory, SQLite and opt-in PostgreSQL (roadmap 0706).

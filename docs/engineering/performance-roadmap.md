@@ -970,3 +970,27 @@ Recorded debug-profile measurement (2026-12-29, Linux, this repository):
 
 These numbers are debug-build context for relative regression checks, not a
 release SLA.
+
+
+## MLS mixed-failure refresh benchmark (spec 0708)
+
+Opt-in harness:
+
+```sh
+ION_OF_NOTES_PERF_MLS_MIXED=1 cargo test --no-default-features --test e2ee_perf mls_mixed -- --nocapture
+```
+
+It models baseline checkpoint restore and replay of successful pages for
+50/200/1000 groups at 0%, 10% and 50% page failures, printing elapsed time,
+replay operations and peak RSS (`VmHWM` on Linux). A local debug run limited to
+50 groups on 2026-12-30 measured:
+
+| Failure rate | Duration | Replay operations | Peak RSS |
+| ---: | ---: | ---: | ---: |
+| 0% | 0.1 ms | 0 | 13,184 KiB |
+| 10% | 873.8 ms | 135 | 14,588 KiB |
+| 50% | 4300.4 ms | 325 | 14,640 KiB |
+
+The 10/50% figures show restore-plus-replay growth; larger 200/1000-group
+scenarios remain opt-in because the benchmark is intentionally diagnostic and
+not part of the default gate.

@@ -19,6 +19,14 @@ fn enabled() -> bool {
     std::env::var("ION_OF_NOTES_PERF").ok().as_deref() == Some("1")
 }
 
+fn peak_rss_kib() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    status.lines().find_map(|line| {
+        let rest = line.strip_prefix("VmHWM:")?;
+        rest.split_whitespace().next()?.parse().ok()
+    })
+}
+
 fn print_ms(label: &str, elapsed: std::time::Duration) {
     println!("{label}: {:.1} ms", elapsed.as_secs_f64() * 1000.0);
 }
@@ -201,5 +209,80 @@ fn e2ee_large_catalog_devices_history_benchmark() {
             &format!("MLS restore baseline checkpoint ({groups} groups)"),
             restore_time,
         );
+    }
+}
+
+/// Mixed-failure MLS refresh benchmark (spec 0708).
+///
+/// ```text
+/// ION_OF_NOTES_PERF_MLS_MIXED=1 cargo test --no-default-features --test e2ee_perf mls_mixed -- --nocapture
+/// ```
+/// Optional `ION_OF_NOTES_PERF_MLS_MIXED_SCENARIOS=50,200` limits group counts.
+#[test]
+fn e2ee_mls_mixed_failure_refresh_benchmark() {
+    if std::env::var("ION_OF_NOTES_PERF_MLS_MIXED").ok().as_deref() != Some("1") {
+        return;
+    }
+    const WORKSPACE: &str = "e2ee-perf-mixed";
+    let scenarios: Vec<usize> = std::env::var("ION_OF_NOTES_PERF_MLS_MIXED_SCENARIOS")
+        .ok()
+        .map(|value| {
+            value
+                .split(',')
+                .filter_map(|item| item.trim().parse::<usize>().ok())
+                .collect()
+        })
+        .filter(|items: &Vec<usize>| !items.is_empty())
+        .unwrap_or_else(|| vec![50, 200, 1000]);
+    for groups in scenarios {
+        let identity = DeviceIdentity::generate(
+            WORKSPACE,
+            "m-owner",
+            &format!("mixed-device-{groups}"),
+            "Benchmark",
+        )
+        .unwrap();
+        let mut device = MlsDevice::new(identity);
+        let page_ids: Vec<String> = (0..groups)
+            .map(|index| format!("mixed-page-{index}"))
+            .collect();
+        for page_id in &page_ids {
+            device.create_page_group(WORKSPACE, page_id).unwrap();
+        }
+        let baseline = device.seal_checkpoint().unwrap();
+        for failure_percent in [0usize, 10, 50] {
+            let fail_every = if failure_percent > 0 {
+                Some(100 / failure_percent)
+            } else {
+                None
+            };
+            let start = Instant::now();
+            let mut applied: Vec<&str> = Vec::new();
+            let mut replay_ops = 0usize;
+            for (index, page_id) in page_ids.iter().enumerate() {
+                let fails = fail_every.is_some_and(|step| (index + 1) % step == 0);
+                if fails {
+                    device = device.restore_checkpoint(&baseline).unwrap();
+                    for previous in &applied {
+                        let _ = device.page_epoch(previous).unwrap();
+                        let _ = device.page_signing_keys(previous).unwrap();
+                        replay_ops += 1;
+                    }
+                } else {
+                    let _ = device.page_epoch(page_id).unwrap();
+                    let _ = device.page_signing_keys(page_id).unwrap();
+                    applied.push(page_id.as_str());
+                }
+            }
+            let elapsed = start.elapsed();
+            print_ms(
+                &format!("MLS mixed refresh ({groups} groups, {failure_percent}% errors)"),
+                elapsed,
+            );
+            println!(
+                "MLS mixed refresh details: groups={groups} error_percent={failure_percent} replay_ops={replay_ops} peak_rss_kib={:?}",
+                peak_rss_kib()
+            );
+        }
     }
 }
