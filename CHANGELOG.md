@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0715. Apply one encrypted editor save policy to desktop, accessibility and workspace lifecycle actions (R22-09).
+
 - Spec 0714. Limit the memory used by multi-range CRDT text reconciliation on large replacements (R22-02).
 
 - Spec 0713. Keep both versions of an encrypted page intact when a workspace lock encounters an unresolved conflict (R22-01).

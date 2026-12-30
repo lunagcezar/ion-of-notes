@@ -335,8 +335,14 @@ impl IonOfNotesApp {
                     ));
                     return;
                 }
+                if self.e2ee.editor.dirty()
+                    && let Some(error) = self.e2ee.editor.save_blocker()
+                {
+                    self.e2ee.error = Some(error);
+                    return;
+                }
                 if self.e2ee.editor.dirty() || self.e2ee.editor.pending_write() {
-                    self.save_encrypted_editor(ctx, true);
+                    self.save_encrypted_editor(ctx, super::super::e2ee::editor::SaveIntent::Flush);
                     if self.e2ee.editor.dirty() || self.e2ee.editor.pending_write() {
                         self.e2ee.error = Some(i18n::ui_text(
                             "Finish saving the encrypted page before locking.",

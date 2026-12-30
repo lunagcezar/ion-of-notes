@@ -3905,6 +3905,19 @@ async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page()
         let compared = render(&mut desktop, vec![], false);
         assert!(frame_shows(&compared, "Base title local"));
         assert!(frame_shows(&compared, "Remote title"));
+        let tree = desktop.accessibility_tree(ctx.content_rect(), 1.0);
+        let (_, save) = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some("Save encrypted page"))
+            .expect("save button");
+        assert!(
+            save.is_disabled(),
+            "accessibility must expose the blocked save"
+        );
+        click_desktop(&mut render, &mut desktop, "Save encrypted page");
+        let after_save = render(&mut desktop, vec![], false);
+        assert!(frame_shows(&after_save, "Resolve encrypted page conflict"));
         desktop.open_encryption_settings();
         loop {
             let screen = render(&mut desktop, vec![], false);

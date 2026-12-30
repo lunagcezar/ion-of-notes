@@ -28,6 +28,12 @@ const SAVE_DELAY: f64 = 0.45;
 const JOB_POLL: Duration = Duration::from_millis(30);
 const SHARED_REFRESH: f64 = 6.0;
 
+pub(in crate::ui) enum SaveIntent {
+    Autosave,
+    Manual,
+    Flush,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EntryState {
     Current,
@@ -105,6 +111,22 @@ impl Entry {
             access,
             state: EntryState::Current,
         }
+    }
+
+    fn editable(&self) -> bool {
+        self.access.can_write() && self.page.editable() && self.state.editable()
+    }
+
+    fn merge_confirmed(&mut self, loaded: Self) {
+        self.state = if self.state == EntryState::Conflict || self.remote != loaded.remote {
+            EntryState::Conflict
+        } else {
+            loaded.state
+        };
+        self.remote = loaded.remote;
+        self.revision = loaded.revision;
+        self.group = loaded.group;
+        self.access = loaded.access;
     }
 
     fn has_draft(&self) -> bool {
@@ -275,9 +297,7 @@ impl Editor {
                             text: block.plain_text(),
                         })
                         .collect(),
-                    editable: entry.access.can_write()
-                        && entry.page.editable()
-                        && entry.state.editable(),
+                    editable: entry.editable(),
                     access: entry.access,
                     stale_devices,
                 }
@@ -317,7 +337,8 @@ impl Editor {
             issues: self.issues.clone(),
             status,
             dirty: self.dirty(),
-            conflict: self.has_conflict(),
+            conflict: self.has_conflict() && self.job.is_none(),
+            can_save: self.can_save(),
             job_active: self.job.is_some(),
         }
     }
@@ -331,6 +352,9 @@ impl Editor {
             return false;
         };
         if self.selected != index {
+            if self.dirty() || self.job.is_some() {
+                return false;
+            }
             self.selected = index;
             self.recipient = None;
             self.access_open = false;
@@ -354,14 +378,10 @@ impl Editor {
     }
 
     pub(in crate::ui) fn append_accessibility_block(&mut self, page_id: &str, now: f64) -> bool {
-        let Some(entry) = self
-            .pages
-            .as_mut()
-            .and_then(|pages| pages.iter_mut().find(|entry| entry.page.id == page_id))
-        else {
+        let Some(entry) = self.entry().filter(|entry| entry.page.id == page_id) else {
             return false;
         };
-        if !entry.access.can_write() || !entry.page.editable() || !entry.state.editable() {
+        if !entry.editable() {
             return false;
         }
         entry.page.blocks.push(Block::new(
@@ -381,14 +401,10 @@ impl Editor {
         text: &str,
         now: f64,
     ) -> bool {
-        let Some(entry) = self
-            .pages
-            .as_mut()
-            .and_then(|pages| pages.iter_mut().find(|entry| entry.page.id == page_id))
-        else {
+        let Some(entry) = self.entry().filter(|entry| entry.page.id == page_id) else {
             return false;
         };
-        if !entry.access.can_write() || !entry.page.editable() || !entry.state.editable() {
+        if !entry.editable() {
             return false;
         }
         let changed = match block_id {
@@ -435,11 +451,36 @@ impl Editor {
         self.job.as_ref().is_some_and(|job| job.writes)
     }
 
+    fn selected_entry(&self) -> Option<&Entry> {
+        self.pages.as_ref()?.get(self.selected)
+    }
+
     pub(in crate::ui) fn has_conflict(&self) -> bool {
-        matches!(self.error, Some(Failure::Conflict))
+        self.selected_entry()
+            .is_some_and(|entry| entry.state == EntryState::Conflict)
+            || matches!(self.error, Some(Failure::Conflict))
+    }
+
+    pub(in crate::ui) fn can_save(&self) -> bool {
+        self.dirty()
+            && self.job.is_none()
+            && !self.has_conflict()
+            && self.selected_entry().is_some_and(Entry::editable)
+    }
+
+    pub(in crate::ui) fn save_blocker(&self) -> Option<String> {
+        if self.has_conflict() {
+            return Some(Failure::Conflict.message());
+        }
+        self.selected_entry()
+            .filter(|entry| !entry.editable())
+            .map(|_| ui_text("Read-only encrypted access"))
     }
 
     pub(in crate::ui) fn error(&self) -> Option<String> {
+        if self.has_conflict() {
+            return Some(Failure::Conflict.message());
+        }
         self.error.as_ref().map(Failure::message)
     }
 
@@ -448,12 +489,16 @@ impl Editor {
     }
 
     pub(in crate::ui) fn save_conflict_draft_as_new_page(&mut self, now: f64) {
+        if self.job.is_some() || !self.has_conflict() {
+            return;
+        }
         let Some(entry) = self.entry() else {
             return;
         };
         let mut copy = entry.page.clone();
         copy.id = uuid::Uuid::new_v4().to_string();
         entry.page = entry.remote.clone();
+        entry.state = EntryState::Current;
         let Some(pages) = self.pages.as_mut() else {
             return;
         };
@@ -468,10 +513,14 @@ impl Editor {
     }
 
     pub(in crate::ui) fn reload_conflict_remote_version(&mut self) {
+        if self.job.is_some() || !self.has_conflict() {
+            return;
+        }
         let Some(entry) = self.entry() else {
             return;
         };
         entry.page = entry.remote.clone();
+        entry.state = EntryState::Current;
         self.error = None;
         self.dirty_since = None;
         self.conflict_compare = false;
@@ -504,6 +553,7 @@ pub(in crate::ui) struct EncryptedEditorAccessibility {
     pub status: String,
     pub dirty: bool,
     pub conflict: bool,
+    pub can_save: bool,
     pub job_active: bool,
 }
 
@@ -649,7 +699,7 @@ impl IonOfNotesApp {
         let key = self.e2ee.content_key.clone();
         if self.e2ee.editor.job.is_some()
             || !self.e2ee.editor.dirty()
-            || !matches!(self.e2ee.editor.error, Some(Failure::Conflict))
+            || !self.e2ee.editor.has_conflict()
             || !self.encrypted_pages_verified()
             || (!shared && key.is_none())
         {
@@ -785,9 +835,8 @@ impl IonOfNotesApp {
                 });
             }
             Intent::Refresh => self.refresh_encrypted_pages(ctx.input(|input| input.time), true),
-            Intent::Save | Intent::None => {
-                self.save_encrypted_editor(ctx, matches!(intent, Intent::Save))
-            }
+            Intent::Save => self.save_encrypted_editor(ctx, SaveIntent::Manual),
+            Intent::None => self.save_encrypted_editor(ctx, SaveIntent::Autosave),
         }
         if self.e2ee.editor.job.is_some() {
             ctx.request_repaint_after(JOB_POLL);
@@ -827,7 +876,7 @@ impl IonOfNotesApp {
         });
     }
 
-    pub(in crate::ui) fn save_encrypted_editor(&mut self, ctx: &egui::Context, force: bool) {
+    pub(in crate::ui) fn save_encrypted_editor(&mut self, ctx: &egui::Context, intent: SaveIntent) {
         if !self.encrypted_pages_verified() {
             return;
         }
@@ -835,11 +884,12 @@ impl IonOfNotesApp {
         let Some(since) = editor.dirty_since else {
             return;
         };
-        if editor.job.is_some() || (!force && editor.error.is_some()) {
+        let autosave = matches!(intent, SaveIntent::Autosave);
+        if !editor.can_save() || (autosave && editor.error.is_some()) {
             return;
         }
         let elapsed = ctx.input(|input| input.time) - since;
-        if !force && elapsed < SAVE_DELAY {
+        if autosave && elapsed < SAVE_DELAY {
             ctx.request_repaint_after(Duration::from_secs_f64(SAVE_DELAY - elapsed));
             return;
         }
@@ -903,7 +953,6 @@ impl IonOfNotesApp {
                 let previous = editor.pages.take().unwrap_or_default();
                 let _edited = editor.edit_generation != generation;
                 let mut merged = Vec::with_capacity(pages.len() + previous.len());
-                let mut conflict = false;
                 let mut loaded_ids = std::collections::BTreeSet::new();
                 for loaded in pages {
                     loaded_ids.insert(loaded.page.id.clone());
@@ -913,28 +962,20 @@ impl IonOfNotesApp {
                         .filter(|entry| entry.has_draft())
                         .cloned();
                     if let Some(mut entry) = kept {
-                        let remote_changed =
-                            entry.remote != loaded.remote || entry.revision != loaded.revision;
-                        if remote_changed && entry.remote != loaded.remote {
-                            conflict = true;
-                        }
-                        entry.remote = loaded.remote;
-                        entry.revision = loaded.revision;
-                        entry.group = loaded.group;
-                        entry.access = loaded.access;
+                        entry.merge_confirmed(loaded);
                         merged.push(entry);
                     } else {
                         merged.push(loaded);
                     }
                 }
-                for old in previous {
+                for mut old in previous {
                     if loaded_ids.contains(&old.page.id) || !old.has_draft() {
                         continue;
                     }
                     // A new unsaved page or a draft whose remote row vanished
                     // stays in the editor; a vanished confirmed page is a conflict.
                     if old.revision > 0 {
-                        conflict = true;
+                        old.state = EntryState::Conflict;
                     }
                     merged.push(old);
                 }
@@ -949,9 +990,6 @@ impl IonOfNotesApp {
                 editor.issues = issues;
                 editor.members = members;
                 editor.devices = devices;
-                if conflict {
-                    editor.error = Some(Failure::Conflict);
-                }
             }
             Ok(Outcome::CatalogUnchanged { cursor }) => {
                 editor.catalog_cursor = Some(cursor);
@@ -995,13 +1033,11 @@ impl IonOfNotesApp {
                     .and_then(|pages| pages.get(editor.selected))
                     .map(|entry| entry.page.id.clone());
                 let previous = editor.pages.take().unwrap_or_default();
-                let mut conflict = false;
                 let mut merged: Vec<Entry> = previous
                     .into_iter()
                     .filter_map(|mut old| {
                         if removed_pages.contains(&old.page.id) {
                             if old.has_draft() {
-                                conflict = true;
                                 old.state = EntryState::Conflict;
                                 Some(old)
                             } else {
@@ -1018,17 +1054,7 @@ impl IonOfNotesApp {
                         .find(|entry| entry.page.id == loaded.page.id)
                     {
                         if existing.has_draft() {
-                            let remote_changed = existing.remote != loaded.remote;
-                            if remote_changed {
-                                conflict = true;
-                                existing.state = EntryState::Conflict;
-                            } else {
-                                existing.state = EntryState::Current;
-                            }
-                            existing.remote = loaded.remote;
-                            existing.revision = loaded.revision;
-                            existing.group = loaded.group;
-                            existing.access = loaded.access;
+                            existing.merge_confirmed(loaded);
                         } else {
                             *existing = loaded;
                         }
@@ -1040,7 +1066,9 @@ impl IonOfNotesApp {
                     if loaded_ids.contains(&entry.page.id) {
                         continue;
                     }
-                    if let Some(issue) = issue_map.get(&entry.page.id) {
+                    if entry.state != EntryState::Conflict
+                        && let Some(issue) = issue_map.get(&entry.page.id)
+                    {
                         entry.state = EntryState::from_issue(issue.state);
                     }
                 }
@@ -1055,9 +1083,6 @@ impl IonOfNotesApp {
                     editor.access_open = false;
                 }
                 editor.pages = Some(merged);
-                if conflict {
-                    editor.error = Some(Failure::Conflict);
-                }
             }
             Ok(Outcome::Saved(saved)) => {
                 if let Some(editor) = self.e2ee.editor.pages.as_mut()
@@ -1068,6 +1093,7 @@ impl IonOfNotesApp {
                     entry.revision = saved.revision;
                     entry.group = saved.group;
                     entry.access = saved.access;
+                    entry.state = saved.state;
                     if draft_unchanged {
                         self.e2ee.editor.dirty_since = None;
                     }
@@ -1082,6 +1108,7 @@ impl IonOfNotesApp {
                     entry.revision = saved.revision;
                     entry.group = saved.group;
                     entry.access = saved.access;
+                    entry.state = saved.state;
                     let page_id = entry.page.id.clone();
                     self.e2ee
                         .editor
@@ -1107,10 +1134,15 @@ impl IonOfNotesApp {
                 }
             }
             Err(error) => {
-                if matches!(error, Failure::Conflict) {
+                if matches!(error, Failure::Conflict)
+                    && editor.dirty()
+                    && let Some(entry) = editor.entry()
+                {
+                    entry.state = EntryState::Conflict;
                     request_conflict_refresh = true;
+                } else {
+                    editor.error = Some(error);
                 }
-                editor.error = Some(error);
             }
         }
         if request_conflict_refresh {

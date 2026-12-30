@@ -7,7 +7,7 @@ use crate::model::{Block, BlockKind, Page};
 use crate::ui::commands::Command;
 use crate::ui::constants::SPACE_24;
 
-use super::{Editor, Entry, EntryState, Failure};
+use super::{Editor, Entry};
 
 impl Editor {
     pub(in crate::ui) fn render(
@@ -135,13 +135,13 @@ impl Editor {
                             }
                         };
                     }
-                    let conflicted = matches!(self.error, Some(Failure::Conflict));
+                    let conflicted = self.has_conflict();
                     let now = ui.input(|input| input.time);
                     if !conflicted {
                         self.conflict_compare = false;
                         self.confirm_reload = false;
                     }
-                    if conflicted && self.entry().is_some() {
+                    if conflicted && self.job.is_none() && self.entry().is_some() {
                         ui.heading(ui_text("Resolve encrypted page conflict"));
                         ui.horizontal_wrapped(|ui| {
                             if ui.button(ui_text("Compare versions")).clicked() {
@@ -199,14 +199,13 @@ impl Editor {
                     }
                     ui.separator();
                     if let Some(entry) = self.entry() {
-                        if entry.state != EntryState::Current {
+                        if !entry.state.editable() {
                             ui.label(ui_text(
                                 "Showing the last available version of this encrypted page.",
                             ));
                         }
+                        let editable = entry.editable();
                         let page = &mut entry.page;
-                        let editable =
-                            entry.access.can_write() && page.editable() && entry.state.editable();
                         let changed = ui
                             .add_enabled_ui(editable, |ui| render_page(ui, page))
                             .inner;
@@ -223,7 +222,7 @@ impl Editor {
                     }
                     if ui
                         .add_enabled(
-                            self.dirty() && self.job.is_none(),
+                            self.can_save(),
                             egui::Button::new(ui_text("Save encrypted page")),
                         )
                         .clicked()

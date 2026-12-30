@@ -508,10 +508,12 @@ fn accessibility_represents_encrypted_editor_projection_and_actions() {
         }),
         "encrypted dirty status must be exposed"
     );
-    find_label(&updated, Role::Button, "Save encrypted page");
-
-    let locked_tab = find_label(&updated, Role::Button, "Locked encrypted page").0;
-    assert!(app.apply_accessibility_action(&click(locked_tab), CONTENT, 1.0, &ctx));
+    let save = find_label(&updated, Role::Button, "Save encrypted page").0;
+    let (locked_tab, locked_tab_node) = find_label(&updated, Role::Button, "Locked encrypted page");
+    assert!(locked_tab_node.is_disabled());
+    assert!(!app.apply_accessibility_action(&click(*locked_tab), CONTENT, 1.0, &ctx));
+    assert!(app.apply_accessibility_action(&click(save), CONTENT, 1.0, &ctx));
+    assert!(app.apply_accessibility_action(&click(*locked_tab), CONTENT, 1.0, &ctx));
     let locked_tree = tree(&app);
     find_label(&locked_tree, Role::Label, "Read-only encrypted access");
     let locked_block = find_value(

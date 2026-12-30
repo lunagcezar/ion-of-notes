@@ -1397,23 +1397,33 @@ impl IonOfNotesApp {
                     .selected
                     .as_ref()
                     .is_some_and(|page| &page.id == id);
-                let node_id = tree.action(
-                    &format!("main.encrypted.page.{id}"),
-                    Role::Button,
-                    Rect::from_min_size(
-                        Pos2::new(column_left, y),
-                        egui::vec2(column_width, ROW_HEIGHT),
-                    ),
-                    title,
-                    None,
-                    Target::EncryptedSelectPage(id.clone()),
+                let key = format!("main.encrypted.page.{id}");
+                let rect = Rect::from_min_size(
+                    Pos2::new(column_left, y),
+                    egui::vec2(column_width, ROW_HEIGHT),
                 );
+                let busy = projection.dirty || projection.job_active;
+                let node_id = if busy {
+                    tree.node(&key, Role::Button, rect, Some(title), None, None)
+                } else {
+                    tree.action(
+                        &key,
+                        Role::Button,
+                        rect,
+                        title,
+                        None,
+                        Target::EncryptedSelectPage(id.clone()),
+                    )
+                };
                 if let Some((_, node)) = tree
                     .nodes
                     .iter_mut()
                     .find(|(candidate, _)| *candidate == node_id)
                 {
                     node.set_selected(selected);
+                    if busy {
+                        node.set_disabled();
+                    }
                 }
                 children.push(node_id);
                 y += ROW_HEIGHT + 4.0;
@@ -1635,7 +1645,7 @@ impl IonOfNotesApp {
             ));
             y += ROW_HEIGHT + SPACE_8;
         }
-        if projection.dirty && !projection.job_active {
+        if projection.can_save {
             children.push(tree.action(
                 "main.encrypted.save",
                 Role::Button,

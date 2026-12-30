@@ -175,8 +175,10 @@ workspace-derived page key; shared pages use the page group's MLS exporter key.
 Each save uses the expected page revision. The conventional workspace and its
 catalog never receive these drafts. A revision conflict preserves the draft
 and offers compare, save-as-new-page and confirmed reload of the remote
-version. Sharing requires a saved, conflict-free revision. The lock action
-requires a pending draft to finish saving first. Confirmed device revocation
+version. While a page is in conflict, the desktop and accessibility controls
+disable normal saving. Leaving or locking the workspace preserves the pending
+draft and reports the conflict. Sharing requires a saved, conflict-free
+revision. Confirmed device revocation
 drops the editor projection. Remote save acknowledgments participate in close
 and workspace-change handling. Scheduled refresh uses the incremental catalog
 delta (spec 0660) and falls back to full refresh for recovery (spec 0663).

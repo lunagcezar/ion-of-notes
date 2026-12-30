@@ -29,10 +29,15 @@ impl IonOfNotesApp {
             if now >= deadline {
                 return DepartureReadiness::Failed(ui_text("Saving did not finish in time."));
             }
-            if let Some(error) = self.e2ee.editor.error() {
+            if let Some(error) = self
+                .e2ee
+                .editor
+                .save_blocker()
+                .or_else(|| self.e2ee.editor.error())
+            {
                 return DepartureReadiness::Failed(error);
             }
-            self.save_encrypted_editor(ctx, true);
+            self.save_encrypted_editor(ctx, super::super::e2ee::editor::SaveIntent::Flush);
             if self.e2ee.editor.pending_write() {
                 return DepartureReadiness::Pending(DeparturePendingReason::RemoteCommit);
             }
