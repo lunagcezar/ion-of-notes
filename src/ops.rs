@@ -14,7 +14,7 @@ mod workspace_bundle;
 pub use backup_drill::{ResticDrillConfig, RestoreDrillReport, run_restic_restore_drill};
 pub use error::{OperationKind, OpsError, OpsErrorKind, OpsPhase};
 pub(crate) use storage_lock::{StorageLock, lock_path_for_uploads};
-use workspace_bundle::OwnedDirectory;
+pub(crate) use workspace_bundle::OwnedDirectory;
 pub use workspace_bundle::{backup_workspace, restore_workspace};
 
 use OpsErrorKind::{

@@ -625,8 +625,8 @@ fn copy_file(
     integrity(destination, operation, phase)
 }
 
-pub(super) struct OwnedDirectory {
-    pub(super) path: PathBuf,
+pub(crate) struct OwnedDirectory {
+    pub(crate) path: PathBuf,
     published: bool,
 }
 
@@ -652,7 +652,7 @@ impl OwnedDirectory {
         })
     }
 
-    pub(super) fn staging_for(destination: &Path) -> io::Result<Self> {
+    pub(crate) fn staging_for(destination: &Path) -> io::Result<Self> {
         let parent = destination
             .parent()
             .filter(|path| !path.as_os_str().is_empty())

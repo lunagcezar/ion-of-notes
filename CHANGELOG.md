@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0716. Explain SQLite profile failures and offer a separate durable local profile that preserves the existing database and uploads.
+
 - Spec 0715. Apply one encrypted editor save policy to desktop, accessibility and workspace lifecycle actions (R22-09).
 
 - Spec 0714. Limit the memory used by multi-range CRDT text reconciliation on large replacements (R22-02).

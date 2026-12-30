@@ -593,6 +593,7 @@ impl IonOfNotesApp {
             workspace,
             DesktopStorageMode::Temporary {
                 reason: crate::i18n::ui_text("Signed out"),
+                can_start_new_profile: false,
             },
             None,
             false,

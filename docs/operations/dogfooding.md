@@ -58,12 +58,13 @@ Test the restore once before week 3:
 
 ### Desktop local profile
 
-The desktop local profile stores `workspace.json` and `collab.json` under the
-platform profile directory (`%LOCALAPPDATA%\ion-of-notes` on Windows and
-`$HOME/ion-of-notes` on macOS/Linux, or the configured data root). Back up that
-directory while the app is closed; the recovery copy command in the app can
-export a portable copy before leaving a temporary workspace. The self-hosted
-server workspace above is the authoritative copy for the dogfooding trial.
+The desktop local profile stores `ion-of-notes.sqlite3` under its platform
+data directory. Back up that directory while the app is closed. If SQLite
+rejects the database, export any temporary edits and choose **Start a new local
+profile** to write to the separate `recovered-local` directory. Keep the
+original database and its `uploads` directory together for a recovery attempt.
+The self-hosted server workspace above is the authoritative copy for the
+dogfooding trial.
 
 ### Disposable workspace rule
 

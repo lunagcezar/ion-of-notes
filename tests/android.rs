@@ -593,6 +593,7 @@ fn android_profile_preserves_a_corrupt_durable_document_on_reopen() {
         local.storage_mode(),
         ion_of_notes::app::desktop_session::DesktopStorageMode::Temporary {
             reason: local.error.as_ref().unwrap().to_string(),
+            can_start_new_profile: false,
         }
     );
     assert_eq!(

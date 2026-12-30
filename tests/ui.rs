@@ -5563,6 +5563,54 @@ fn icon_picker_exposes_tabs_and_restores_filter_focus_after_clearing() {
 }
 
 #[test]
+fn corrupt_local_storage_banner_can_start_a_separate_profile() {
+    use ion_of_notes::app::desktop_session::DesktopSession;
+    use ion_of_notes::ui::IonOfNotesApp;
+
+    let directory = common::temp_dir("corrupt-local-storage-banner");
+    let database = directory.join("ion-of-notes.sqlite3");
+    std::fs::write(&database, b"not a SQLite database").unwrap();
+    let session = DesktopSession::new_sqlite(
+        directory.join("workspace.json"),
+        directory.join("collab.json"),
+        database.clone(),
+    );
+    let ctx = egui::Context::default();
+    let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut app = IonOfNotesApp::with_desktop_session(&creation, None, session);
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut render = |events| {
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1320.0, 900.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| eframe::App::ui(&mut app, ui, &mut frame),
+        );
+        output.textures_delta.clear();
+        output
+    };
+    render(vec![]);
+    let temporary = render(vec![]);
+    let recovery = preview_text(&temporary, "Start a new local profile");
+    let reopened = click_preview(&mut render, recovery);
+    assert!(
+        text_shape(
+            reopened.shapes.iter().map(|shape| &shape.shape),
+            "Temporary workspace. Changes are only in memory."
+        )
+        .is_none()
+    );
+    assert_eq!(std::fs::read(&database).unwrap(), b"not a SQLite database");
+    drop(app);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn temporary_editor_keeps_unsaved_changes_available_when_closing() {
     use ion_of_notes::app::desktop_session::DesktopSession;
     use ion_of_notes::ui::IonOfNotesApp;

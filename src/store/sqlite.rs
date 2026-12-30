@@ -1158,25 +1158,33 @@ impl SqliteStore {
                 format!("SQLite {phase} for {}: {error}", path.display()),
             )
         };
+        let sqlite_error = |phase, error: rusqlite::Error| {
+            let kind = match error.sqlite_error_code() {
+                Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt) => {
+                    io::ErrorKind::InvalidData
+                }
+                _ => io::ErrorKind::Other,
+            };
+            context(phase, io::Error::new(kind, error))
+        };
         let mut connection =
-            Connection::open(&path).map_err(|error| context("open", io::Error::other(error)))?;
-        configure_journal(&connection)
-            .map_err(|error| context("journal mode", io::Error::other(error)))?;
+            Connection::open(&path).map_err(|error| sqlite_error("open", error))?;
+        configure_journal(&connection).map_err(|error| sqlite_error("journal mode", error))?;
         connection
             .pragma_update(None, "foreign_keys", true)
-            .map_err(|error| context("enable foreign keys", io::Error::other(error)))?;
+            .map_err(|error| sqlite_error("enable foreign keys", error))?;
         // Acquire the write lock before reading any state used by migrations.
         // SQLite coordinates this transaction across both threads and processes.
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|error| context("begin migrations", io::Error::other(error)))?;
+            .map_err(|error| sqlite_error("begin migrations", error))?;
         initialize_schema(&transaction).map_err(|error| context("schema migrations", error))?;
         migrate_legacy(&transaction)
             .map_err(|error| context("legacy workspace migration", error))?;
         migrate_blocks(&transaction).map_err(|error| context("block migration", error))?;
         transaction
             .commit()
-            .map_err(|error| context("commit migrations", io::Error::other(error)))?;
+            .map_err(|error| sqlite_error("commit migrations", error))?;
         Ok(Self {
             path,
             connection: Arc::new(Mutex::new(StoreConnection {

@@ -1,4 +1,7 @@
 en:
+  ui_start_a_new_local_profile: "Start a new local profile"
+  ui_keep_the_existing_database_for_recovery_and_start_a_separate_profile: "Keep the existing database for recovery and start a separate profile."
+  ui_could_not_start_a_new_local_profile: "Could not start a new local profile."
   ui_showing_the_last_available_version_of_this_encrypted_page: "Showing the last available version of this encrypted page."
   ui_checking_affected_encrypted_pages: "Checking affected encrypted pages…"
   ui_compare_versions: "Compare versions"

@@ -380,6 +380,7 @@ impl IonOfNotesApp {
                 Arc::new(app::desktop_session::JsonCatalogWriter),
                 DesktopStorageMode::Temporary {
                     reason: "Component gallery".into(),
+                    can_start_new_profile: false,
                 },
             );
             app.show_component_gallery();
@@ -400,6 +401,7 @@ impl IonOfNotesApp {
                 None,
                 DesktopStorageMode::Temporary {
                     reason: crate::i18n::t("startup_temporary_description"),
+                    can_start_new_profile: false,
                 },
             )
         } else {

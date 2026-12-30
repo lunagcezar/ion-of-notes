@@ -1,4 +1,7 @@
 eo:
+  ui_start_a_new_local_profile: "Komenci novan lokan profilon"
+  ui_keep_the_existing_database_for_recovery_and_start_a_separate_profile: "Konservu la ekzistantan datumbazon por reakiro kaj komencu apartan profilon."
+  ui_could_not_start_a_new_local_profile: "Ne eblis komenci novan lokan profilon."
   ui_showing_the_last_available_version_of_this_encrypted_page: "Montrante la lastan disponeblan version de ĉi tiu ĉifrita paĝo."
   ui_checking_affected_encrypted_pages: "Kontrolante ĉifritajn paĝojn…"
   ui_compare_versions: "Kompari versiojn"

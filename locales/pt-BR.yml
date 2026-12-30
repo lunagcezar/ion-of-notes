@@ -1,4 +1,7 @@
 pt-BR:
+  ui_start_a_new_local_profile: "Iniciar um novo perfil local"
+  ui_keep_the_existing_database_for_recovery_and_start_a_separate_profile: "Guarde o banco existente para recuperação e inicie um perfil separado."
+  ui_could_not_start_a_new_local_profile: "Não foi possível iniciar um novo perfil local."
   ui_showing_the_last_available_version_of_this_encrypted_page: "Mostrando a última versão disponível desta página criptografada."
   ui_checking_affected_encrypted_pages: "Verificando páginas criptografadas afetadas…"
   ui_compare_versions: "Comparar versões"

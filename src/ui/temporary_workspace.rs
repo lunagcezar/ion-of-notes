@@ -11,6 +11,7 @@ use crate::i18n::ui_text;
 pub(super) enum RecoveryAction {
     Export,
     Retry,
+    StartNewProfile,
 }
 
 pub(super) fn render_banner(
@@ -19,7 +20,11 @@ pub(super) fn render_banner(
     mode: &DesktopStorageMode,
     message: Option<&str>,
 ) -> Option<RecoveryAction> {
-    let DesktopStorageMode::Temporary { reason } = mode else {
+    let DesktopStorageMode::Temporary {
+        reason,
+        can_start_new_profile,
+    } = mode
+    else {
         return None;
     };
     let action = ui
@@ -49,11 +54,28 @@ pub(super) fn render_banner(
             .clicked()
             {
                 Some(RecoveryAction::Retry)
+            } else if *can_start_new_profile
+                && action_button(
+                    ui,
+                    &ui_text("Start a new local profile"),
+                    ButtonStyle::Small,
+                    None,
+                    palette,
+                )
+                .on_hover_text(ui_text(
+                    "Keep the existing database for recovery and start a separate profile.",
+                ))
+                .clicked()
+            {
+                Some(RecoveryAction::StartNewProfile)
             } else {
                 None
             }
         })
         .inner;
+    if *can_start_new_profile {
+        ui.label(reason);
+    }
     if let Some(message) = message {
         ui.label(message);
     }
@@ -95,18 +117,28 @@ impl IonOfNotesApp {
                     ));
                 }
             }
-            RecoveryAction::Retry => {
+            RecoveryAction::Retry | RecoveryAction::StartNewProfile => {
                 if self.has_unexported_temporary_edits() {
                     self.recovery_message = Some(ui_text(
                         "Export your temporary changes before retrying storage or connecting.",
                     ));
                     return;
                 }
+                if matches!(action, RecoveryAction::StartNewProfile) {
+                    match self.desktop_session.start_new_local_profile() {
+                        Ok(local) => self.install_local_session(local),
+                        Err(error) => {
+                            self.recovery_message = Some(format!(
+                                "{} {error}",
+                                ui_text("Could not start a new local profile.")
+                            ));
+                        }
+                    }
+                    return;
+                }
                 let local = self.desktop_session.open_local();
-                if let Some(error) = local.error {
-                    self.storage_mode = DesktopStorageMode::Temporary {
-                        reason: error.to_string(),
-                    };
+                if local.error.is_some() {
+                    self.storage_mode = local.storage_mode();
                     self.recovery_message = Some(ui_text("Local storage is still unavailable."));
                 } else {
                     self.install_local_session(local);

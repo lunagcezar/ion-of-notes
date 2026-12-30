@@ -543,6 +543,61 @@ fn desktop_sqlite_initialization_failure_removes_new_database() {
     let _ = std::fs::remove_dir_all(directory);
 }
 
+#[test]
+fn corrupt_desktop_sqlite_can_start_a_separate_persistent_profile() {
+    use ion_of_notes::app::{
+        DesktopApi,
+        desktop_session::{DesktopSession, DesktopStorageMode},
+    };
+
+    let directory = common::temp_dir("corrupt-desktop-profile");
+    let database = directory.join("ion-of-notes.sqlite3");
+    let original = b"unreadable existing database";
+    std::fs::write(&database, original).unwrap();
+    let uploads = directory.join("uploads");
+    std::fs::create_dir(&uploads).unwrap();
+    let old_upload = uploads.join("existing-upload");
+    std::fs::write(&old_upload, b"existing upload").unwrap();
+    let session = || {
+        DesktopSession::new_sqlite(
+            directory.join("workspace.json"),
+            directory.join("collab.json"),
+            database.clone(),
+        )
+    };
+
+    let failed = session().open_local();
+    assert!(matches!(
+        failed.storage_mode(),
+        DesktopStorageMode::Temporary {
+            can_start_new_profile: true,
+            ..
+        }
+    ));
+    let mut local = session().start_new_local_profile().unwrap();
+    assert_eq!(local.storage_mode(), DesktopStorageMode::Persistent);
+    let mut page = local.client.get_page("p-home").unwrap();
+    page.title = "Saved in the new local profile".into();
+    local.client.update_page(&page).unwrap();
+    let DesktopApi::Local(server) = local.client.api_mut() else {
+        panic!("expected a local server");
+    };
+    assert_ne!(server.uploads_dir(), uploads);
+    server.flush_persistence().unwrap();
+    drop(local);
+
+    let mut reopened = session().open_local();
+    assert_eq!(reopened.storage_mode(), DesktopStorageMode::Persistent);
+    assert_eq!(
+        reopened.client.get_page("p-home").unwrap().title,
+        page.title
+    );
+    assert_eq!(std::fs::read(&database).unwrap(), original);
+    assert_eq!(std::fs::read(&old_upload).unwrap(), b"existing upload");
+    drop(reopened);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
 #[cfg(feature = "desktop")]
 #[test]
 fn desktop_sqlite_session_persists_and_recovers_after_reopen() {

@@ -279,6 +279,7 @@ impl CatalogChange {
                     catalog_path: None,
                     workspace: current,
                     error: Some(error),
+                    can_start_new_profile: false,
                 })))
             }
         }

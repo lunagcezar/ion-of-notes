@@ -58,6 +58,7 @@ fn capture_native_desktop_visual_matrix() {
         ("pt-BR", "settings-people"),
         ("en", "settings-server"),
         ("en", "workspace"),
+        ("en", "storage-recovery"),
         ("en", "video-viewer"),
         ("pt-BR", "video-viewer"),
         ("eo", "video-viewer"),
@@ -94,6 +95,12 @@ fn capture_native_desktop_visual_matrix() {
             )
             .unwrap();
         }
+        let invalid_database = b"desktop smoke fixture: invalid SQLite";
+        let database = data.join("ion-of-notes.sqlite3");
+        if surface == "storage-recovery" {
+            std::fs::create_dir_all(&data).unwrap();
+            std::fs::write(&database, invalid_database).unwrap();
+        }
         let mut child = Command::new(env!("CARGO_BIN_EXE_ion-of-notes"))
             .args(["--screenshot"])
             .arg(&png)
@@ -128,6 +135,9 @@ fn capture_native_desktop_visual_matrix() {
                 >= 100,
             "{name} is blank"
         );
+        if surface == "storage-recovery" {
+            assert_eq!(std::fs::read(&database).unwrap(), invalid_database);
+        }
         for name in ["workspace.json", "workspaces.json", "collab.json"] {
             common::remove(&data.join(name));
         }

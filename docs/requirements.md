@@ -1161,7 +1161,10 @@ If an existing local profile cannot be opened, the desktop offers a
 temporary workspace, explains that edits are in memory and offers a
 recovery export to a new file. Closing with unexported changes requires
 an explicit discard. Retrying storage cannot replace those edits until
-they have been exported.
+they have been exported. After SQLite rejects the existing local database,
+the desktop displays the diagnostic and can start a separate durable profile
+once temporary changes have been exported. The separate profile has its own
+upload directory and is selected on restart.
 
 The desktop waits for the current workspace's save acknowledgment before
 connecting to another server or returning to the local profile. A failed

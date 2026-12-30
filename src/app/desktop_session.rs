@@ -26,12 +26,16 @@ pub struct LocalSession {
     pub catalog: WorkspaceCatalog,
     pub catalog_path: Option<PathBuf>,
     pub error: Option<io::Error>,
+    pub(crate) can_start_new_profile: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DesktopStorageMode {
     Persistent,
-    Temporary { reason: String },
+    Temporary {
+        reason: String,
+        can_start_new_profile: bool,
+    },
     Remote,
 }
 
@@ -42,6 +46,7 @@ impl LocalSession {
             .map_or(DesktopStorageMode::Persistent, |error| {
                 DesktopStorageMode::Temporary {
                     reason: error.to_string(),
+                    can_start_new_profile: self.can_start_new_profile,
                 }
             })
     }
@@ -563,11 +568,66 @@ impl DesktopSession {
         }
     }
 
+    fn recovery_database(&self) -> Option<PathBuf> {
+        let database = self.sqlite_database.as_ref()?;
+        Some(
+            database
+                .with_file_name("recovered-local")
+                .join(database.file_name()?),
+        )
+    }
+
+    /// Open a separate durable profile after SQLite rejects the original.
+    /// The original database and upload directory remain available for restore.
+    pub fn start_new_local_profile(&self) -> io::Result<LocalSession> {
+        let current = self.open_local();
+        let Some(error) = current.error else {
+            return Ok(current);
+        };
+        let Some(recovery) = self
+            .recovery_database()
+            .filter(|_| current.can_start_new_profile)
+        else {
+            return Err(error);
+        };
+        let stage = crate::ops::OwnedDirectory::staging_for(&recovery)?;
+        let staged_database = stage.path.join("profile.sqlite3");
+        drop(build_desktop_catalog_sqlite_at(staged_database.clone())?);
+        std::fs::File::open(&staged_database)?.sync_all()?;
+        match std::fs::hard_link(&staged_database, &recovery) {
+            Ok(()) => {
+                let profile = recovery.parent().expect("recovery directory");
+                crate::ops::sync_directory(profile)?;
+                if let Some(parent) = profile.parent().filter(|path| !path.as_os_str().is_empty()) {
+                    crate::ops::sync_directory(parent)?;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        let recovered = self.open_local();
+        match recovered.error {
+            Some(error) => Err(error),
+            None => Ok(recovered),
+        }
+    }
+
     pub fn open_local(&self) -> LocalSession {
-        let loaded = if let Some(database) = &self.sqlite_database {
-            build_desktop_catalog_sqlite_at(database.clone()).map(|(client, workspace, catalog)| {
-                (client, workspace, catalog, Some(database.clone()))
-            })
+        let recovery = self.recovery_database().filter(|path| {
+            !std::fs::symlink_metadata(path)
+                .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+        });
+        let using_recovery = recovery.is_some();
+        let database = recovery.as_ref().or(self.sqlite_database.as_ref());
+        let loaded = if let Some(database) = database {
+            build_desktop_catalog_sqlite_at(database.clone()).map(
+                |(mut client, workspace, catalog)| {
+                    if using_recovery && let DesktopApi::Local(server) = client.api_mut() {
+                        server.use_uploads_dir(database.with_file_name("uploads"));
+                    }
+                    (client, workspace, catalog, Some(database.clone()))
+                },
+            )
         } else {
             build_desktop_catalog_at_paths(self.workspace_path.clone(), self.collab_path.clone())
                 .map(|(client, workspace, catalog)| {
@@ -591,12 +651,18 @@ impl DesktopSession {
         if error.is_none() {
             Self::prepare(&mut client);
         }
+        let can_start_new_profile = !using_recovery
+            && database.is_some()
+            && error
+                .as_ref()
+                .is_some_and(|error| error.kind() == io::ErrorKind::InvalidData);
         LocalSession {
             client,
             workspace,
             catalog,
             catalog_path,
             error,
+            can_start_new_profile,
         }
     }
 
@@ -610,6 +676,7 @@ impl DesktopSession {
         if let Some(database) = &self.sqlite_database {
             paths.push(database.clone());
         }
+        paths.extend(self.recovery_database());
         paths.iter().all(|path| {
             std::fs::symlink_metadata(path)
                 .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
