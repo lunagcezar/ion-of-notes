@@ -284,18 +284,15 @@ impl WorkspaceServer {
         Ok(response)
     }
 
-    fn idempotent_response_key(identity: &ClusterMutationIdentity) -> String {
-        format!(
-            "{}:{}:{}",
-            identity.member_id, identity.id, identity.fingerprint
-        )
+    fn idempotent_response_key(workspace_id: &str, identity: &ClusterMutationIdentity) -> String {
+        format!("{workspace_id}:{}:{}", identity.member_id, identity.id)
     }
 
     fn load_idempotent_response(
         &self,
         identity: &ClusterMutationIdentity,
     ) -> std::io::Result<Option<crate::store::StoredIdempotentResponse>> {
-        let key = Self::idempotent_response_key(identity);
+        let key = Self::idempotent_response_key(&self.workspace.settings.id, identity);
         if let Ok(map) = self.runtime.idempotent_responses.lock()
             && let Some(stored) = map.get(&key)
         {
@@ -329,7 +326,7 @@ impl WorkspaceServer {
                 &stored,
             )?;
         }
-        let key = Self::idempotent_response_key(identity);
+        let key = Self::idempotent_response_key(&self.workspace.settings.id, identity);
         if let Ok(mut map) = self.runtime.idempotent_responses.lock() {
             map.insert(key, stored);
         }

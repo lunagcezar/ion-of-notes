@@ -1446,3 +1446,5 @@ versions from the same read transaction.
 - Spec 698. Reconcile MLS pending saves against the acknowledged receipt revision and reject a newer draft that would overwrite an unknown peer-confirmed revision with a conflict (R21-02).
 
 - Spec 699. Re-read MLS shared pages after pending-save reconciliation and reload cursor-bound catalogs when recovery invalidates the snapshot/delta cursor (R21-03).
+
+- Spec 700. Use one idempotency identity (workspace, member, operation id) in memory and durable adapters and return 409 when an existing operation id is reused with a different payload (R21-04).

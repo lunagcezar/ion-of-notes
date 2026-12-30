@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0700. Unify idempotency identity across in-memory and durable adapters, rejecting the same operation id with a different payload as 409 while retaining fingerprint-checked replay (R21-04).
+
 - Spec 0699. Re-fetch MLS shared pages after pending-save recovery and reload cursor-bound encrypted catalogs when recovery happened after the snapshot/delta cursor (R21-03).
 
 - Spec 0698. Compare MLS pending-save receipt revisions with the current server revision, reject drafts that would overwrite a peer-confirmed revision with `MlsSaveConflict`, and route it to the encrypted editor conflict UI (R21-02).

@@ -997,6 +997,113 @@ fn keyed_mutation_outcome_failure_rolls_back_effect() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn idempotency_key_reused_with_different_payload_conflicts_in_memory() {
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
+    let mut server = WorkspaceServer::new(Workspace::seed("idempotency-mismatch"));
+    let key = "1d31f4d0-80d2-4a7e-8b4b-7a1b2c3d4e01";
+    let request = |title: &str| {
+        ApiRequest::new(
+            Method::Post,
+            "/api/v2/pages",
+            Some(serde_json::json!({"title": title, "icon": ""}).to_string()),
+        )
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("Idempotency-Key", key)
+    };
+    let first = server.handle(&request("First payload"));
+    assert_eq!(first.status, 201, "{}", first.body);
+    let mismatch = server.handle(&request("Different payload"));
+    assert_eq!(
+        mismatch.status, 409,
+        "same key with different payload must conflict: {}",
+        mismatch.body
+    );
+    assert_eq!(
+        server
+            .workspace
+            .pages
+            .iter()
+            .filter(|page| page.title == "First payload")
+            .count(),
+        1
+    );
+    assert!(
+        !server
+            .workspace
+            .pages
+            .iter()
+            .any(|page| page.title == "Different payload")
+    );
+}
+
+#[test]
+fn idempotency_key_reused_with_different_payload_conflicts_after_restart() {
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
+    let dir = common::temp_dir("idempotency-mismatch-restart");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("idempotency-mismatch-restart");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let open = || {
+        let store = SqliteStore::open(&db).expect("store");
+        let mut server = WorkspaceServer::with_stores(
+            workspace.clone(),
+            collab.clone(),
+            store.clone(),
+            store.clone(),
+        );
+        server.use_snapshot_store(store);
+        server
+    };
+    let key = "1d31f4d0-80d2-4a7e-8b4b-7a1b2c3d4e02";
+    let request = |title: &str| {
+        ApiRequest::new(
+            Method::Post,
+            "/api/v2/pages",
+            Some(serde_json::json!({"title": title, "icon": ""}).to_string()),
+        )
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("Idempotency-Key", key)
+    };
+    let mut first_server = open();
+    assert_eq!(first_server.handle(&request("Durable first")).status, 201);
+    drop(first_server);
+    let mut restarted = open();
+    let mismatch = restarted.handle(&request("Durable different"));
+    assert_eq!(
+        mismatch.status, 409,
+        "durable same key with different payload must conflict: {}",
+        mismatch.body
+    );
+    drop(restarted);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Durable first")
+            .count(),
+        1
+    );
+    assert!(
+        !persisted
+            .pages
+            .iter()
+            .any(|page| page.title == "Durable different")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn websocket_uses_the_shared_failover_endpoint_pool() {
     let workspace = Workspace::seed("failover-websocket");
