@@ -1,9 +1,99 @@
 use super::*;
-use std::path::Path;
+use crate::server::new_idempotency_key;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, VecDeque};
+use std::path::{Path, PathBuf};
 
 /// Largest comment attachment accepted before reading it into memory. The
 /// workspace bot limit is the same value (spec-182).
 pub const MAX_COMMENT_ATTACHMENT_BYTES: u64 = crate::media::MAX_ATTACHMENT_BYTES;
+const MAX_CACHED_COMMENT_UPLOADS: usize = 256;
+
+/// Durable lifecycle of one composite comment submission. Reusing the same
+/// submission keeps its operation id and confirmed upload across retries
+/// (spec 0744).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommentSubmissionState {
+    Prepared,
+    Uploaded,
+    Commented,
+}
+
+#[derive(Debug, Clone)]
+pub struct CommentSubmission {
+    pub operation_id: String,
+    pub input: CommentInput,
+    pub attachment_path: Option<PathBuf>,
+    pub confirmed_upload: Option<FileUpload>,
+    pub attachment: Option<AttachmentInput>,
+    pub comment: Option<CommentDto>,
+    pub state: CommentSubmissionState,
+}
+
+impl CommentSubmission {
+    pub fn new(input: CommentInput, attachment_path: Option<PathBuf>) -> Self {
+        Self {
+            operation_id: new_idempotency_key(),
+            input,
+            attachment_path,
+            confirmed_upload: None,
+            attachment: None,
+            comment: None,
+            state: CommentSubmissionState::Prepared,
+        }
+    }
+
+    pub fn with_operation_id(mut self, operation_id: impl Into<String>) -> Self {
+        self.operation_id = operation_id.into();
+        self
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct CommentAttachmentCache {
+    entries: BTreeMap<[u8; 32], FileUpload>,
+    by_upload: BTreeMap<String, [u8; 32]>,
+    order: VecDeque<[u8; 32]>,
+}
+
+impl CommentAttachmentCache {
+    fn get(&self, key: &[u8; 32]) -> Option<FileUpload> {
+        self.entries.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: [u8; 32], upload: FileUpload) {
+        while self.entries.len() >= MAX_CACHED_COMMENT_UPLOADS {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.by_upload.remove(&removed.id);
+            }
+        }
+        self.by_upload.insert(upload.id.clone(), key);
+        self.entries.insert(key, upload);
+        self.order.push_back(key);
+    }
+
+    fn remove_upload(&mut self, upload_id: &str) {
+        if let Some(key) = self.by_upload.remove(upload_id) {
+            self.entries.remove(&key);
+        }
+    }
+}
+
+fn attachment_cache_key(page_id: Option<&str>, filename: Option<&str>, bytes: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    for part in [
+        page_id.unwrap_or_default().as_bytes(),
+        filename.unwrap_or_default().as_bytes(),
+        bytes,
+    ] {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part);
+    }
+    hasher.finalize().into()
+}
 
 /// Upload one local file and return the attachment input for a comment.
 ///
@@ -29,6 +119,15 @@ pub fn upload_comment_attachment<A: RequestTransport>(
         .file_name()
         .and_then(|name| name.to_str())
         .map(str::to_string);
+    let cache_key = attachment_cache_key(page_id, filename.as_deref(), &bytes);
+    if let Some(upload) = client.comment_attachments.get(&cache_key) {
+        return Ok((
+            AttachmentInput {
+                file_upload_id: upload.id.clone(),
+            },
+            upload,
+        ));
+    }
     let upload = client.create_file_upload_v2(&FileUploadInput {
         filename,
         content_type: None,
@@ -37,6 +136,7 @@ pub fn upload_comment_attachment<A: RequestTransport>(
     })?;
     client.send_file_upload_bytes_v2(&upload.id, &bytes)?;
     let upload = client.complete_file_upload_v2(&upload.id)?;
+    client.comment_attachments.insert(cache_key, upload.clone());
     Ok((
         AttachmentInput {
             file_upload_id: upload.id.clone(),
@@ -77,8 +177,8 @@ impl<A: RequestTransport> Client<A> {
     pub fn create_comment_v2(&mut self, input: &CommentInput) -> Result<CommentDto, ClientError> {
         let body = encode_body(input)?;
         let request = self.v2_request(Method::Post, "/api/v2/comments", Some(body))?;
-        match self.call_v2(request.clone()) {
-            Ok(comment) => Ok(comment),
+        let comment = match self.call_v2(request.clone()) {
+            Ok(comment) => comment,
             Err(ClientError::CommittedWithoutResponse {
                 resource_kind: Some(kind),
                 resource_id: Some(id),
@@ -86,12 +186,86 @@ impl<A: RequestTransport> Client<A> {
             }) if kind == "comment" => {
                 let comment = self.get_comment_v2(&id)?;
                 self.complete_pending_mutation(&request);
-                Ok(comment)
+                comment
             }
             // Legacy outcomes without an explicit resource identity are
             // ambiguous; never guess by matching text or attachment presence.
-            Err(error) => Err(error),
+            Err(error) => return Err(error),
+        };
+        for attachment in &input.attachments {
+            self.comment_attachments
+                .remove_upload(&attachment.file_upload_id);
         }
+        Ok(comment)
+    }
+
+    /// Execute or resume one composite comment submission. A confirmed upload
+    /// and explicit operation id survive retries, reconnect and caller
+    /// persistence of the submission state (spec 0744).
+    pub fn submit_comment_submission(
+        &mut self,
+        submission: &mut CommentSubmission,
+    ) -> Result<(CommentDto, Option<FileUpload>), ClientError> {
+        if let Some(comment) = &submission.comment {
+            return Ok((comment.clone(), submission.confirmed_upload.clone()));
+        }
+        let mut input = submission.input.clone();
+        let upload = if let Some(path) = &submission.attachment_path {
+            if let Some(attachment) = &submission.attachment {
+                if !input
+                    .attachments
+                    .iter()
+                    .any(|existing| existing.file_upload_id == attachment.file_upload_id)
+                {
+                    input.attachments.push(attachment.clone());
+                }
+                submission.confirmed_upload.clone()
+            } else if let Some(upload) = &submission.confirmed_upload {
+                let attachment = AttachmentInput {
+                    file_upload_id: upload.id.clone(),
+                };
+                input.attachments.push(attachment.clone());
+                submission.attachment = Some(attachment);
+                submission.state = CommentSubmissionState::Uploaded;
+                Some(upload.clone())
+            } else {
+                let page_id = match &submission.input.parent {
+                    crate::model::ParentDto::Page { page_id } => Some(page_id.as_str()),
+                    _ => None,
+                };
+                let (attachment, upload) = upload_comment_attachment(self, path, page_id)?;
+                input.attachments.push(attachment.clone());
+                submission.attachment = Some(attachment);
+                submission.confirmed_upload = Some(upload.clone());
+                submission.state = CommentSubmissionState::Uploaded;
+                Some(upload)
+            }
+        } else {
+            submission.confirmed_upload.clone()
+        };
+        let body = encode_body(&input)?;
+        let request = self.v2_request_with_idempotency_key(
+            Method::Post,
+            "/api/v2/comments",
+            Some(body),
+            submission.operation_id.clone(),
+        )?;
+        let comment = match self.call_v2(request) {
+            Ok(comment) => comment,
+            Err(ClientError::CommittedWithoutResponse {
+                resource_kind: Some(kind),
+                resource_id: Some(id),
+                ..
+            }) if kind == "comment" => self.get_comment_v2(&id)?,
+            Err(error) => return Err(error),
+        };
+        for attachment in &input.attachments {
+            self.comment_attachments
+                .remove_upload(&attachment.file_upload_id);
+        }
+        submission.comment = Some(comment.clone());
+        submission.state = CommentSubmissionState::Commented;
+        Ok((comment, upload))
     }
 
     pub fn get_comment_v2(&mut self, id: &str) -> Result<CommentDto, ClientError> {

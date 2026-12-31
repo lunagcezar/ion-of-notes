@@ -1827,6 +1827,138 @@ fn reconciled_comment_completes_its_intent_before_a_new_identical_submission() {
 }
 
 #[test]
+fn composite_comment_submission_retries_without_duplicate_upload_or_comment() {
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct TruncateFirstCommentSuccess {
+        inner: WorkspaceServer,
+        truncate_next_comment: bool,
+    }
+
+    impl RequestTransport for TruncateFirstCommentSuccess {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.truncate_next_comment
+                && request.method == Method::Post
+                && request.path == "/api/v2/comments"
+                && (200..300).contains(&response.status)
+            {
+                self.truncate_next_comment = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    let directory = common::temp_dir("composite-comment");
+    let attachment = directory.join("attachment.txt");
+    std::fs::write(&attachment, b"attachment payload").unwrap();
+    let mut server = WorkspaceServer::new(Workspace::seed("composite-comment"));
+    server.use_uploads_dir(directory.join("uploads"));
+    let mut client = Client::new(TruncateFirstCommentSuccess {
+        inner: server,
+        truncate_next_comment: true,
+    });
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Comment with attachment")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let mut submission =
+        ion_of_notes::client::CommentSubmission::new(input.clone(), Some(attachment.clone()));
+    assert!(matches!(
+        client.submit_comment_submission(&mut submission),
+        Err(ClientError::Decode(_))
+    ));
+    let (comment, upload) = client
+        .submit_comment_submission(&mut submission)
+        .expect("retry must reuse the confirmed upload and operation identity");
+    let upload = upload.expect("confirmed upload");
+    assert_eq!(upload.id, submission.confirmed_upload.as_ref().unwrap().id);
+    assert_eq!(comment.rich_text[0].plain_text(), "Comment with attachment");
+    assert_eq!(comment.attachments.len(), 1);
+    assert!(matches!(
+        &comment.attachments[0].file,
+        ion_of_notes::model::FileObject::File { url, .. } if url.contains(&upload.id)
+    ));
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("list comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Comment with attachment"))
+            .count(),
+        1,
+        "composite retry must create exactly one comment"
+    );
+    let uploads = client.list_file_uploads_v2().expect("list uploads");
+    assert_eq!(
+        uploads
+            .iter()
+            .filter(|candidate| candidate.id == upload.id)
+            .count(),
+        1,
+        "the confirmed upload must be reused instead of duplicated"
+    );
+
+    // Direct use of the public upload/create methods must also reuse the
+    // confirmed upload when the comment response is lost.
+    let mut client = Client::new(TruncateFirstCommentSuccess {
+        inner: WorkspaceServer::new(Workspace::seed("composite-direct")),
+        truncate_next_comment: true,
+    });
+    let mut direct = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Direct composite retry")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let (attachment_input, _) =
+        ion_of_notes::client::upload_comment_attachment(&mut client, &attachment, Some("p-home"))
+            .expect("first upload");
+    direct.attachments.push(attachment_input);
+    assert!(client.create_comment_v2(&direct).is_err());
+    direct.attachments.clear();
+    let (attachment_input, _) =
+        ion_of_notes::client::upload_comment_attachment(&mut client, &attachment, Some("p-home"))
+            .expect("cached upload");
+    direct.attachments.push(attachment_input);
+    let comment = client
+        .create_comment_v2(&direct)
+        .expect("retry replays the committed comment");
+    assert_eq!(comment.rich_text[0].plain_text(), "Direct composite retry");
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("list comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Direct composite retry"))
+            .count(),
+        1
+    );
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
 fn new_comment_state_intent_after_a_completed_change_uses_a_fresh_identity() {
     use ion_of_notes::model::CommentStateInput;
     use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};

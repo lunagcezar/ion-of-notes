@@ -27,23 +27,29 @@ mod media;
 mod sharing;
 mod webhooks;
 
-pub use comments::{MAX_COMMENT_ATTACHMENT_BYTES, upload_comment_attachment};
+pub use comments::{
+    CommentSubmission, CommentSubmissionState, MAX_COMMENT_ATTACHMENT_BYTES,
+    upload_comment_attachment,
+};
 pub use media::{ConfirmedVideoUpload, MediaTransport, UploadedVideo};
 
 pub struct Client<A> {
     inner: ion_client::Client<A>,
+    comment_attachments: comments::CommentAttachmentCache,
 }
 
 impl<A: RequestTransport> Client<A> {
     pub fn new(api: A) -> Self {
         Self {
             inner: ion_client::Client::new(api),
+            comment_attachments: comments::CommentAttachmentCache::default(),
         }
     }
 
     pub fn with_token(api: A, token: impl Into<String>) -> Self {
         Self {
             inner: ion_client::Client::with_token(api, token),
+            comment_attachments: comments::CommentAttachmentCache::default(),
         }
     }
 

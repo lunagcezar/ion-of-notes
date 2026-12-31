@@ -278,6 +278,24 @@ impl<A: RequestTransport> Client<A> {
         Ok(request)
     }
 
+    /// Build a v2 mutation with an explicit operation identity, used by
+    /// composite client submissions whose operation id spans multiple steps.
+    pub fn v2_request_with_idempotency_key(
+        &mut self,
+        method: Method,
+        path: impl Into<String>,
+        body: Option<String>,
+        key: impl Into<String>,
+    ) -> Result<ApiRequest, ClientError> {
+        let mut request = self.base_v2_request(method, path, body);
+        if method != Method::Get {
+            request
+                .headers
+                .insert(IDEMPOTENCY_HEADER.to_string(), key.into());
+        }
+        Ok(request)
+    }
+
     /// Build a v2 mutation whose identity covers raw binary payload bytes.
     pub fn v2_binary_request(
         &mut self,

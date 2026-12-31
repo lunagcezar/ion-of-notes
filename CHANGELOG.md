@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0744. Add recoverable composite comment submissions with explicit operation identity and confirmed-upload reuse across retries (R25-03).
+
 - Spec 0743. Supersede stale pending resource intents after intervening successful mutations so a later identical request is executed as a new intent (R25-04).
 
 - Spec 0742. Isolate upload cleanup from keyed request outcomes and commit expired-upload pruning together with new upload creation (R25-02).
