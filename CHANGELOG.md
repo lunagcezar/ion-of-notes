@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0742. Isolate upload cleanup from keyed request outcomes and commit expired-upload pruning together with new upload creation (R25-02).
+
 - Spec 0741. Reconcile lost asynchronous commit acknowledgements using matching durable outcomes/revisions, publish deferred effects and unblock replay without restart (R25-01).
 
 - Spec 0740. Record the R24 disposition ledger for specs 0731-0739 and fix stale internal spec references and packaging fallback documentation (R24 traceability).

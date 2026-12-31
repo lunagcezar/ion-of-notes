@@ -91,33 +91,12 @@ impl WorkspaceServer {
                 request_id,
             ))
         } else if path == "/api/v2/file_uploads" && request.method == Method::Post {
-            let pruned = self.prune_uploads();
-            if pruned && let Err(error) = self.write(ChangeOp::Delete, "__file_upload__") {
-                return fail(v2_error(
-                    500,
-                    CODE_INTERNAL,
-                    error.to_string(),
-                    request_id,
-                    None,
-                ));
-            }
-            if self.pending_upload_count() >= crate::server::MAX_PENDING_UPLOADS {
-                return fail(v2_error(
-                    429,
-                    crate::server::contract::CODE_RATE_LIMITED,
-                    "too many pending uploads; complete or expire them first",
-                    request_id,
-                    Some(serde_json::json!({ "retry_after": "60" })),
-                ));
-            }
             let input = match parse_body::<FileUploadInput>(request) {
                 Ok(input) => input,
                 Err(message) => {
                     return fail(v2_error(400, CODE_INVALID_JSON, message, request_id, None));
                 }
             };
-            let now = now_iso();
-            let id = format!("upload-{}", uuid::Uuid::new_v4());
             if let Some(page_id) = input.page_id.as_deref() {
                 if self.workspace.page(page_id).is_none() {
                     return fail(v2_error(
@@ -138,6 +117,35 @@ impl WorkspaceServer {
                     ));
                 }
             }
+            let now_timestamp = jiff::Timestamp::now();
+            let active_pending = self
+                .workspace
+                .file_uploads
+                .iter()
+                .filter(|upload| {
+                    upload.status == UploadStatus::Pending
+                        && upload
+                            .expiry_time
+                            .as_deref()
+                            .and_then(|value| value.parse::<jiff::Timestamp>().ok())
+                            .is_none_or(|expiry| expiry >= now_timestamp)
+                })
+                .count();
+            if active_pending >= crate::server::MAX_PENDING_UPLOADS {
+                return fail(v2_error(
+                    429,
+                    crate::server::contract::CODE_RATE_LIMITED,
+                    "too many pending uploads; complete or expire them first",
+                    request_id,
+                    Some(serde_json::json!({ "retry_after": "60" })),
+                ));
+            }
+            // Expired-upload maintenance is part of this single workspace
+            // commit, never a separate write that could record the request's
+            // outcome before the new upload exists (spec 0742).
+            self.prune_uploads();
+            let now = now_iso();
+            let id = format!("upload-{}", uuid::Uuid::new_v4());
             let upload = FileUpload {
                 object: "file_upload".to_string(),
                 id: id.clone(),

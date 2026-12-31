@@ -704,6 +704,7 @@ struct CommitThenErrorStore {
     inner: SqliteStore,
     fail_after_commit: Arc<std::sync::atomic::AtomicUsize>,
     fail_workspace_loads: Arc<std::sync::atomic::AtomicUsize>,
+    fail_response_outcomes: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl WorkspaceStore for CommitThenErrorStore {
@@ -748,6 +749,16 @@ impl SnapshotStore for CommitThenErrorStore {
         block_id: Option<&str>,
         outcome: Option<&ion_of_notes::cluster::ClusterMutationOutcome>,
     ) -> io::Result<()> {
+        if outcome.is_some_and(|outcome| outcome.response.is_some())
+            && self
+                .fail_response_outcomes
+                .load(std::sync::atomic::Ordering::SeqCst)
+                > 0
+        {
+            self.fail_response_outcomes
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            return Err(io::Error::other("injected response-outcome failure"));
+        }
         self.inner
             .persist_with_outcome(workspace, collab, page_id, block_id, outcome)?;
         if self
@@ -840,6 +851,7 @@ fn committed_async_write_with_lost_acknowledgement_recovers_without_blocking() {
             inner,
             fail_after_commit,
             fail_workspace_loads: fail_loads,
+            fail_response_outcomes: Arc::new(AtomicUsize::new(0)),
         };
         let workspace = store
             .inner
@@ -962,6 +974,155 @@ fn committed_async_write_with_lost_acknowledgement_recovers_without_blocking() {
             .filter(|page| page.title == "Temporary reload outage")
             .count(),
         1
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn upload_cleanup_never_records_a_creation_outcome_without_the_upload() {
+    use ion_of_notes::model::{FileUpload, UploadStatus};
+    use ion_of_notes::server::{API_VERSION, ApiResponse};
+
+    let dir = common::temp_dir("upload-cleanup-atomic");
+    let db = dir.join("shared.sqlite");
+    let mut workspace = Workspace::seed("upload-cleanup-atomic");
+    workspace.file_uploads.push(FileUpload {
+        object: "file_upload".into(),
+        id: "upload-expired".into(),
+        created_time: "2000-01-01T00:00:00Z".into(),
+        last_edited_time: "2000-01-01T00:00:00Z".into(),
+        expiry_time: Some("2000-01-01T01:00:00Z".into()),
+        status: UploadStatus::Pending,
+        filename: Some("expired.txt".into()),
+        content_type: Some("text/plain".into()),
+        content_length: Some(7),
+        upload_url: Some("local://file_uploads/upload-expired/send".into()),
+        complete_url: None,
+        created_by: Some("m-owner".into()),
+        page_id: Some("p-home".into()),
+    });
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let open = |fail_response_outcomes: Arc<std::sync::atomic::AtomicUsize>| {
+        let inner = SqliteStore::open(&db).expect("store");
+        let store = CommitThenErrorStore {
+            inner,
+            fail_after_commit: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            fail_workspace_loads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            fail_response_outcomes,
+        };
+        let workspace = store
+            .inner
+            .load_workspace()
+            .expect("load")
+            .expect("workspace");
+        let collab = store.inner.load_collab().expect("load").expect("collab");
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server.enable_async_persistence();
+        server
+    };
+    let key = "8b7a6c5d-4e3f-4a2b-9c1d-000000000061";
+    let valid_body = serde_json::json!({
+        "filename": "new.txt",
+        "content_type": "text/plain",
+        "content_length": 3,
+        "page_id": "p-home"
+    })
+    .to_string();
+    let request = |body: &str, key: &str| {
+        ApiRequest::new(Method::Post, "/api/v2/file_uploads", Some(body.to_string()))
+            .with_header("ion-of-notes-version", API_VERSION)
+            .with_header("authorization", "Bearer owner-token")
+            .with_header("Idempotency-Key", key)
+    };
+    let fail_response_outcomes = Arc::new(std::sync::atomic::AtomicUsize::new(1));
+    let mut server = open(fail_response_outcomes);
+    let failed: ApiResponse = server.handle(&request(&valid_body, key));
+    assert_eq!(failed.status, 503, "{}", failed.body);
+    let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+    let outcomes: i64 = admin
+        .query_row(
+            "SELECT COUNT(*) FROM cluster_mutations WHERE mutation_id = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .expect("count outcomes");
+    assert_eq!(
+        outcomes, 0,
+        "a failed upload creation must not record an outcome from cleanup"
+    );
+    let retry: ApiResponse = server.handle(&request(&valid_body, key));
+    assert!(
+        (200..300).contains(&retry.status),
+        "retry must create the upload instead of replaying cleanup: {}",
+        retry.body
+    );
+    let created_id = serde_json::from_str::<serde_json::Value>(&retry.body).unwrap()["data"]["id"]
+        .as_str()
+        .expect("upload id")
+        .to_string();
+    drop(server);
+    let mut restarted = open(Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let replay: ApiResponse = restarted.handle(&request(&valid_body, key));
+    assert!(
+        (200..300).contains(&replay.status),
+        "restart replay must succeed: {}",
+        replay.body
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&replay.body).unwrap()["data"]["id"],
+        created_id
+    );
+    drop(restarted);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert!(
+        persisted
+            .file_uploads
+            .iter()
+            .all(|upload| upload.id != "upload-expired")
+    );
+    assert_eq!(
+        persisted
+            .file_uploads
+            .iter()
+            .filter(|upload| upload.id == created_id)
+            .count(),
+        1
+    );
+
+    // A validation error after cleanup must also leave no committed outcome.
+    let mut server = open(Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+    let invalid_key = "8b7a6c5d-4e3f-4a2b-9c1d-000000000062";
+    let invalid: ApiResponse = server.handle(&request("{not json", invalid_key));
+    assert_eq!(invalid.status, 400, "{}", invalid.body);
+    let retry: ApiResponse = server.handle(&request(&valid_body, invalid_key));
+    assert!(
+        (200..300).contains(&retry.status),
+        "valid retry after a validation error must not replay cleanup: {}",
+        retry.body
+    );
+    drop(server);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .file_uploads
+            .iter()
+            .filter(|upload| upload.status == UploadStatus::Pending)
+            .count(),
+        2
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
