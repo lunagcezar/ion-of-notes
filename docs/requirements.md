@@ -1517,3 +1517,4 @@ versions from the same read transaction.
 - Spec 750. Record the R26 disposition ledger for specs 0748-0749 and final verification/deferred scope (R26 traceability).
 - Spec 751. Centralize ordinary write admission so full/collaboration/desktop snapshot writes fail closed during recovery, validate desktop snapshot source revisions, and remove blocking diagnostic reads from timeout recovery (R27-01/02/03).
 - Spec 752. Preserve multi-field pending intents, protect referenced uploads under cache pressure, persist submission stage progress, reconcile intermediate upload intents and make completed uploads/comments idempotent (R27-04/05/06/07/08).
+- Spec 753. Record the R27 disposition ledger for specs 0751-0752, align internal references and record final verification/deferred scope (R27 traceability).

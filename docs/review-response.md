@@ -8,7 +8,7 @@ See [current open findings](#current-open-findings) for the current status. Earl
 
 ## Current open findings
 
-The seven R26 findings are tracked in the [R26 disposition](#r26-disposition); earlier rounds remain in their dated dispositions below.
+The eight R27 findings are tracked in the [R27 disposition](#r27-disposition); earlier rounds remain in their dated dispositions below.
 **E2EE production status (spec 0670, clarified by spec 0691):** E2EE is
 supported for production use by project decision with the README production
 disclaimer and no absolute security guarantee; independent third-party
@@ -807,3 +807,16 @@ specs are implemented sequentially with one local commit per spec.
 | R26-05 lost send/complete response duplicates uploads | [0749](../spec/spec-0749-client-operation-identity-and-staged-uploads.md) | Fixed | Staged upload progress records created/content-sent/completed upload and resumes from server status; both truncated send and complete retries yield one upload and one comment |
 | R26-06 explicit identity removes automatic pending intent | [0749](../spec/spec-0749-client-operation-identity-and-staged-uploads.md) | Fixed | Completion/removal requires the effective request key to match stored pending key; explicit same-fingerprint operation leaves automatic pending entry intact and retry A replays |
 | R26-07 attachment cache auxiliary queue grows without bound | [0749](../spec/spec-0749-client-operation-identity-and-staged-uploads.md) | Fixed | Cache entries/upload index/order queue stay synchronized on insert/remove/reinsert, stale order positions are removed and all structures are bounded by 256 entries |
+
+## R27 disposition (specs 0751–0752)
+
+| Finding | Spec | Status | Evidence |
+| --- | --- | --- | --- |
+| R27-01 full writes during OutcomeUnknown remove persisted data | [0751](../spec/spec-0751-persistence-admission-and-source-revisions.md) | Fixed | Central write admission blocks `persist()`, `persist_collab()`, scheduled/collab/snapshot writes and desktop snapshots during non-Healthy recovery; delayed durable page survives full writes and retry recovers |
+| R27-02 stale desktop snapshot overwrites recovered pages | [0751](../spec/spec-0751-persistence-admission-and-source-revisions.md) | Fixed | `WorkspaceSnapshotSubmission` validates workspace id and expected source revision; stale draft fails without removing recovered page, current-revision snapshot succeeds and survives restart |
+| R27-03 blocking diagnostic reads exceed recovery deadline | [0751](../spec/spec-0751-persistence-admission-and-source-revisions.md) | Fixed | Synchronous diagnostic store reads removed from barrier timeout path; blocked read test returns 503 within deadline and retry recovers after unblock |
+| R27-04 multi-field supersession undoes reactions/states | [0752](../spec/spec-0752-composite-operation-integrity.md) | Fixed | Supersession requires completed slots to cover every older intent slot; read-only update keeps pending read+reaction composite entry and retry preserves reaction and later read state |
+| R27-05 eviction removes referenced upload and duplicates comments | [0752](../spec/spec-0752-composite-operation-integrity.md) | Fixed | Cache protects uploads referenced by pending operations, evicts only unprotected entries and applies `AttachmentCacheLimit` backpressure when all entries are protected |
+| R27-06 reconstructed client loses intermediate upload progress | [0752](../spec/spec-0752-composite-operation-integrity.md) | Fixed | Submission progress writes directly to owning `created_upload`/`confirmed_upload`/state at each transition; reconstructed client resumes the same upload with one upload/comment |
+| R27-07 reconciled upload leaves pending intent and blocks at capacity | [0752](../spec/spec-0752-composite-operation-integrity.md) | Fixed | Authoritative GET reconciles/removes pending send/complete intents before next stage; max-entry=1 recovery completes and pending entries return to zero |
+| R27-08 confirmed comment retry completes upload again | [0752](../spec/spec-0752-composite-operation-integrity.md) | Fixed | Explicit `FileUpload.completed` skips redundant completion client-side and server `/complete` returns existing record without write/event; retry keeps workspace revision unchanged |
