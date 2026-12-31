@@ -374,6 +374,24 @@ struct Runtime {
     media_tickets: std::sync::Mutex<MediaTicketStore>,
     idempotent_responses: std::sync::Mutex<IdempotencyCache>,
     idempotent_writes_since_prune: std::sync::atomic::AtomicU64,
+    defer_publication: bool,
+    deferred_effects: Vec<DeferredEffect>,
+}
+
+enum DeferredEffect {
+    DomainEvent(events::DomainEvent),
+    RealtimeChange(crate::collab::Change),
+    RealtimeCrdtReset {
+        page_id: String,
+        update: Vec<u8>,
+        generation: u64,
+    },
+    RealtimeComment {
+        page_id: String,
+        actor: String,
+        comment_id: String,
+    },
+    Snapshot,
 }
 
 /// Bounded, short-lived cache of resolved bearer sessions (spec-145).
@@ -910,6 +928,8 @@ impl WorkspaceServer {
                 media_tickets: std::sync::Mutex::new(MediaTicketStore::new()),
                 idempotent_responses: std::sync::Mutex::new(IdempotencyCache::new()),
                 idempotent_writes_since_prune: std::sync::atomic::AtomicU64::new(0),
+                defer_publication: false,
+                deferred_effects: Vec::new(),
             },
             webhooks: services::WebhookService::new(),
             notification_emails: None,
@@ -1007,6 +1027,129 @@ impl WorkspaceServer {
         *last = now;
         drop(last);
         self.publish_snapshot();
+    }
+
+    pub(super) fn begin_deferred_publication(&mut self) {
+        self.runtime.deferred_effects.clear();
+        self.runtime.defer_publication = true;
+    }
+
+    pub(super) fn deferring_publication(&self) -> bool {
+        self.runtime.defer_publication
+    }
+
+    pub(super) fn discard_deferred_publication(&mut self) {
+        self.runtime.deferred_effects.clear();
+        self.runtime.defer_publication = false;
+    }
+
+    pub(super) fn commit_deferred_publication(&mut self) {
+        let effects = std::mem::take(&mut self.runtime.deferred_effects);
+        self.runtime.defer_publication = false;
+        for effect in effects {
+            match effect {
+                DeferredEffect::DomainEvent(event) => self.emit_domain_event(event),
+                DeferredEffect::RealtimeChange(change) => self.realtime.publish_change(change),
+                DeferredEffect::RealtimeCrdtReset {
+                    page_id,
+                    update,
+                    generation,
+                } => self
+                    .realtime
+                    .publish_crdt_reset(&page_id, &update, generation),
+                DeferredEffect::RealtimeComment {
+                    page_id,
+                    actor,
+                    comment_id,
+                } => self
+                    .realtime
+                    .publish_comment(page_id, actor, comment_id),
+                DeferredEffect::Snapshot => self.publish_snapshot(),
+            }
+        }
+    }
+
+    pub(super) fn publish_comment_realtime(
+        &mut self,
+        page_id: String,
+        actor: String,
+        comment_id: String,
+    ) {
+        if self.deferring_publication() {
+            self.runtime
+                .deferred_effects
+                .push(DeferredEffect::RealtimeComment {
+                    page_id,
+                    actor,
+                    comment_id,
+                });
+        } else {
+            self.realtime
+                .publish_comment(page_id, actor, comment_id);
+        }
+    }
+
+    pub(super) fn publish_or_defer_change(
+        &mut self,
+        change: crate::collab::Change,
+        checkpoint_notices: Vec<(String, Vec<u8>, u64)>,
+    ) {
+        if self.deferring_publication() {
+            self.runtime
+                .deferred_effects
+                .push(DeferredEffect::RealtimeChange(change));
+            for (page_id, update, generation) in checkpoint_notices {
+                self.runtime
+                    .deferred_effects
+                    .push(DeferredEffect::RealtimeCrdtReset {
+                        page_id,
+                        update,
+                        generation,
+                    });
+            }
+            self.runtime
+                .deferred_effects
+                .push(DeferredEffect::Snapshot);
+            return;
+        }
+        self.realtime.publish_change(change);
+        for (page_id, update, generation) in checkpoint_notices {
+            self.realtime
+                .publish_crdt_reset(&page_id, &update, generation);
+        }
+        self.publish_snapshot();
+    }
+
+    pub(super) fn publish_or_defer_crdt_reset(
+        &mut self,
+        page_id: &str,
+        update: &[u8],
+        generation: u64,
+    ) {
+        if self.deferring_publication() {
+            self.runtime
+                .deferred_effects
+                .push(DeferredEffect::RealtimeCrdtReset {
+                    page_id: page_id.to_string(),
+                    update: update.to_vec(),
+                    generation,
+                });
+        } else {
+            self.realtime
+                .publish_crdt_reset(page_id, update, generation);
+        }
+    }
+
+    pub(super) fn publish_or_defer_snapshot(&mut self, throttled: bool) {
+        if self.deferring_publication() {
+            self.runtime
+                .deferred_effects
+                .push(DeferredEffect::Snapshot);
+        } else if throttled {
+            self.publish_snapshot_throttled();
+        } else {
+            self.publish_snapshot();
+        }
     }
 
     pub fn snapshot(&self) -> &Workspace {
@@ -1911,13 +2054,7 @@ impl WorkspaceServer {
         } else {
             self.crdt.apply_reseed_plan(plan);
         }
-        self.realtime.publish_change(change);
-        for (page_id, update, generation) in checkpoint_notices {
-            self.realtime
-                .publish_crdt_reset(&page_id, &update, generation);
-        }
-        // Readers can now take this snapshot without cloning under the lock.
-        self.publish_snapshot();
+        self.publish_or_defer_change(change, checkpoint_notices);
         Ok(())
     }
 
@@ -2043,8 +2180,7 @@ impl WorkspaceServer {
                 docs: vec![prepared],
                 resets: Vec::new(),
             });
-            self.realtime
-                .publish_crdt_reset(page_id, &update, generation);
+            self.publish_or_defer_crdt_reset(page_id, &update, generation);
             crdt::CrdtUpdateOutcome {
                 update,
                 generation,
@@ -2057,7 +2193,7 @@ impl WorkspaceServer {
                 reset_required: false,
             }
         };
-        self.publish_snapshot_throttled();
+        self.publish_or_defer_snapshot(true);
         Ok(outcome)
     }
 }

@@ -71,8 +71,19 @@ pub(in crate::server) enum DomainEvent {
 }
 
 impl WorkspaceServer {
-    /// Publish one domain event to the webhook outbox.
+    /// Publish one domain event after the mutation is durable, or queue it
+    /// with the mutation's deferred effects while persistence is pending.
     pub(in crate::server) fn notify(&mut self, event: DomainEvent) {
+        if self.deferring_publication() {
+            self.runtime
+                .deferred_effects
+                .push(super::DeferredEffect::DomainEvent(event));
+            return;
+        }
+        self.emit_domain_event(event);
+    }
+
+    pub(in crate::server) fn emit_domain_event(&mut self, event: DomainEvent) {
         match event {
             DomainEvent::PageCreated { page_id, parent } => self.emit_webhook(
                 WebhookEventType::PageCreated,

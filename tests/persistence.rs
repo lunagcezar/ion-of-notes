@@ -634,6 +634,69 @@ fn failed_async_recovery_blocks_retries_until_a_coherent_reload_succeeds() {
 }
 
 #[test]
+fn rejected_async_keyed_mutation_does_not_publish_realtime_effects() {
+    use ion_of_notes::collab::{Change, ChangeOp};
+    use ion_of_notes::server::API_VERSION;
+    use ion_of_notes::server::realtime::ServerMessage;
+
+    let (mut server, store) =
+        server_with_snapshot_store(Workspace::seed("async-effects"), CollabState::new());
+    server.enable_async_persistence();
+    let mut realtime = server.realtime().subscribe();
+    store.set_fail(true);
+    let request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Rejected effect", "icon": ""}).to_string()),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", "8b7a6c5d-4e3f-4a2b-9c1d-000000000041");
+    let failed = server.handle(&request);
+    assert_eq!(failed.status, 503, "{}", failed.body);
+    assert!(
+        realtime.try_recv().is_err(),
+        "a rolled-back mutation must not publish a realtime change"
+    );
+
+    store.set_fail(false);
+    let retried = server.handle(&request);
+    assert!(
+        (200..300).contains(&retried.status),
+        "retry after recovery must succeed: {}",
+        retried.body
+    );
+    let envelope: serde_json::Value = serde_json::from_str(&retried.body).unwrap();
+    let page_id = envelope["data"]["id"].as_str().expect("page id").to_string();
+    let mut changes = Vec::new();
+    while let Ok(message) = realtime.try_recv() {
+        if let ServerMessage::Change { change } = message {
+            changes.push(change);
+        }
+    }
+    assert_eq!(
+        changes,
+        vec![Change {
+            seq: 1,
+            page_id: page_id.clone(),
+            op: ChangeOp::Create,
+            actor: changes[0].actor.clone(),
+            occurred_at: changes[0].occurred_at,
+        }],
+        "only the durable retry may publish one sequenced change"
+    );
+    assert!(
+        server
+            .workspace
+            .pages
+            .iter()
+            .filter(|page| page.title == "Rejected effect")
+            .count()
+            == 1
+    );
+}
+
+#[test]
 fn background_flush_reports_failed_writes_until_a_full_snapshot_recovers() {
     let (mut server, store) =
         server_with_snapshot_store(Workspace::seed("failed-worker"), CollabState::new());

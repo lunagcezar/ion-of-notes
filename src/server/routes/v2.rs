@@ -262,11 +262,22 @@ impl WorkspaceServer {
         let created_at = identity
             .as_ref()
             .map_or(0, |_| crate::server::unix_seconds());
-        let baseline = (identity.is_some() && self.persistence.async_writer.is_some())
-            .then(|| (self.workspace.clone(), self.collab.clone()));
-        let response = self.with_cluster_mutation(identity.clone(), created_at, |server| {
+        let defer_publication = identity.is_some() && self.persistence.async_writer.is_some();
+        let baseline = defer_publication.then(|| (self.workspace.clone(), self.collab.clone()));
+        if defer_publication {
+            self.begin_deferred_publication();
+        }
+        let response = match self.with_cluster_mutation(identity.clone(), created_at, |server| {
             server.dispatch_v2_resource(request, path, query, request_id, connection)
-        })?;
+        }) {
+            Ok(response) => response,
+            Err(error) => {
+                if defer_publication {
+                    self.discard_deferred_publication();
+                }
+                return Err(error);
+            }
+        };
         if let Some(identity) = &identity
             && (200..300).contains(&response.status)
         {
@@ -274,6 +285,9 @@ impl WorkspaceServer {
                 && let Err(error) = self.flush_persistence()
             {
                 tracing::warn!(%error, "async keyed mutation persistence failed");
+                if defer_publication {
+                    self.discard_deferred_publication();
+                }
                 if let Some((workspace, collab)) = baseline {
                     self.workspace = workspace;
                     self.collab = collab;
@@ -288,6 +302,9 @@ impl WorkspaceServer {
                     None,
                 ));
             }
+            if defer_publication {
+                self.commit_deferred_publication();
+            }
             self.remember_idempotent_response(identity, &response, created_at)
                 .map_err(|error| {
                     tracing::warn!(%error, "cannot persist idempotent mutation response");
@@ -299,6 +316,8 @@ impl WorkspaceServer {
                         None,
                     )
                 })?;
+        } else if defer_publication {
+            self.discard_deferred_publication();
         }
         Ok(response)
     }

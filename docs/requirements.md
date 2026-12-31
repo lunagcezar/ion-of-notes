@@ -1496,3 +1496,4 @@ versions from the same read transaction.
 - Spec 730. Gate conflict Save draft as new page on an explicit private-copy capability requiring the workspace content key (R23-07).
 
 - Spec 731. Fail closed after a failed asynchronous mutation until workspace and collaboration reload coherently and the worker confirms the durable baseline (R24-01).
+- Spec 732. Publish realtime changes, CRDT resets, snapshots, comment notifications and webhook events only after durable acknowledgement, discarding effects from rejected async mutations (R24-02).
