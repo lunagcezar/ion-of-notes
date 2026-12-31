@@ -8,7 +8,7 @@ See [current open findings](#current-open-findings) for the current status. Earl
 
 ## Current open findings
 
-The six R25 findings are tracked in the [R25 disposition](#r25-disposition); earlier rounds remain in their dated dispositions below.
+The seven R26 findings are tracked in the [R26 disposition](#r26-disposition); earlier rounds remain in their dated dispositions below.
 **E2EE production status (spec 0670, clarified by spec 0691):** E2EE is
 supported for production use by project decision with the README production
 disclaimer and no absolute security guarantee; independent third-party
@@ -795,3 +795,15 @@ specs are implemented sequentially with one local commit per spec.
 | R25-04 stale pending identity confirms an unexecuted change | [0743](../spec/spec-0743-explicit-intent-lifecycle.md) | Fixed | Pending entries carry resource path; successful resource mutation supersedes older intents so resolve -> reopen -> resolve executes the new intent |
 | R25-05 concurrent fallback publishers remove public paths | [0745](../spec/spec-0745-serialized-fallback-publishers.md) | Fixed | Shared cross-process publication lock covers POSIX/fallback recover-stage-move-cleanup; concurrent publisher waits, recovers after abrupt kill and repeated recovery verifies V7; journal records owner/pid |
 | R25-06 E2EE conflict comparison is quadratic and uncached | [0746](../spec/spec-0746-linear-cached-conflict-comparison.md) | Fixed | Id-indexed linear block comparison preserving order, shared `Rc` cache keyed by page/edit/revision with explicit invalidation on edits/reloads/switches/lock |
+
+## R26 disposition (specs 0748–0749)
+
+| Finding | Spec | Status | Evidence |
+| --- | --- | --- | --- |
+| R26-01 concurrent recovery with late commit loses confirmed page | [0748](../spec/spec-0748-persistence-barrier-and-outcome-unknown.md) | Fixed | Ordered worker barrier drains timed-out writes before durable read; OutcomeUnknown preserves recovery context/effects; monotonic confirmation rejects stale revisions; delayed commit survives independent mutation, upload, full persistence and restart |
+| R26-02 late commit after timeout leaves server blocked | [0748](../spec/spec-0748-persistence-barrier-and-outcome-unknown.md) | Fixed | First timeout returns 503 with recovery context retained; retry waits for barrier, reconciles matching durable outcome/revisions, installs page and confirms exact durable revision |
+| R26-03 HTTP-path invalidation duplicates blocks and undoes reactions | [0749](../spec/spec-0749-client-operation-identity-and-staged-uploads.md) | Fixed | Explicit operation slots supersede only same-field comment state; append block and reaction intents remain independent and retry replays instead of duplicating/toggling off |
+| R26-04 interleaved submissions with same attachment duplicate comments | [0749](../spec/spec-0749-client-operation-identity-and-staged-uploads.md) | Fixed | Pending comment entries retain upload references; cache release occurs only when unreferenced; interleaved A/B retry yields two comments and one upload |
+| R26-05 lost send/complete response duplicates uploads | [0749](../spec/spec-0749-client-operation-identity-and-staged-uploads.md) | Fixed | Staged upload progress records created/content-sent/completed upload and resumes from server status; both truncated send and complete retries yield one upload and one comment |
+| R26-06 explicit identity removes automatic pending intent | [0749](../spec/spec-0749-client-operation-identity-and-staged-uploads.md) | Fixed | Completion/removal requires the effective request key to match stored pending key; explicit same-fingerprint operation leaves automatic pending entry intact and retry A replays |
+| R26-07 attachment cache auxiliary queue grows without bound | [0749](../spec/spec-0749-client-operation-identity-and-staged-uploads.md) | Fixed | Cache entries/upload index/order queue stay synchronized on insert/remove/reinsert, stale order positions are removed and all structures are bounded by 256 entries |

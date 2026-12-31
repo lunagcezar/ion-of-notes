@@ -1514,3 +1514,4 @@ versions from the same read transaction.
 - Spec 747. Record the R25 dispositions for specs 0741-0746 and final verification/deferred scope (R25 traceability).
 - Spec 748. Drain an ordered worker barrier before async recovery reads, preserve OutcomeUnknown without clearing recovery context, reject stale worker confirmations and preserve delayed confirmed commits through full persistence and restart (R26-01/02).
 - Spec 749. Use explicit operation slots and key-matched pending completion, retain uploads referenced by pending comments, resume send/complete upload stages, and synchronize bounded attachment-cache indices (R26-03/04/05/06/07).
+- Spec 750. Record the R26 disposition ledger for specs 0748-0749 and final verification/deferred scope (R26 traceability).
