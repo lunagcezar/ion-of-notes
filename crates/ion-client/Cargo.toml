@@ -11,3 +11,4 @@ ion-model = { path = "../ion-model" }
 ion-e2ee = { path = "../ion-e2ee" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+sha2 = "0.10"

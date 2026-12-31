@@ -169,12 +169,11 @@ impl<A: RequestTransport> Client<A> {
         id: &str,
         content: &[u8],
     ) -> Result<FileUpload, ClientError> {
-        let mut request = self.v2_request(
+        let request = self.v2_binary_request(
             Method::Post,
             format!("/api/v2/file_uploads/{id}/send"),
-            None,
+            content,
         )?;
-        request.body_bytes = Some(content.to_vec());
         self.call_v2(request)
     }
 

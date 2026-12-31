@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0736. Include raw binary payload bytes and session context in pending mutation identities, using complete binary requests for video/file uploads (R24-06).
+
 - Spec 0735. Complete pending client intents after successful resource reconciliation so later identical submissions create distinct operations (R24-05).
 
 - Spec 0734. Persist and expose committed resource identity for mutation outcomes, recover comments by id on 410 and remove ambiguous heuristic matching for legacy outcomes (R24-04).

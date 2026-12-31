@@ -82,9 +82,7 @@ impl<A: RequestTransport> Client<A> {
             Some(page_id) => format!("/api/v2/media/video?page_id={}", url_encode(page_id)),
             None => "/api/v2/media/video".to_string(),
         };
-        let mut request = self.v2_request(Method::Post, path, None)?;
-        request.body_bytes = Some(bytes.to_vec());
-        Ok(request)
+        self.v2_binary_request(Method::Post, path, bytes)
     }
 }
 

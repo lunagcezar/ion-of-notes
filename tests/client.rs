@@ -1,5 +1,7 @@
 //! Tests for the client layer (public API only).
 
+mod common;
+
 use ion_of_notes::client::{Client, ClientError, RetryPolicy, encode_body};
 use ion_of_notes::model::{FileUpload, Page, PageDraft, Workspace};
 use ion_of_notes::server::{
@@ -57,6 +59,56 @@ impl CollabTransport for Stub {
 
 fn server() -> WorkspaceServer {
     WorkspaceServer::new(Workspace::seed("client-tests"))
+}
+
+#[test]
+fn binary_uploads_with_different_content_use_distinct_pending_identities() {
+    const VIDEO_A: &[u8] = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
+    const VIDEO_B: &[u8] = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2\x01";
+
+    struct LoseFirstUploadResponse {
+        inner: WorkspaceServer,
+        lose_next: bool,
+    }
+
+    impl RequestTransport for LoseFirstUploadResponse {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            if self.lose_next && request.method == Method::Post && request.path.starts_with("/api/v2/media/video") {
+                self.lose_next = false;
+                let committed = self.inner.handle(request);
+                assert_eq!(committed.status, 201, "{}", committed.body);
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated lost transport response".into(),
+                    request_id: None,
+                };
+            }
+            self.inner.handle(request)
+        }
+    }
+
+    let directory = common::temp_dir("binary-upload-identities");
+    let mut server = WorkspaceServer::new(Workspace::seed("binary upload identities"));
+    server.use_uploads_dir(directory.clone());
+    let mut client = Client::new(LoseFirstUploadResponse {
+        inner: server,
+        lose_next: true,
+    });
+    assert!(matches!(
+        client.upload_video_v2(VIDEO_A, Some("p-home")),
+        Err(ClientError::Http(503, _))
+    ));
+    let second = client
+        .upload_video_v2(VIDEO_B, Some("p-home"))
+        .expect("different binary content must use a fresh idempotency key");
+    assert!(!second.id.is_empty());
+    assert_eq!(
+        client.api().inner.workspace.file_uploads.len(),
+        2,
+        "both distinct video uploads must be committed"
+    );
+    drop(client);
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]

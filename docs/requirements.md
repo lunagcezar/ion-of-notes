@@ -1500,3 +1500,4 @@ versions from the same read transaction.
 - Spec 733. Complete a pending client mutation intent only after its typed response decodes successfully; 2xx decode failures keep the idempotency key for retry (R24-03).
 - Spec 734. Record explicit committed resource identity in mutation outcomes and recover comments by id on 410 instead of heuristic content matching; ambiguous legacy outcomes remain errors (R24-04).
 - Spec 735. Complete a pending client intent after successful committed-resource reconciliation so a later identical submission is a new operation (R24-05).
+- Spec 736. Derive client mutation identities from method, URL, raw text/binary payload and session context after building the complete request, so distinct uploads use distinct keys (R24-06).

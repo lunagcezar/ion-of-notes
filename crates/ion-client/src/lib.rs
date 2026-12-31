@@ -17,6 +17,7 @@ use ion_model::{
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -134,8 +135,10 @@ pub struct Client<A> {
     api: A,
     token: Option<String>,
     /// Idempotency keys retained for pending/uncertain mutations so a user
-    /// retry of the same intent reuses the original identity (spec 0736).
-    pending_mutations: std::collections::BTreeMap<String, String>,
+    /// retry of the same intent reuses the original identity. The map key is
+    /// a digest of method, URL, binary/text payload and session context so
+    /// bodies are not retained as map keys (specs 0736 and 0739).
+    pending_mutations: std::collections::BTreeMap<[u8; 32], String>,
 }
 
 impl<A: RequestTransport> Client<A> {
@@ -175,8 +178,62 @@ impl<A: RequestTransport> Client<A> {
         self.token.as_deref()
     }
 
-    fn mutation_fingerprint(method: Method, path: &str, body: Option<&str>) -> String {
-        format!("{}|{}|{}", method.as_str(), path, body.unwrap_or_default())
+    fn mutation_fingerprint(request: &ApiRequest) -> [u8; 32] {
+        let mut hasher = Sha256::new();
+        let update = |hasher: &mut Sha256, bytes: &[u8]| {
+            hasher.update((bytes.len() as u64).to_be_bytes());
+            hasher.update(bytes);
+        };
+        update(&mut hasher, request.method.as_str().as_bytes());
+        update(&mut hasher, request.path.as_bytes());
+        let payload = request
+            .body_bytes
+            .as_deref()
+            .or_else(|| request.body.as_deref().map(str::as_bytes))
+            .unwrap_or_default();
+        update(&mut hasher, payload);
+        update(
+            &mut hasher,
+            request.header(AUTH_HEADER).unwrap_or_default().as_bytes(),
+        );
+        hasher.finalize().into()
+    }
+
+    fn base_v2_request(
+        &self,
+        method: Method,
+        path: impl Into<String>,
+        body: Option<String>,
+    ) -> ApiRequest {
+        // A local `NoAuthStore` server resolves the in-process owner without a
+        // token. Remote and production clients still attach their bearer
+        // token; the server decides whether one is required (spec-175).
+        let mut request = ApiRequest::new(method, path, body)
+            .with_header(VERSION_HEADER, API_VERSION);
+        if let Some(token) = &self.token {
+            request = request.with_header(AUTH_HEADER, format!("Bearer {token}"));
+        }
+        request
+    }
+
+    fn attach_pending_identity(&mut self, request: &mut ApiRequest) -> Result<(), ClientError> {
+        if request.method == Method::Get {
+            return Ok(());
+        }
+        let fingerprint = Self::mutation_fingerprint(request);
+        let key = self
+            .pending_mutations
+            .get(&fingerprint)
+            .cloned()
+            .unwrap_or_else(|| {
+                let key = new_idempotency_key();
+                self.pending_mutations.insert(fingerprint, key.clone());
+                key
+            });
+        request
+            .headers
+            .insert(IDEMPOTENCY_HEADER.to_string(), key);
+        Ok(())
     }
 
     pub fn v2_request(
@@ -185,28 +242,21 @@ impl<A: RequestTransport> Client<A> {
         path: impl Into<String>,
         body: Option<String>,
     ) -> Result<ApiRequest, ClientError> {
-        let path = path.into();
-        // A local `NoAuthStore` server resolves the in-process owner without a
-        // token. Remote and production clients still attach their bearer
-        // token; the server decides whether one is required (spec-175).
-        let mut request = ApiRequest::new(method, path.clone(), body.clone())
-            .with_header(VERSION_HEADER, API_VERSION);
-        if method != Method::Get {
-            let fingerprint = Self::mutation_fingerprint(method, &path, body.as_deref());
-            let key = self
-                .pending_mutations
-                .get(&fingerprint)
-                .cloned()
-                .unwrap_or_else(|| {
-                    let key = new_idempotency_key();
-                    self.pending_mutations.insert(fingerprint, key.clone());
-                    key
-                });
-            request = request.with_header(IDEMPOTENCY_HEADER, key);
-        }
-        if let Some(token) = &self.token {
-            request = request.with_header(AUTH_HEADER, format!("Bearer {token}"));
-        }
+        let mut request = self.base_v2_request(method, path, body);
+        self.attach_pending_identity(&mut request)?;
+        Ok(request)
+    }
+
+    /// Build a v2 mutation whose identity covers raw binary payload bytes.
+    pub fn v2_binary_request(
+        &mut self,
+        method: Method,
+        path: impl Into<String>,
+        body_bytes: &[u8],
+    ) -> Result<ApiRequest, ClientError> {
+        let mut request = self.base_v2_request(method, path, None);
+        request.body_bytes = Some(body_bytes.to_vec());
+        self.attach_pending_identity(&mut request)?;
         Ok(request)
     }
 
@@ -218,8 +268,7 @@ impl<A: RequestTransport> Client<A> {
         if keep {
             return;
         }
-        let fingerprint =
-            Self::mutation_fingerprint(request.method, &request.path, request.body.as_deref());
+        let fingerprint = Self::mutation_fingerprint(request);
         self.pending_mutations.remove(&fingerprint);
     }
 
@@ -269,8 +318,7 @@ impl<A: RequestTransport> Client<A> {
         if request.method == Method::Get {
             return;
         }
-        let fingerprint =
-            Self::mutation_fingerprint(request.method, &request.path, request.body.as_deref());
+        let fingerprint = Self::mutation_fingerprint(request);
         self.pending_mutations.remove(&fingerprint);
     }
 
