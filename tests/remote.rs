@@ -1734,6 +1734,93 @@ fn committed_comment_recovery_uses_the_recorded_resource_identity() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn reconciled_comment_completes_its_intent_before_a_new_identical_submission() {
+    use ion_of_notes::server::Method;
+    let dir = common::temp_dir("comment-reconcile-intent");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("comment-reconcile-intent");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let store = SqliteStore::open(&db).expect("store");
+    let workspace = store.load_workspace().expect("load").expect("workspace");
+    let collab = store.load_collab().expect("load").expect("collab");
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+    admin
+        .execute_batch(
+            "CREATE TRIGGER fail_receipt BEFORE INSERT ON cluster_mutations
+             WHEN NEW.mutation_id LIKE 'idempotent:%'
+             BEGIN SELECT RAISE(ABORT, 'receipt failed'); END;",
+        )
+        .expect("install receipt failure");
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Intent once")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let request = client
+        .v2_request(
+            Method::Post,
+            "/api/v2/comments",
+            Some(serde_json::to_string(&input).unwrap()),
+        )
+        .unwrap();
+    let key = request
+        .header("Idempotency-Key")
+        .expect("pending key")
+        .to_string();
+    assert!(client.create_comment_v2(&input).is_err());
+    admin
+        .execute(
+            "UPDATE cluster_mutations
+             SET outcome_json = json_remove(outcome_json, '$.response')
+             WHERE mutation_id = ?1",
+            [&key],
+        )
+        .expect("remove original response");
+    let recovered = client
+        .create_comment_v2(&input)
+        .expect("reconcile the original committed comment");
+    admin
+        .execute_batch("DROP TRIGGER fail_receipt;")
+        .expect("remove receipt failure");
+    let next = client
+        .create_comment_v2(&input)
+        .expect("a new submission is a new intent");
+    assert_ne!(
+        recovered.id, next.id,
+        "the reconciled intent must be complete before a new identical submission"
+    );
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("list comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Intent once"))
+            .count(),
+        2,
+        "the new submission must create a second comment"
+    );
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn websocket_uses_the_shared_failover_endpoint_pool() {
     let workspace = Workspace::seed("failover-websocket");

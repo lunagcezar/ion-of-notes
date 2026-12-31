@@ -308,12 +308,15 @@ Page creation records the original response in the same transaction as the
 new page. If the separate response receipt is unavailable, the transaction
 outcome supplies the original page, including after a later edit. A committed
 outcome without an original response returns `410 mutation_response_unavailable`
-with the mutation ID and committed revisions in `additional_data`. The caller
-can use that information to reconcile the committed operation. Typed clients
-surface this as `ClientError::CommittedWithoutResponse`, retain the original
-idempotency key across retries of the same pending intent, and reconcile known
-operations such as comment creation without creating a second resource
-(spec 0728).
+with the mutation ID and committed revisions in `additional_data`. Outcomes that
+record a created resource also expose `resource_kind`, `resource_id` and
+`committed_revision`; typed clients surface this as
+`ClientError::CommittedWithoutResponse`, retain the original idempotency key
+across retries of the same pending intent, and recover comments by their exact
+resource identity without creating a second resource (specs 0728 and 0734).
+Legacy outcomes without resource identity stay ambiguous and are not matched by
+comment text or attachment presence. Successful reconciliation completes the
+pending intent so a later identical submission is a new operation (spec 0735).
 Authentication still applies on every retry. Responses are stored in memory
 and durably in the existing `cluster_mutations` table for SQLite/PostgreSQL so
 another endpoint or a restart can replay them (specs 0429 and 0681). The

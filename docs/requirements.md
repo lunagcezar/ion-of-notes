@@ -1499,3 +1499,4 @@ versions from the same read transaction.
 - Spec 732. Publish realtime changes, CRDT resets, snapshots, comment notifications and webhook events only after durable acknowledgement, discarding effects from rejected async mutations (R24-02).
 - Spec 733. Complete a pending client mutation intent only after its typed response decodes successfully; 2xx decode failures keep the idempotency key for retry (R24-03).
 - Spec 734. Record explicit committed resource identity in mutation outcomes and recover comments by id on 410 instead of heuristic content matching; ambiguous legacy outcomes remain errors (R24-04).
+- Spec 735. Complete a pending client intent after successful committed-resource reconciliation so a later identical submission is a new operation (R24-05).
