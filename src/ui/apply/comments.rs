@@ -126,6 +126,7 @@ impl IonOfNotesApp {
             let sent = self.remote.worker.as_ref().is_some_and(|worker| {
                 worker.send(RemoteCommand::CreateComment {
                     temp_id: temp_id.clone(),
+                    page_id: page_id.to_string(),
                     input: input.clone(),
                     attachment_path: attachment_path.clone(),
                 })

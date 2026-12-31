@@ -6,7 +6,7 @@
 //! an unbounded backlog.
 
 use crate::app::DesktopApi;
-use crate::client::{Client, CommentSubmission};
+use crate::client::Client;
 use crate::collab::{Member, MemberDraft, Share};
 use crate::model::{
     CommentDto, CommentInput, CommentStateInput, FileUpload, Page, PageDraft, SearchResult,
@@ -54,6 +54,7 @@ pub(super) enum RemoteCommand {
     },
     CreateComment {
         temp_id: String,
+        page_id: String,
         input: CommentInput,
         attachment_path: Option<String>,
     },
@@ -255,14 +256,32 @@ fn run(
             }
             RemoteCommand::CreateComment {
                 temp_id,
-                input,
+                page_id,
+                mut input,
                 attachment_path,
             } => {
-                let mut submission =
-                    CommentSubmission::new(input, attachment_path.map(std::path::PathBuf::from));
-                let result = client
-                    .submit_comment_submission(&mut submission)
-                    .map_err(|error| error.to_string());
+                let mut upload = None;
+                let mut failure = None;
+                if let Some(path) = attachment_path {
+                    match crate::client::upload_comment_attachment(
+                        &mut client,
+                        std::path::Path::new(&path),
+                        Some(&page_id),
+                    ) {
+                        Ok((attachment, file)) => {
+                            input.attachments.push(attachment);
+                            upload = Some(file);
+                        }
+                        Err(error) => failure = Some(error.to_string()),
+                    }
+                }
+                let result = match failure {
+                    Some(error) => Err(error),
+                    None => client
+                        .create_comment_v2(&input)
+                        .map(|comment| (comment, upload))
+                        .map_err(|error| error.to_string()),
+                };
                 RemoteResult::CommentCreated { temp_id, result }
             }
             RemoteCommand::UpdateCommentState {

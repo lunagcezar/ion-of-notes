@@ -29,8 +29,9 @@ by the public attachment helper until comment creation succeeds.
 - **Given** successful comment creation or reconciliation, **then** the cached
   upload mapping is released so a later intentional identical comment can use a
   fresh upload.
-- **Given** the remote worker, **then** comment creation uses the composite
-  submission API.
+- **Given** the remote worker retries the public upload+comment sequence,
+  **then** the confirmed-upload cache and retained pending comment identity
+  replay the original comment.
 
 ## Test scenarios
 
@@ -44,8 +45,9 @@ by the public attachment helper until comment creation succeeds.
 2. Add `CommentSubmission` with explicit operation id and upload/comment state;
    add explicit-key v2 request support.
 3. Cache confirmed comment uploads by content/page/filename within a bounded
-   client cache, reuse on retry and remove on comment success; route worker
-   creation through the submission API.
+   client cache, reuse on retry and remove on comment success; keep the remote
+   worker on the public helper path so its retries retain both upload and
+   pending comment identity.
 4. Run remote/client/UI comment tests; update docs/changelog/index.
 
 ## Verification
