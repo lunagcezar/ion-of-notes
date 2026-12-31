@@ -640,6 +640,95 @@ package_publish.recover_fallback(Path(sys.argv[2]), Path(sys.argv[3]))
         .output()
         .expect("verify recovered package");
     assert!(verify.status.success());
+
+    let run_recovery = || {
+        let output = Command::new("python3")
+            .arg("-c")
+            .arg(recover)
+            .args([
+                publisher.to_str().unwrap(),
+                out.to_str().unwrap(),
+                archive.to_str().unwrap(),
+            ])
+            .output()
+            .expect("recover fallback publish");
+        assert!(
+            output.status.success(),
+            "{:?}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let verify_current = || {
+        let verify = Command::new("python3")
+            .arg(&helper)
+            .args([
+                "verify",
+                "--out",
+                out.to_str().unwrap(),
+                "--archive",
+                archive.to_str().unwrap(),
+            ])
+            .output()
+            .expect("verify recovered package");
+        assert!(
+            verify.status.success(),
+            "{:?}",
+            String::from_utf8_lossy(&verify.stderr)
+        );
+        let package_payload = fs::read_to_string(out.join("payload.txt")).unwrap();
+        assert_eq!(payload(), package_payload);
+        package_payload
+    };
+    let crash_template = r#"
+import os
+import shutil
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+import package_publish
+out = Path(sys.argv[4])
+archive = Path(sys.argv[5])
+original = shutil.move
+def interrupt(source, destination):
+    source = Path(source)
+    destination = Path(destination)
+    result = original(source, destination)
+    if CONDITION:
+        os._exit(75)
+    return result
+package_publish.shutil.move = interrupt
+package_publish.publish_fallback(Path(sys.argv[2]), Path(sys.argv[3]), out, archive)
+"#;
+    for (label, condition) in [
+        ("v3", "source == out and '.backup.' in destination.name"),
+        ("v4", "source == archive and '.backup.' in destination.name"),
+        ("v5", "destination == archive and '.backup.' not in destination.name"),
+    ] {
+        let (stage, stage_archive) = make_package(label);
+        let crash = crash_template.replace("CONDITION", condition);
+        let interrupted = Command::new("python3")
+            .arg("-c")
+            .arg(crash)
+            .args([
+                publisher.to_str().unwrap(),
+                stage.to_str().unwrap(),
+                stage_archive.to_str().unwrap(),
+                out.to_str().unwrap(),
+                archive.to_str().unwrap(),
+            ])
+            .output()
+            .expect("interrupted fallback publish");
+        assert_eq!(interrupted.status.code(), Some(75));
+        run_recovery();
+        let first = verify_current();
+        run_recovery();
+        let second = verify_current();
+        assert_eq!(first, second, "repeated recovery must be idempotent");
+        assert!(
+            first == label || first == "v2" || first == "v3" || first == "v4",
+            "recovery left an unexpected payload {first}"
+        );
+    }
     fs::remove_dir_all(temp).unwrap();
 }
 

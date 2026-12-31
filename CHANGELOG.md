@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0737. Make fallback package publication recovery idempotent across package/archive backup and install interruptions with synchronized journals and safe rollback (R24-07).
+
 - Spec 0736. Include raw binary payload bytes and session context in pending mutation identities, using complete binary requests for video/file uploads (R24-06).
 
 - Spec 0735. Complete pending client intents after successful resource reconciliation so later identical submissions create distinct operations (R24-05).

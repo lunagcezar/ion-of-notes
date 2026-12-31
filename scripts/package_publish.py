@@ -160,22 +160,67 @@ def fallback_journal_path(root: Path) -> Path:
     return root / "fallback-journal.json"
 
 
+def sync_directory(path: Path) -> None:
+    try:
+        descriptor = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
+
+
 def write_fallback_journal(root: Path, journal: dict) -> None:
     path = fallback_journal_path(root)
     temp = path.with_name(f".{path.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}")
-    temp.write_text(json.dumps(journal, indent=2) + "\n")
+    with temp.open("w", encoding="utf-8") as file:
+        file.write(json.dumps(journal, indent=2) + "\n")
+        file.flush()
+        os.fsync(file.fileno())
     os.replace(temp, path)
+    sync_directory(root)
 
 
 def clear_fallback_journal(root: Path) -> None:
     try:
         fallback_journal_path(root).unlink()
     except FileNotFoundError:
-        pass
+        return
+    sync_directory(root)
+
+
+def path_present(path: Path) -> bool:
+    return path.exists() or path.is_symlink()
+
+
+def remove_public_path(path: Path) -> None:
+    if not path_present(path):
+        return
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+def verified_pair(out: Path, archive: Path) -> bool:
+    try:
+        package_manifest.verify(out, archive)
+        return True
+    except BaseException:
+        return False
 
 
 def recover_fallback(out: Path, archive: Path) -> None:
-    """Recover an interrupted fallback publication from its durable journal."""
+    """Recover an interrupted fallback publication from its durable journal.
+
+    Recovery is idempotent at every public-path move: an already verified
+    public pair is kept, otherwise a complete staged generation is rolled
+    forward after backing up any remaining old path, and finally the previous
+    pair is restored without deleting an artifact whose backup was never made.
+    """
     root = release_root_for(out, archive)
     path = fallback_journal_path(root)
     if not path.exists():
@@ -188,41 +233,59 @@ def recover_fallback(out: Path, archive: Path) -> None:
     had_out = bool(journal.get("had_out"))
     had_archive = bool(journal.get("had_archive"))
 
-    def cleanup_backups() -> None:
-        if out_backup.exists():
-            shutil.rmtree(out_backup, ignore_errors=True)
-        if archive_backup.exists():
-            archive_backup.unlink()
+    def cleanup() -> None:
+        if path_present(out_backup):
+            remove_public_path(out_backup)
+        if path_present(archive_backup):
+            remove_public_path(archive_backup)
         shutil.rmtree(generation, ignore_errors=True)
         clear_fallback_journal(root)
 
-    # Prefer rolling forward when the complete new generation is available;
-    # otherwise restore the previous verified pair.
-    try:
-        if not out.exists() and (generation / "package").exists():
-            shutil.move(str(generation / "package"), str(out))
-        if not archive.exists() and (generation / archive_name).exists():
-            shutil.move(str(generation / archive_name), str(archive))
-        package_manifest.verify(out, archive)
-        cleanup_backups()
+    if verified_pair(out, archive):
+        cleanup()
         return
+
+    def install_new(new_path: Path, public: Path, backup: Path, had_artifact: bool) -> bool:
+        if path_present(new_path):
+            if path_present(public):
+                if path_present(backup):
+                    remove_public_path(public)
+                elif had_artifact:
+                    shutil.move(str(public), str(backup))
+                else:
+                    remove_public_path(public)
+            shutil.move(str(new_path), str(public))
+            return True
+        return path_present(public)
+
+    try:
+        package_ready = install_new(
+            generation / "package", out, out_backup, had_out
+        )
+        archive_ready = install_new(
+            generation / archive_name, archive, archive_backup, had_archive
+        )
+        if package_ready and archive_ready and verified_pair(out, archive):
+            cleanup()
+            return
     except BaseException:
         pass
 
     try:
-        if out.exists():
-            if out.is_dir() and not out.is_symlink():
-                shutil.rmtree(out, ignore_errors=True)
-            else:
-                out.unlink()
-        if archive.exists():
-            archive.unlink()
-        if had_out and out_backup.exists():
+        if path_present(out_backup):
+            remove_public_path(out)
             shutil.move(str(out_backup), str(out))
-        if had_archive and archive_backup.exists():
+        elif not had_out:
+            remove_public_path(out)
+        # With no backup and had_out, the public path is the untouched or
+        # already-restored original; never delete it during rollback.
+        if path_present(archive_backup):
+            remove_public_path(archive)
             shutil.move(str(archive_backup), str(archive))
-        if had_out or had_archive:
-            package_manifest.verify(out, archive)
+        elif not had_archive:
+            remove_public_path(archive)
+        if (had_out or had_archive) and not verified_pair(out, archive):
+            raise RuntimeError("fallback rollback did not restore a verified pair")
         shutil.rmtree(generation, ignore_errors=True)
         clear_fallback_journal(root)
     except BaseException:
