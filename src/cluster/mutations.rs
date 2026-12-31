@@ -4,4 +4,5 @@
 //! share one compiler-enforced contract; this module preserves the historical
 //! `crate::cluster::mutations` path.
 
-pub use ion_server::{ClusterMutationIdentity, ClusterMutationOutcome, CommittedMutationResource};
+pub use ion_server::CommittedMutationResource;
+pub use ion_server::{ClusterMutationIdentity, ClusterMutationOutcome};
