@@ -220,17 +220,33 @@ impl<A: RequestTransport> Client<A> {
 
     pub fn call_v2<T: DeserializeOwned>(&mut self, request: ApiRequest) -> Result<T, ClientError> {
         let response = self.api.handle(&request);
-        self.finish_mutation_identity(&request, response.status);
         if !(200..300).contains(&response.status) {
+            self.finish_mutation_identity(&request, response.status);
             return Err(v2_response_error(response.status, response.body));
         }
-        let envelope: Envelope<T> =
-            serde_json::from_str(&response.body).map_err(|e| ClientError::Decode(e.to_string()))?;
+        let envelope: Envelope<T> = serde_json::from_str(&response.body)
+            .map_err(|error| ClientError::Decode(error.to_string()))?;
         match (envelope.data, envelope.error) {
-            (Some(data), _) => Ok(data),
+            (Some(data), _) => {
+                self.complete_pending_mutation(&request);
+                Ok(data)
+            }
+            // A 2xx response that cannot be interpreted leaves the operation
+            // uncertain: preserve the identity so a retry cannot duplicate it.
             (None, Some(message)) => Err(ClientError::Http(response.status, message)),
             (None, None) => Err(ClientError::Decode("response has no data".to_string())),
         }
+    }
+
+    /// Mark one pending mutation intent complete once its typed result was
+    /// consumed or reconciled (specs 0733 and 0735).
+    pub fn complete_pending_mutation(&mut self, request: &ApiRequest) {
+        if request.method == Method::Get {
+            return;
+        }
+        let fingerprint =
+            Self::mutation_fingerprint(request.method, &request.path, request.body.as_deref());
+        self.pending_mutations.remove(&fingerprint);
     }
 
     pub fn paged_path(path: &str, page_size: u16, cursor: Option<&str>) -> String {

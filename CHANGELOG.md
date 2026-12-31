@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0733. Acknowledge typed client mutations only after successful response decoding so incomplete 2xx responses keep the pending identity and retry without duplication (R24-03).
+
 - Spec 0732. Defer realtime, CRDT, snapshot, comment and webhook effects until durable acknowledgement and discard them for rejected asynchronous keyed mutations (R24-02).
 
 - Spec 0731. Fail closed asynchronous persistence recovery until a coherent durable workspace/collaboration reload and worker acknowledgement prevent rolled-back mutations from being persisted later (R24-01).

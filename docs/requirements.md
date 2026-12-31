@@ -1497,3 +1497,4 @@ versions from the same read transaction.
 
 - Spec 731. Fail closed after a failed asynchronous mutation until workspace and collaboration reload coherently and the worker confirms the durable baseline (R24-01).
 - Spec 732. Publish realtime changes, CRDT resets, snapshots, comment notifications and webhook events only after durable acknowledgement, discarding effects from rejected async mutations (R24-02).
+- Spec 733. Complete a pending client mutation intent only after its typed response decodes successfully; 2xx decode failures keep the idempotency key for retry (R24-03).

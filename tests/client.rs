@@ -60,6 +60,73 @@ fn server() -> WorkspaceServer {
 }
 
 #[test]
+fn typed_client_retains_pending_identity_when_success_body_cannot_be_decoded() {
+    use ion_of_notes::collab::CollabState;
+    use ion_of_notes::model::{CommentInput, ParentDto, RichText};
+    use ion_of_notes::store::{NoCollabStore, NoStore};
+
+    struct CorruptFirstSuccess {
+        inner: WorkspaceServer,
+        corrupt_next: bool,
+    }
+
+    impl RequestTransport for CorruptFirstSuccess {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.corrupt_next && (200..300).contains(&response.status) {
+                self.corrupt_next = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    let server = WorkspaceServer::with_stores(
+        Workspace::seed("decode-ack"),
+        CollabState::new(),
+        NoStore,
+        NoCollabStore,
+    );
+    let mut client = Client::new(CorruptFirstSuccess {
+        inner: server,
+        corrupt_next: true,
+    });
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Decoded once")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    assert!(matches!(
+        client.create_comment_v2(&input),
+        Err(ClientError::Decode(_))
+    ));
+    let comment = client
+        .create_comment_v2(&input)
+        .expect("retry after decode failure reuses the original pending key");
+    assert_eq!(comment.rich_text[0].plain_text(), "Decoded once");
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("list comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Decoded once"))
+            .count(),
+        1,
+        "a 2xx response that could not be decoded must remain uncertain, not start a new intent"
+    );
+}
+
+#[test]
 fn receipt_only_video_upload_resolves_the_record_without_repeating_the_upload() {
     struct LegacyVideo {
         uploads: usize,
