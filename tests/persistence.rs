@@ -705,6 +705,8 @@ struct CommitThenErrorStore {
     fail_after_commit: Arc<std::sync::atomic::AtomicUsize>,
     fail_workspace_loads: Arc<std::sync::atomic::AtomicUsize>,
     fail_response_outcomes: Arc<std::sync::atomic::AtomicUsize>,
+    write_gate: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
+    write_started: Arc<Mutex<Option<std::sync::mpsc::Sender<()>>>>,
 }
 
 impl WorkspaceStore for CommitThenErrorStore {
@@ -749,6 +751,13 @@ impl SnapshotStore for CommitThenErrorStore {
         block_id: Option<&str>,
         outcome: Option<&ion_of_notes::cluster::ClusterMutationOutcome>,
     ) -> io::Result<()> {
+        let gate = self.write_gate.lock().expect("gate").take();
+        if let Some(gate) = gate {
+            if let Some(started) = self.write_started.lock().expect("started").take() {
+                let _ = started.send(());
+            }
+            let _ = gate.recv();
+        }
         if outcome.is_some_and(|outcome| outcome.response.is_some())
             && self
                 .fail_response_outcomes
@@ -852,6 +861,8 @@ fn committed_async_write_with_lost_acknowledgement_recovers_without_blocking() {
             fail_after_commit,
             fail_workspace_loads: fail_loads,
             fail_response_outcomes: Arc::new(AtomicUsize::new(0)),
+            write_gate: Arc::new(Mutex::new(None)),
+            write_started: Arc::new(Mutex::new(None)),
         };
         let workspace = store
             .inner
@@ -1013,6 +1024,8 @@ fn upload_cleanup_never_records_a_creation_outcome_without_the_upload() {
             fail_after_commit: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             fail_workspace_loads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             fail_response_outcomes,
+            write_gate: Arc::new(Mutex::new(None)),
+            write_started: Arc::new(Mutex::new(None)),
         };
         let workspace = store
             .inner
@@ -1123,6 +1136,150 @@ fn upload_cleanup_never_records_a_creation_outcome_without_the_upload() {
             .filter(|upload| upload.status == UploadStatus::Pending)
             .count(),
         2
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn delayed_async_commit_after_timeout_recovers_without_losing_confirmed_data() {
+    use ion_of_notes::server::{API_VERSION, ApiResponse};
+    use std::sync::mpsc::channel;
+
+    let dir = common::temp_dir("async-delayed-commit-recovery");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("async-delayed-commit-recovery");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let (release, gate) = channel();
+    let (started, write_started) = channel();
+    let inner = SqliteStore::open(&db).expect("store");
+    let store = CommitThenErrorStore {
+        inner,
+        fail_after_commit: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        fail_workspace_loads: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        fail_response_outcomes: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        write_gate: Arc::new(Mutex::new(Some(gate))),
+        write_started: Arc::new(Mutex::new(Some(started))),
+    };
+    let workspace = store
+        .inner
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    let collab = store.inner.load_collab().expect("load").expect("collab");
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    server.enable_async_persistence();
+    server.configure_persistence_flush_timeout(std::time::Duration::from_millis(50));
+    let request = |key: &str, title: &str| {
+        ApiRequest::new(
+            Method::Post,
+            "/api/v2/pages",
+            Some(serde_json::json!({"title": title, "icon": ""}).to_string()),
+        )
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("Idempotency-Key", key)
+    };
+    let key = "8b7a6c5d-4e3f-4a2b-9c1d-000000000071";
+    let first: ApiResponse = server.handle(&request(key, "Delayed committed page"));
+    assert_eq!(first.status, 503, "{}", first.body);
+    write_started
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("worker reached the gated write");
+    release.send(()).unwrap();
+    let retry: ApiResponse = server.handle(&request(key, "Delayed committed page"));
+    assert!(
+        (200..300).contains(&retry.status),
+        "retry must reconcile the late commit and install the durable page: {}",
+        retry.body
+    );
+    assert!(
+        server
+            .workspace
+            .pages
+            .iter()
+            .any(|page| page.title == "Delayed committed page"),
+        "the confirmed page must be installed in memory after recovery"
+    );
+    let independent: ApiResponse = server.handle(&request(
+        "8b7a6c5d-4e3f-4a2b-9c1d-000000000072",
+        "Independent after late commit",
+    ));
+    assert!(
+        (200..300).contains(&independent.status),
+        "independent mutation must succeed: {}",
+        independent.body
+    );
+    let upload_request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/file_uploads",
+        Some(
+            serde_json::json!({
+                "filename": "kept.txt",
+                "content_type": "text/plain",
+                "content_length": 4,
+                "page_id": "p-home"
+            })
+            .to_string(),
+        ),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", "8b7a6c5d-4e3f-4a2b-9c1d-000000000073");
+    let upload_response: ApiResponse = server.handle(&upload_request);
+    assert!(
+        (200..300).contains(&upload_response.status),
+        "upload creation must succeed after recovery: {}",
+        upload_response.body
+    );
+    server.persist().expect("full snapshot after recovery");
+    drop(server);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert!(
+        persisted
+            .pages
+            .iter()
+            .any(|page| page.title == "Delayed committed page"),
+        "full persistence after recovery must not remove the confirmed page"
+    );
+    assert!(
+        persisted
+            .pages
+            .iter()
+            .any(|page| page.title == "Independent after late commit")
+    );
+    assert!(
+        persisted
+            .file_uploads
+            .iter()
+            .any(|upload| upload.filename.as_deref() == Some("kept.txt"))
+    );
+    let inner = SqliteStore::open(&db).expect("restart store");
+    let workspace = inner.load_workspace().expect("load").expect("workspace");
+    let collab = inner.load_collab().expect("load").expect("collab");
+    let mut restarted =
+        WorkspaceServer::with_stores(workspace, collab, inner.clone(), inner.clone());
+    restarted.use_snapshot_store(inner);
+    let replay: ApiResponse = restarted.handle(&request(key, "Delayed committed page"));
+    assert!(
+        (200..300).contains(&replay.status),
+        "restart replay must succeed: {}",
+        replay.body
+    );
+    assert!(
+        restarted
+            .workspace
+            .pages
+            .iter()
+            .any(|page| page.title == "Delayed committed page")
     );
     std::fs::remove_dir_all(dir).unwrap();
 }

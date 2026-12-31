@@ -57,6 +57,7 @@ pub enum PersistenceHealth {
     Healthy = 0,
     ReloadRequired = 1,
     RecoveryFailed = 2,
+    OutcomeUnknown = 3,
 }
 
 impl PersistenceHealth {
@@ -64,7 +65,8 @@ impl PersistenceHealth {
         match value {
             0 => Self::Healthy,
             1 => Self::ReloadRequired,
-            _ => Self::RecoveryFailed,
+            2 => Self::RecoveryFailed,
+            _ => Self::OutcomeUnknown,
         }
     }
 }
@@ -77,6 +79,7 @@ pub(super) struct Persistence {
     pub(super) cluster_documents: Option<Arc<dyn ClusterDocumentStore>>,
     pub(super) async_writer: Option<AsyncPersist>,
     pub(super) health: AtomicU8,
+    pub(super) flush_timeout_millis: AtomicU64,
 }
 
 /// Shared store handles moved into the background persistence worker.
@@ -98,7 +101,10 @@ pub(crate) type FlushResult = std::io::Result<Option<DurableRevision>>;
 enum DurableReload {
     RolledBack,
     CommitConfirmed(Box<ClusterMutationOutcome>),
+    OutcomeUnknown,
 }
+
+const RECOVERY_PROBE_TIMEOUT: Duration = Duration::from_millis(250);
 
 const PERSIST_QUEUE_CAPACITY: usize = 64;
 
@@ -106,10 +112,15 @@ enum PersistJob {
     Write(Box<PersistWrite>, Option<SyncSender<std::io::Result<()>>>),
     Collaboration(Box<CollabState>, SyncSender<io::Result<()>>),
     Flush(SyncSender<FlushResult>),
+    Barrier(SyncSender<WorkerBarrier>),
     RecoveryConfirmed {
         workspace_version: u64,
         ack: SyncSender<io::Result<()>>,
     },
+}
+
+struct WorkerBarrier {
+    durable: Option<DurableRevision>,
 }
 
 struct PersistWrite {
@@ -189,6 +200,33 @@ impl AsyncPersist {
                 RecvTimeoutError::Timeout => persistence_flush_timeout(),
                 RecvTimeoutError::Disconnected => persistence_worker_stopped(),
             })?
+    }
+
+    fn barrier(&self, timeout: Duration) -> io::Result<WorkerBarrier> {
+        use mpsc::{RecvTimeoutError, TrySendError};
+        let start = std::time::Instant::now();
+        let (ack, wait) = mpsc::sync_channel(1);
+        let mut job = PersistJob::Barrier(ack);
+        let sender = self.sender()?;
+        loop {
+            match self.try_enqueue(sender, job) {
+                Ok(()) => break,
+                Err(TrySendError::Disconnected(_)) => return Err(persistence_worker_stopped()),
+                Err(TrySendError::Full(pending)) => {
+                    let remaining = timeout.saturating_sub(start.elapsed());
+                    if remaining.is_zero() {
+                        return Err(persistence_flush_timeout());
+                    }
+                    thread::sleep(remaining.min(Duration::from_millis(5)));
+                    job = pending;
+                }
+            }
+        }
+        wait.recv_timeout(timeout.saturating_sub(start.elapsed()))
+            .map_err(|error| match error {
+                RecvTimeoutError::Timeout => persistence_flush_timeout(),
+                RecvTimeoutError::Disconnected => persistence_worker_stopped(),
+            })
     }
 }
 
@@ -290,10 +328,22 @@ impl WorkspaceServer {
                         };
                         let _ = ack.send(result);
                     }
+                    PersistJob::Barrier(ack) => {
+                        let _ = ack.send(WorkerBarrier { durable });
+                    }
                     PersistJob::RecoveryConfirmed {
                         workspace_version,
                         ack,
                     } => {
+                        if durable
+                            .is_some_and(|current| workspace_version < current.workspace_version)
+                        {
+                            let _ = ack.send(Err(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "stale recovery confirmation cannot replace a newer durable revision",
+                            )));
+                            continue;
+                        }
                         failure = None;
                         worker_failed.store(false, Ordering::SeqCst);
                         durable = Some(DurableRevision { workspace_version });
@@ -352,10 +402,23 @@ impl WorkspaceServer {
         }
     }
 
+    pub fn configure_persistence_flush_timeout(&mut self, timeout: Duration) {
+        self.persistence.flush_timeout_millis.store(
+            u64::try_from(timeout.as_millis())
+                .unwrap_or(u64::MAX)
+                .max(1),
+            Ordering::SeqCst,
+        );
+    }
+
+    fn persistence_flush_timeout(&self) -> Duration {
+        Duration::from_millis(self.persistence.flush_timeout_millis.load(Ordering::SeqCst))
+    }
+
     /// Confirm writes ahead of this barrier. Returns no revision if the worker
     /// has not confirmed a write or background persistence is disabled.
     pub fn flush_persistence(&self) -> FlushResult {
-        self.flush_persistence_with_timeout(Duration::from_secs(30))
+        self.flush_persistence_with_timeout(self.persistence_flush_timeout())
     }
 
     /// Apply one deadline to both admission of the barrier and its acknowledgment.
@@ -897,7 +960,7 @@ impl WorkspaceServer {
         &mut self,
     ) -> io::Result<Option<ClusterMutationOutcome>> {
         self.set_persistence_health(PersistenceHealth::ReloadRequired);
-        match self.reload_durable_state() {
+        match self.reload_durable_state(RECOVERY_PROBE_TIMEOUT) {
             Ok(DurableReload::CommitConfirmed(outcome)) => {
                 if let Err(error) = self.confirm_async_recovery() {
                     self.crdt.reset_all();
@@ -915,6 +978,14 @@ impl WorkspaceServer {
                 self.crdt.reset_all();
                 Ok(None)
             }
+            Ok(DurableReload::OutcomeUnknown) => {
+                self.crdt.reset_all();
+                self.set_persistence_health(PersistenceHealth::OutcomeUnknown);
+                Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "persistence outcome is still pending",
+                ))
+            }
             Err(error) => {
                 self.crdt.reset_all();
                 self.set_persistence_health(PersistenceHealth::RecoveryFailed);
@@ -928,11 +999,21 @@ impl WorkspaceServer {
     }
 
     /// Restore a coherent durable snapshot after an async mutation failed.
-    /// No mutation is admitted again until both workspace and collaboration
-    /// reload succeeded and the worker acknowledged that durable baseline.
+    /// No mutation is admitted again until the worker barrier drained all
+    /// earlier writes, both documents reloaded coherently and the worker
+    /// acknowledged that exact durable revision.
     pub(super) fn recover_failed_async_mutation(&mut self) -> io::Result<()> {
         self.set_persistence_health(PersistenceHealth::ReloadRequired);
-        let resolution = match self.reload_durable_state() {
+        let timeout = self.persistence_flush_timeout();
+        let resolution = match self.reload_durable_state(timeout) {
+            Ok(DurableReload::OutcomeUnknown) => {
+                self.crdt.reset_all();
+                self.set_persistence_health(PersistenceHealth::OutcomeUnknown);
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "persistence outcome is still pending",
+                ));
+            }
             Ok(resolution) => resolution,
             Err(error) => {
                 self.crdt.reset_all();
@@ -970,13 +1051,29 @@ impl WorkspaceServer {
         Ok(())
     }
 
-    fn reload_durable_state(&mut self) -> io::Result<DurableReload> {
+    fn reload_durable_state(&mut self, barrier_timeout: Duration) -> io::Result<DurableReload> {
         self.require_cluster_recovery();
         if self.cluster.is_some() {
             return self
                 .sync_cluster_state()
                 .map(|_| DurableReload::RolledBack)
                 .map_err(|error| io::Error::other(error.to_string()));
+        }
+        if let Some(writer) = &self.persistence.async_writer {
+            match writer.barrier(barrier_timeout) {
+                Ok(barrier) => {
+                    if let Some(durable) = barrier.durable {
+                        tracing::debug!(
+                            workspace_version = durable.workspace_version,
+                            "persistence worker barrier drained"
+                        );
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+                    return Ok(DurableReload::OutcomeUnknown);
+                }
+                Err(error) => return Err(error),
+            }
         }
         let expected_workspace = self.workspace.settings.id.clone();
         let maximum_workspace_version = self.workspace.version;
@@ -998,48 +1095,44 @@ impl WorkspaceServer {
         })?;
         let ahead = workspace.version > maximum_workspace_version
             || collab.version > maximum_collab_version;
-        if ahead {
-            let identity = self
-                .runtime
-                .persistence_recovery
-                .as_ref()
-                .map(|recovery| recovery.identity.clone())
-                .ok_or_else(|| {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "reloaded state is ahead of the failed mutation",
-                    )
-                })?;
-            let outcome = self
+        if let Some(recovery) = self.runtime.persistence_recovery.as_ref() {
+            let identity = recovery.identity.clone();
+            if let Some(outcome) = self
                 .cluster_mutation_outcome(&identity)
                 .map_err(|error| io::Error::other(error.to_string()))?
-                .ok_or_else(|| {
-                    io::Error::new(
+            {
+                if outcome.identity.fingerprint != identity.fingerprint
+                    || outcome.workspace_revision != workspace.version
+                    || outcome.collaboration_revision != collab.version
+                {
+                    return Err(io::Error::new(
                         io::ErrorKind::InvalidData,
-                        "reloaded state is ahead without a durable mutation outcome",
-                    )
-                })?;
-            if outcome.identity.fingerprint != identity.fingerprint
-                || outcome.workspace_revision != workspace.version
-                || outcome.collaboration_revision != collab.version
+                        "durable mutation outcome does not match the reloaded revisions",
+                    ));
+                }
+                self.workspace = workspace;
+                self.collab = collab;
+                self.remember_persisted_workspace();
+                return Ok(DurableReload::CommitConfirmed(Box::new(outcome)));
+            }
+            if ahead {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "reloaded state is ahead without a durable mutation outcome",
+                ));
+            }
+            if workspace.version < recovery.baseline_workspace_version
+                || collab.version < recovery.baseline_collab_version
             {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    "durable mutation outcome does not match the reloaded revisions",
+                    "reloaded revisions are older than the confirmed baseline",
                 ));
             }
-            self.workspace = workspace;
-            self.collab = collab;
-            self.remember_persisted_workspace();
-            return Ok(DurableReload::CommitConfirmed(Box::new(outcome)));
-        }
-        if let Some(recovery) = &self.runtime.persistence_recovery
-            && (workspace.version < recovery.baseline_workspace_version
-                || collab.version < recovery.baseline_collab_version)
-        {
+        } else if ahead {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "reloaded revisions are older than the confirmed baseline",
+                "reloaded state is ahead of the failed mutation",
             ));
         }
         self.workspace = workspace;

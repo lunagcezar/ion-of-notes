@@ -1512,3 +1512,4 @@ versions from the same read transaction.
 - Spec 745. Serialize POSIX and fallback package publication/recovery with one inter-process lock and journal owner metadata so concurrent publishers wait and recover abandoned journals safely (R25-05).
 - Spec 746. Compute encrypted conflict comparisons with id-indexed linear passes, reuse a cached shared projection while versions are unchanged and invalidate on edits, reloads, page switches and lock/reset (R25-06).
 - Spec 747. Record the R25 dispositions for specs 0741-0746 and final verification/deferred scope (R25 traceability).
+- Spec 748. Drain an ordered worker barrier before async recovery reads, preserve OutcomeUnknown without clearing recovery context, reject stale worker confirmations and preserve delayed confirmed commits through full persistence and restart (R26-01/02).

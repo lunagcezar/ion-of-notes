@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0748. Add ordered persistence worker barriers, unknown-outcome recovery and monotonic confirmation so late commits cannot be lost or leave recovery blocked (R26-01/02).
+
 - Spec 0747. Record the R25 disposition ledger for specs 0741-0746 and verification/deferred scope (R25 traceability).
 
 - Spec 0746. Make E2EE conflict comparison linear and cache its shared graphical/accessibility projection with explicit invalidation on edits, reloads, page switches and lock (R25-06).

@@ -905,6 +905,7 @@ impl WorkspaceServer {
                 health: std::sync::atomic::AtomicU8::new(
                     persistence::PersistenceHealth::Healthy as u8,
                 ),
+                flush_timeout_millis: std::sync::atomic::AtomicU64::new(30_000),
             },
             auth: services::AuthService::new(Box::new(auth_store)),
             runtime: Runtime {
