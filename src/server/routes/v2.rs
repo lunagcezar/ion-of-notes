@@ -9,9 +9,7 @@ use super::super::error::handler_error;
 use super::super::response::{json, v2_error, write_timeout_response};
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use super::pipeline;
-use crate::cluster::{
-    ClusterMutationIdentity, ClusterMutationOutcome, CommittedMutationResource,
-};
+use crate::cluster::{ClusterMutationIdentity, ClusterMutationOutcome, CommittedMutationResource};
 use crate::lock::LockExt;
 
 const IDEMPOTENCY_HEADER: &str = "idempotency-key";
@@ -269,19 +267,18 @@ impl WorkspaceServer {
         if defer_publication {
             self.begin_deferred_publication();
         }
-        let (response, resource) = match self.with_cluster_mutation(
-            identity.clone(),
-            created_at,
-            |server| server.dispatch_v2_resource(request, path, query, request_id, connection),
-        ) {
-            (Ok(response), resource) => (response, resource),
-            (Err(error), _) => {
-                if defer_publication {
-                    self.discard_deferred_publication();
+        let (response, resource) =
+            match self.with_cluster_mutation(identity.clone(), created_at, |server| {
+                server.dispatch_v2_resource(request, path, query, request_id, connection)
+            }) {
+                (Ok(response), resource) => (response, resource),
+                (Err(error), _) => {
+                    if defer_publication {
+                        self.discard_deferred_publication();
+                    }
+                    return Err(error);
                 }
-                return Err(error);
-            }
-        };
+            };
         if let Some(identity) = &identity
             && (200..300).contains(&response.status)
         {
@@ -412,8 +409,7 @@ impl WorkspaceServer {
         if let Some(resource) = &outcome.resource {
             additional["resource_kind"] = serde_json::json!(resource.resource_kind);
             additional["resource_id"] = serde_json::json!(resource.resource_id);
-            additional["committed_revision"] =
-                serde_json::json!(resource.committed_revision);
+            additional["committed_revision"] = serde_json::json!(resource.committed_revision);
         }
         Err(v2_error(
             410,

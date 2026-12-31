@@ -245,8 +245,8 @@ impl<A: RequestTransport> Client<A> {
         // A local `NoAuthStore` server resolves the in-process owner without a
         // token. Remote and production clients still attach their bearer
         // token; the server decides whether one is required (spec-175).
-        let mut request = ApiRequest::new(method, path, body)
-            .with_header(VERSION_HEADER, API_VERSION);
+        let mut request =
+            ApiRequest::new(method, path, body).with_header(VERSION_HEADER, API_VERSION);
         if let Some(token) = &self.token {
             request = request.with_header(AUTH_HEADER, format!("Bearer {token}"));
         }
@@ -261,9 +261,7 @@ impl<A: RequestTransport> Client<A> {
         let key = self
             .pending_mutations
             .key_for(fingerprint, std::time::Instant::now())?;
-        request
-            .headers
-            .insert(IDEMPOTENCY_HEADER.to_string(), key);
+        request.headers.insert(IDEMPOTENCY_HEADER.to_string(), key);
         Ok(())
     }
 

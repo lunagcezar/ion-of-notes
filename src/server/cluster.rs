@@ -1210,10 +1210,9 @@ impl WorkspaceServer {
                 });
             }
             let before = self.workspace.version;
-            let (outcome, _) = self
-                .with_cluster_mutation(Some(identity), 0, |server| {
-                    server.apply_crdt_update_with_generation(page_id, update, actor, generation)
-                });
+            let (outcome, _) = self.with_cluster_mutation(Some(identity), 0, |server| {
+                server.apply_crdt_update_with_generation(page_id, update, actor, generation)
+            });
             let outcome = outcome.map_err(ClusterFailure::CrdtOperation)?;
             if self.workspace.version > before {
                 self.mirror_cluster_revision(cluster, lease);

@@ -334,8 +334,8 @@ pub struct WorkspaceServer {
 }
 
 mod persistence;
-pub use persistence::{DurableRevision, PersistenceHealth};
 use persistence::Persistence;
+pub use persistence::{DurableRevision, PersistenceHealth};
 
 /// Per-process connections, request metrics and operational limits.
 struct Runtime {
@@ -894,7 +894,9 @@ impl WorkspaceServer {
                 snapshot_store: None,
                 cluster_documents: None,
                 async_writer: None,
-                health: std::sync::atomic::AtomicU8::new(persistence::PersistenceHealth::Healthy as u8),
+                health: std::sync::atomic::AtomicU8::new(
+                    persistence::PersistenceHealth::Healthy as u8,
+                ),
             },
             auth: services::AuthService::new(Box::new(auth_store)),
             runtime: Runtime {
@@ -1061,9 +1063,7 @@ impl WorkspaceServer {
                     page_id,
                     actor,
                     comment_id,
-                } => self
-                    .realtime
-                    .publish_comment(page_id, actor, comment_id),
+                } => self.realtime.publish_comment(page_id, actor, comment_id),
                 DeferredEffect::Snapshot => self.publish_snapshot(),
             }
         }
@@ -1084,8 +1084,7 @@ impl WorkspaceServer {
                     comment_id,
                 });
         } else {
-            self.realtime
-                .publish_comment(page_id, actor, comment_id);
+            self.realtime.publish_comment(page_id, actor, comment_id);
         }
     }
 
@@ -1107,9 +1106,7 @@ impl WorkspaceServer {
                         generation,
                     });
             }
-            self.runtime
-                .deferred_effects
-                .push(DeferredEffect::Snapshot);
+            self.runtime.deferred_effects.push(DeferredEffect::Snapshot);
             return;
         }
         self.realtime.publish_change(change);
@@ -1142,9 +1139,7 @@ impl WorkspaceServer {
 
     pub(super) fn publish_or_defer_snapshot(&mut self, throttled: bool) {
         if self.deferring_publication() {
-            self.runtime
-                .deferred_effects
-                .push(DeferredEffect::Snapshot);
+            self.runtime.deferred_effects.push(DeferredEffect::Snapshot);
         } else if throttled {
             self.publish_snapshot_throttled();
         } else {

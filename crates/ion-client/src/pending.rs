@@ -60,12 +60,7 @@ impl PendingMutations {
         }
     }
 
-    pub(crate) fn configure(
-        &mut self,
-        max_entries: usize,
-        max_bytes: usize,
-        retention: Duration,
-    ) {
+    pub(crate) fn configure(&mut self, max_entries: usize, max_bytes: usize, retention: Duration) {
         self.max_entries = max_entries.max(1);
         self.max_bytes = max_bytes.max(1);
         self.retention = retention;

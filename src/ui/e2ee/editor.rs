@@ -524,7 +524,12 @@ impl Editor {
             }
         }
         for block in &entry.remote.blocks {
-            if !entry.page.blocks.iter().any(|candidate| candidate.id == block.id) {
+            if !entry
+                .page
+                .blocks
+                .iter()
+                .any(|candidate| candidate.id == block.id)
+            {
                 changed_blocks.push(ConflictBlockDifference {
                     block_id: block.id.clone(),
                     kind: block.kind,

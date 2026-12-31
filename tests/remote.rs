@@ -1635,14 +1635,10 @@ fn committed_comment_recovery_uses_the_recorded_resource_identity() {
 
     // A second identical comment is a different intent and must not be
     // mistaken for the first operation during recovery.
-    let second_request = ApiRequest::new(
-        Method::Post,
-        "/api/v2/comments",
-        Some(first_body),
-    )
-    .with_header("ion-of-notes-version", API_VERSION)
-    .with_header("authorization", "Bearer owner-token")
-    .with_header("Idempotency-Key", "c2c2c2c2-1111-4222-8333-000000000044");
+    let second_request = ApiRequest::new(Method::Post, "/api/v2/comments", Some(first_body))
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("Idempotency-Key", "c2c2c2c2-1111-4222-8333-000000000044");
     let second = client.api_mut().handle(&second_request);
     assert!(
         second.status == 503,
@@ -1699,7 +1695,10 @@ fn committed_comment_recovery_uses_the_recorded_resource_identity() {
              WHERE mutation_id NOT LIKE 'idempotent:%'
                AND mutation_id NOT IN (?1, ?2)
              ORDER BY rowid DESC LIMIT 1",
-            [&first_key, &"c2c2c2c2-1111-4222-8333-000000000044".to_string()],
+            [
+                &first_key,
+                &"c2c2c2c2-1111-4222-8333-000000000044".to_string(),
+            ],
             |row| row.get(0),
         )
         .expect("third committed outcome");
@@ -1713,7 +1712,13 @@ fn committed_comment_recovery_uses_the_recorded_resource_identity() {
         .expect("remove legacy metadata");
     let legacy = client.create_comment_v2(&input);
     assert!(
-        matches!(legacy, Err(ClientError::CommittedWithoutResponse { resource_id: None, .. })),
+        matches!(
+            legacy,
+            Err(ClientError::CommittedWithoutResponse {
+                resource_id: None,
+                ..
+            })
+        ),
         "legacy outcomes without a resource identity must stay ambiguous: {legacy:?}"
     );
     let comments = client

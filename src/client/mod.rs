@@ -17,8 +17,7 @@ use std::fmt;
 use std::ops::{Deref, DerefMut};
 
 pub use ion_client::{
-    ClientError, PendingMutationStats, RetryDecision, RetryPolicy, encode_body,
-    v2_response_error,
+    ClientError, PendingMutationStats, RetryDecision, RetryPolicy, encode_body, v2_response_error,
 };
 
 mod account;

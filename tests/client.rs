@@ -84,15 +84,17 @@ fn pending_mutation_store_enforces_explicit_budget_and_retention() {
         .expect("first pending intent");
     let first_key = first.header("Idempotency-Key").unwrap().to_string();
     for index in 1..4 {
-        let body =
-            serde_json::json!({"title": format!("{large}-{index}"), "icon": ""}).to_string();
+        let body = serde_json::json!({"title": format!("{large}-{index}"), "icon": ""}).to_string();
         client
             .v2_request(Method::Post, "/api/v2/pages", Some(body))
             .expect("within budget");
     }
     let stats = client.pending_mutation_stats();
     assert_eq!(stats.entries, 4);
-    assert!(stats.bytes <= 2048, "pending store must stay within byte budget: {stats:?}");
+    assert!(
+        stats.bytes <= 2048,
+        "pending store must stay within byte budget: {stats:?}"
+    );
     assert!(
         stats.bytes < 2048,
         "pending storage must not retain full 16 KiB payloads: {stats:?}"
@@ -141,7 +143,10 @@ fn binary_uploads_with_different_content_use_distinct_pending_identities() {
 
     impl RequestTransport for LoseFirstUploadResponse {
         fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
-            if self.lose_next && request.method == Method::Post && request.path.starts_with("/api/v2/media/video") {
+            if self.lose_next
+                && request.method == Method::Post
+                && request.path.starts_with("/api/v2/media/video")
+            {
                 self.lose_next = false;
                 let committed = self.inner.handle(request);
                 assert_eq!(committed.status, 201, "{}", committed.body);

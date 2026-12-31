@@ -667,7 +667,10 @@ fn rejected_async_keyed_mutation_does_not_publish_realtime_effects() {
         retried.body
     );
     let envelope: serde_json::Value = serde_json::from_str(&retried.body).unwrap();
-    let page_id = envelope["data"]["id"].as_str().expect("page id").to_string();
+    let page_id = envelope["data"]["id"]
+        .as_str()
+        .expect("page id")
+        .to_string();
     let mut changes = Vec::new();
     while let Ok(message) = realtime.try_recv() {
         if let ServerMessage::Change { change } = message {

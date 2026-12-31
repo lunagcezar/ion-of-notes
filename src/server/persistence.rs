@@ -3,7 +3,7 @@
 use std::io;
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering},
+    atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering},
     mpsc::{self, SyncSender},
 };
 use std::{thread, time::Duration};
@@ -312,7 +312,9 @@ impl WorkspaceServer {
     }
 
     fn set_persistence_health(&self, health: PersistenceHealth) {
-        self.persistence.health.store(health as u8, Ordering::SeqCst);
+        self.persistence
+            .health
+            .store(health as u8, Ordering::SeqCst);
     }
 
     /// Fail closed while a previous failure awaits a coherent durable reload.
@@ -920,11 +922,9 @@ impl WorkspaceServer {
         let expected_workspace = self.workspace.settings.id.clone();
         let maximum_workspace_version = self.workspace.version;
         let maximum_collab_version = self.collab.version;
-        let workspace = self
-            .persistence
-            .workspace_store
-            .load()?
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "durable workspace is unavailable"))?;
+        let workspace = self.persistence.workspace_store.load()?.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "durable workspace is unavailable")
+        })?;
         if workspace.settings.id != expected_workspace {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -937,11 +937,12 @@ impl WorkspaceServer {
                 "reloaded workspace revision is ahead of the failed mutation",
             ));
         }
-        let collab = self
-            .persistence
-            .collab_store
-            .load()?
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "durable collaboration is unavailable"))?;
+        let collab = self.persistence.collab_store.load()?.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "durable collaboration is unavailable",
+            )
+        })?;
         if collab.version > maximum_collab_version {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,

@@ -702,7 +702,10 @@ package_publish.publish_fallback(Path(sys.argv[2]), Path(sys.argv[3]), out, arch
     for (label, condition) in [
         ("v3", "source == out and '.backup.' in destination.name"),
         ("v4", "source == archive and '.backup.' in destination.name"),
-        ("v5", "destination == archive and '.backup.' not in destination.name"),
+        (
+            "v5",
+            "destination == archive and '.backup.' not in destination.name",
+        ),
     ] {
         let (stage, stage_archive) = make_package(label);
         let crash = crash_template.replace("CONDITION", condition);
