@@ -264,6 +264,9 @@ impl WorkspaceServer {
             .map_or(0, |_| crate::server::unix_seconds());
         let defer_publication = identity.is_some() && self.persistence.async_writer.is_some();
         let baseline = defer_publication.then(|| (self.workspace.clone(), self.collab.clone()));
+        let baseline_versions = baseline
+            .as_ref()
+            .map(|(workspace, collab)| (workspace.version, collab.version));
         if defer_publication {
             self.begin_deferred_publication();
         }
@@ -286,22 +289,46 @@ impl WorkspaceServer {
                 && let Err(error) = self.flush_persistence()
             {
                 tracing::warn!(%error, "async keyed mutation persistence failed");
-                if defer_publication {
-                    self.discard_deferred_publication();
-                }
+                let deferred_effects = if defer_publication {
+                    self.take_deferred_publication()
+                } else {
+                    Vec::new()
+                };
                 if let Some((workspace, collab)) = baseline {
                     self.workspace = workspace;
                     self.collab = collab;
                     self.remember_persisted_workspace();
                 }
-                let _ = self.reload_failed_async_mutation();
-                return Err(v2_error(
-                    503,
-                    CODE_SERVICE_UNAVAILABLE,
-                    "The mutation outcome could not be durably confirmed.",
-                    request_id,
-                    None,
-                ));
+                if let Some((workspace_version, collab_version)) = baseline_versions {
+                    self.begin_pending_recovery(
+                        identity,
+                        workspace_version,
+                        collab_version,
+                        deferred_effects,
+                    );
+                }
+                match self.reload_failed_async_mutation() {
+                    Ok(Some(_outcome)) => {
+                        if let Err(error) = self
+                            .remember_idempotent_response(identity, &response, created_at, resource)
+                        {
+                            tracing::warn!(
+                                %error,
+                                "durable outcome confirmed but its response receipt was not cached"
+                            );
+                        }
+                        return Ok(response);
+                    }
+                    Ok(None) | Err(_) => {
+                        return Err(v2_error(
+                            503,
+                            CODE_SERVICE_UNAVAILABLE,
+                            "The mutation outcome could not be durably confirmed.",
+                            request_id,
+                            None,
+                        ));
+                    }
+                }
             }
             if defer_publication {
                 self.commit_deferred_publication();

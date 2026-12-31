@@ -376,6 +376,14 @@ struct Runtime {
     idempotent_writes_since_prune: std::sync::atomic::AtomicU64,
     defer_publication: bool,
     deferred_effects: Vec<DeferredEffect>,
+    persistence_recovery: Option<PendingPersistenceRecovery>,
+}
+
+struct PendingPersistenceRecovery {
+    identity: crate::cluster::ClusterMutationIdentity,
+    baseline_workspace_version: u64,
+    baseline_collab_version: u64,
+    deferred_effects: Vec<DeferredEffect>,
 }
 
 enum DeferredEffect {
@@ -932,6 +940,7 @@ impl WorkspaceServer {
                 idempotent_writes_since_prune: std::sync::atomic::AtomicU64::new(0),
                 defer_publication: false,
                 deferred_effects: Vec::new(),
+                persistence_recovery: None,
             },
             webhooks: services::WebhookService::new(),
             notification_emails: None,
@@ -1045,9 +1054,17 @@ impl WorkspaceServer {
         self.runtime.defer_publication = false;
     }
 
-    pub(super) fn commit_deferred_publication(&mut self) {
-        let effects = std::mem::take(&mut self.runtime.deferred_effects);
+    fn take_deferred_publication(&mut self) -> Vec<DeferredEffect> {
         self.runtime.defer_publication = false;
+        std::mem::take(&mut self.runtime.deferred_effects)
+    }
+
+    pub(super) fn commit_deferred_publication(&mut self) {
+        let effects = self.take_deferred_publication();
+        self.apply_deferred_effects(effects);
+    }
+
+    fn apply_deferred_effects(&mut self, effects: Vec<DeferredEffect>) {
         for effect in effects {
             match effect {
                 DeferredEffect::DomainEvent(event) => self.emit_domain_event(event),

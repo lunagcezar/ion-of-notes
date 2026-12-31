@@ -699,6 +699,273 @@ fn rejected_async_keyed_mutation_does_not_publish_realtime_effects() {
     );
 }
 
+#[derive(Clone)]
+struct CommitThenErrorStore {
+    inner: SqliteStore,
+    fail_after_commit: Arc<std::sync::atomic::AtomicUsize>,
+    fail_workspace_loads: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl WorkspaceStore for CommitThenErrorStore {
+    fn persist(&self, workspace: &Workspace) -> io::Result<()> {
+        WorkspaceStore::persist(&self.inner, workspace)
+    }
+
+    fn load(&self) -> io::Result<Option<Workspace>> {
+        if self
+            .fail_workspace_loads
+            .load(std::sync::atomic::Ordering::SeqCst)
+            > 0
+        {
+            self.fail_workspace_loads
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            return Err(io::Error::other("injected reload outage after commit"));
+        }
+        WorkspaceStore::load(&self.inner)
+    }
+}
+
+impl CollabStore for CommitThenErrorStore {
+    fn persist(&self, state: &CollabState) -> io::Result<()> {
+        CollabStore::persist(&self.inner, state)
+    }
+
+    fn load(&self) -> io::Result<Option<CollabState>> {
+        CollabStore::load(&self.inner)
+    }
+}
+
+impl SnapshotStore for CommitThenErrorStore {
+    fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
+        self.inner.persist_snapshots(workspace, collab)
+    }
+
+    fn persist_with_outcome(
+        &self,
+        workspace: &Workspace,
+        collab: &CollabState,
+        page_id: Option<&str>,
+        block_id: Option<&str>,
+        outcome: Option<&ion_of_notes::cluster::ClusterMutationOutcome>,
+    ) -> io::Result<()> {
+        self.inner
+            .persist_with_outcome(workspace, collab, page_id, block_id, outcome)?;
+        if self
+            .fail_after_commit
+            .load(std::sync::atomic::Ordering::SeqCst)
+            > 0
+        {
+            self.fail_after_commit
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            return Err(io::Error::other("injected lost commit acknowledgement"));
+        }
+        Ok(())
+    }
+
+    fn load_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<Option<ion_of_notes::cluster::ClusterMutationOutcome>> {
+        self.inner
+            .load_mutation_outcome(workspace_id, member_id, mutation_id)
+    }
+
+    fn store_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        outcome: &ion_of_notes::cluster::ClusterMutationOutcome,
+    ) -> io::Result<()> {
+        self.inner.store_mutation_outcome(workspace_id, outcome)
+    }
+
+    fn load_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<Option<ion_of_notes::store::StoredIdempotentResponse>> {
+        self.inner
+            .load_idempotent_response(workspace_id, member_id, mutation_id)
+    }
+
+    fn store_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+        response: &ion_of_notes::store::StoredIdempotentResponse,
+    ) -> io::Result<()> {
+        self.inner
+            .store_idempotent_response(workspace_id, member_id, mutation_id, response)
+    }
+
+    fn delete_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<()> {
+        self.inner
+            .delete_idempotent_response(workspace_id, member_id, mutation_id)
+    }
+
+    fn prune_idempotent_responses(
+        &self,
+        workspace_id: &str,
+        older_than_unix: u64,
+    ) -> io::Result<usize> {
+        self.inner
+            .prune_idempotent_responses(workspace_id, older_than_unix)
+    }
+}
+
+#[test]
+fn committed_async_write_with_lost_acknowledgement_recovers_without_blocking() {
+    use ion_of_notes::server::{API_VERSION, ApiResponse};
+    use std::sync::atomic::AtomicUsize;
+
+    let dir = common::temp_dir("async-commit-lost-ack");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("async-commit-lost-ack");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let open = |fail_after_commit: Arc<AtomicUsize>, fail_loads: Arc<AtomicUsize>| {
+        let inner = SqliteStore::open(&db).expect("store");
+        let store = CommitThenErrorStore {
+            inner,
+            fail_after_commit,
+            fail_workspace_loads: fail_loads,
+        };
+        let workspace = store
+            .inner
+            .load_workspace()
+            .expect("load")
+            .expect("workspace");
+        let collab = store.inner.load_collab().expect("load").expect("collab");
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server.enable_async_persistence();
+        server
+    };
+    let request = |key: &str, title: &str| {
+        ApiRequest::new(
+            Method::Post,
+            "/api/v2/pages",
+            Some(serde_json::json!({"title": title, "icon": ""}).to_string()),
+        )
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("Idempotency-Key", key)
+    };
+    let key = "8b7a6c5d-4e3f-4a2b-9c1d-000000000051";
+    let fail_after_commit = Arc::new(AtomicUsize::new(1));
+    let fail_loads = Arc::new(AtomicUsize::new(0));
+    let mut server = open(fail_after_commit.clone(), fail_loads.clone());
+    let first: ApiResponse = server.handle(&request(key, "Committed despite lost ack"));
+    assert!(
+        (200..300).contains(&first.status),
+        "a durable commit whose acknowledgement was lost must be confirmed, not blocked: {}",
+        first.body
+    );
+    let first_page_id =
+        serde_json::from_str::<serde_json::Value>(&first.body).unwrap()["data"]["id"]
+            .as_str()
+            .expect("page id")
+            .to_string();
+    let retry: ApiResponse = server.handle(&request(key, "Committed despite lost ack"));
+    assert!(
+        (200..300).contains(&retry.status),
+        "same-key retry must replay after reconciliation: {}",
+        retry.body
+    );
+    let retry_page_id =
+        serde_json::from_str::<serde_json::Value>(&retry.body).unwrap()["data"]["id"]
+            .as_str()
+            .expect("page id")
+            .to_string();
+    assert_eq!(retry_page_id, first_page_id);
+    let independent: ApiResponse = server.handle(&request(
+        "8b7a6c5d-4e3f-4a2b-9c1d-000000000052",
+        "Independent after reconciliation",
+    ));
+    assert!(
+        (200..300).contains(&independent.status),
+        "independent mutations must work after recovery: {}",
+        independent.body
+    );
+    drop(server);
+    let mut restarted = open(Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let replay: ApiResponse = restarted.handle(&request(key, "Committed despite lost ack"));
+    assert!(
+        (200..300).contains(&replay.status),
+        "restart replay must succeed: {}",
+        replay.body
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&replay.body).unwrap()["data"]["id"],
+        first_page_id
+    );
+    drop(restarted);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Committed despite lost ack")
+            .count(),
+        1,
+        "exactly one committed page must be durable"
+    );
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Independent after reconciliation")
+            .count(),
+        1
+    );
+
+    // A temporary reload outage after the durable commit keeps recovery
+    // closed only until the retry can read the authoritative outcome.
+    let fail_after_commit = Arc::new(AtomicUsize::new(1));
+    let fail_loads = Arc::new(AtomicUsize::new(1));
+    let mut server = open(fail_after_commit, fail_loads);
+    let key2 = "8b7a6c5d-4e3f-4a2b-9c1d-000000000053";
+    let uncertain: ApiResponse = server.handle(&request(key2, "Temporary reload outage"));
+    assert_eq!(uncertain.status, 503, "{}", uncertain.body);
+    let recovered: ApiResponse = server.handle(&request(key2, "Temporary reload outage"));
+    assert!(
+        (200..300).contains(&recovered.status),
+        "retry after reload availability must reconcile the commit: {}",
+        recovered.body
+    );
+    drop(server);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Temporary reload outage")
+            .count(),
+        1
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn background_flush_reports_failed_writes_until_a_full_snapshot_recovers() {
     let (mut server, store) =

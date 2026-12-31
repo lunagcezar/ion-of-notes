@@ -1505,3 +1505,4 @@ versions from the same read transaction.
 - Spec 738. Project encrypted conflict comparison titles, block contents and differences into the shared graphical/accessibility comparison surface (R24-08).
 - Spec 739. Bound pending client mutation identities by digest-only entry/byte budgets and retention, fail closed at capacity, expose stats and remove completed/expired intents (R24-09).
 - Spec 740. Record the R24 disposition ledger and repair stale specification references and packaging recovery documentation (R24 traceability).
+- Spec 741. Reconcile an uncertain asynchronous commit against a matching durable outcome and revisions, publish deferred effects and unblock same-key replay without restart; reject unexplained ahead revisions (R25-01).

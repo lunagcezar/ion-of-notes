@@ -8,7 +8,7 @@ use std::sync::{
 };
 use std::{thread, time::Duration};
 
-use super::WorkspaceServer;
+use super::{PendingPersistenceRecovery, WorkspaceServer};
 use crate::cluster::{
     ClusterEvent, ClusterFailure, ClusterMutationIdentity, ClusterMutationOutcome,
     ClusterPublication, CommittedMutationResource,
@@ -94,6 +94,11 @@ pub struct DurableRevision {
 }
 
 pub(crate) type FlushResult = std::io::Result<Option<DurableRevision>>;
+
+enum DurableReload {
+    RolledBack,
+    CommitConfirmed(ClusterMutationOutcome),
+}
 
 const PERSIST_QUEUE_CAPACITY: usize = 64;
 
@@ -861,19 +866,65 @@ impl WorkspaceServer {
         }
     }
 
-    /// Reload a coherent durable snapshot immediately after a failed async
-    /// mutation. The worker failure remains observable until the next request
-    /// completes the full recovery acknowledgement (spec 0731).
-    pub(super) fn reload_failed_async_mutation(&mut self) -> io::Result<()> {
-        self.set_persistence_health(PersistenceHealth::ReloadRequired);
-        if let Err(error) = self.reload_durable_state() {
-            self.crdt.reset_all();
-            self.set_persistence_health(PersistenceHealth::RecoveryFailed);
-            tracing::warn!(%error, "durable persistence recovery failed; mutations remain closed");
-            return Err(error);
+    pub(super) fn begin_pending_recovery(
+        &mut self,
+        identity: &ClusterMutationIdentity,
+        baseline_workspace_version: u64,
+        baseline_collab_version: u64,
+        deferred_effects: Vec<super::DeferredEffect>,
+    ) {
+        self.runtime.persistence_recovery = Some(PendingPersistenceRecovery {
+            identity: identity.clone(),
+            baseline_workspace_version,
+            baseline_collab_version,
+            deferred_effects,
+        });
+    }
+
+    fn finish_pending_recovery(&mut self, confirmed: bool) {
+        if let Some(recovery) = self.runtime.persistence_recovery.take()
+            && confirmed
+        {
+            self.apply_deferred_effects(recovery.deferred_effects);
         }
-        self.crdt.reset_all();
-        Ok(())
+    }
+
+    /// Reload a coherent durable snapshot immediately after a failed async
+    /// mutation. A durable outcome matching the pending identity confirms an
+    /// uncertain commit and unblocks the server; a rollback keeps the worker
+    /// failure observable until the next request acknowledges recovery.
+    pub(super) fn reload_failed_async_mutation(
+        &mut self,
+    ) -> io::Result<Option<ClusterMutationOutcome>> {
+        self.set_persistence_health(PersistenceHealth::ReloadRequired);
+        match self.reload_durable_state() {
+            Ok(DurableReload::CommitConfirmed(outcome)) => {
+                if let Err(error) = self.confirm_async_recovery() {
+                    self.crdt.reset_all();
+                    self.set_persistence_health(PersistenceHealth::RecoveryFailed);
+                    tracing::warn!(%error, "persistence worker recovery acknowledgement failed");
+                    return Err(error);
+                }
+                self.set_persistence_health(PersistenceHealth::Healthy);
+                self.finish_pending_recovery(true);
+                self.crdt.reset_all();
+                Ok(Some(outcome))
+            }
+            Ok(DurableReload::RolledBack) => {
+                self.finish_pending_recovery(false);
+                self.crdt.reset_all();
+                Ok(None)
+            }
+            Err(error) => {
+                self.crdt.reset_all();
+                self.set_persistence_health(PersistenceHealth::RecoveryFailed);
+                tracing::warn!(
+                    %error,
+                    "durable persistence recovery failed; mutations remain closed"
+                );
+                Err(error)
+            }
+        }
     }
 
     /// Restore a coherent durable snapshot after an async mutation failed.
@@ -881,12 +932,18 @@ impl WorkspaceServer {
     /// reload succeeded and the worker acknowledged that durable baseline.
     pub(super) fn recover_failed_async_mutation(&mut self) -> io::Result<()> {
         self.set_persistence_health(PersistenceHealth::ReloadRequired);
-        if let Err(error) = self.reload_durable_state() {
-            self.crdt.reset_all();
-            self.set_persistence_health(PersistenceHealth::RecoveryFailed);
-            tracing::warn!(%error, "durable persistence recovery failed; mutations remain closed");
-            return Err(error);
-        }
+        let resolution = match self.reload_durable_state() {
+            Ok(resolution) => resolution,
+            Err(error) => {
+                self.crdt.reset_all();
+                self.set_persistence_health(PersistenceHealth::RecoveryFailed);
+                tracing::warn!(
+                    %error,
+                    "durable persistence recovery failed; mutations remain closed"
+                );
+                return Err(error);
+            }
+        };
         if let Err(error) = self.confirm_async_recovery() {
             self.crdt.reset_all();
             self.set_persistence_health(PersistenceHealth::RecoveryFailed);
@@ -894,6 +951,7 @@ impl WorkspaceServer {
             return Err(error);
         }
         self.set_persistence_health(PersistenceHealth::Healthy);
+        self.finish_pending_recovery(matches!(resolution, DurableReload::CommitConfirmed(_)));
         self.crdt.reset_all();
         self.publish_snapshot();
         Ok(())
@@ -912,11 +970,12 @@ impl WorkspaceServer {
         Ok(())
     }
 
-    fn reload_durable_state(&mut self) -> io::Result<()> {
+    fn reload_durable_state(&mut self) -> io::Result<DurableReload> {
         self.require_cluster_recovery();
         if self.cluster.is_some() {
             return self
                 .sync_cluster_state()
+                .map(|_| DurableReload::RolledBack)
                 .map_err(|error| io::Error::other(error.to_string()));
         }
         let expected_workspace = self.workspace.settings.id.clone();
@@ -931,28 +990,62 @@ impl WorkspaceServer {
                 "reloaded workspace belongs to a different workspace",
             ));
         }
-        if workspace.version > maximum_workspace_version {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "reloaded workspace revision is ahead of the failed mutation",
-            ));
-        }
         let collab = self.persistence.collab_store.load()?.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::NotFound,
                 "durable collaboration is unavailable",
             )
         })?;
-        if collab.version > maximum_collab_version {
+        let ahead = workspace.version > maximum_workspace_version
+            || collab.version > maximum_collab_version;
+        if ahead {
+            let identity = self
+                .runtime
+                .persistence_recovery
+                .as_ref()
+                .map(|recovery| recovery.identity.clone())
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "reloaded state is ahead of the failed mutation",
+                    )
+                })?;
+            let outcome = self
+                .cluster_mutation_outcome(&identity)
+                .map_err(|error| io::Error::other(error.to_string()))?
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "reloaded state is ahead without a durable mutation outcome",
+                    )
+                })?;
+            if outcome.identity.fingerprint != identity.fingerprint
+                || outcome.workspace_revision != workspace.version
+                || outcome.collaboration_revision != collab.version
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "durable mutation outcome does not match the reloaded revisions",
+                ));
+            }
+            self.workspace = workspace;
+            self.collab = collab;
+            self.remember_persisted_workspace();
+            return Ok(DurableReload::CommitConfirmed(outcome));
+        }
+        if let Some(recovery) = &self.runtime.persistence_recovery
+            && (workspace.version < recovery.baseline_workspace_version
+                || collab.version < recovery.baseline_collab_version)
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "reloaded collaboration revision is ahead of the failed mutation",
+                "reloaded revisions are older than the confirmed baseline",
             ));
         }
         self.workspace = workspace;
         self.collab = collab;
         self.remember_persisted_workspace();
-        Ok(())
+        Ok(DurableReload::RolledBack)
     }
 
     /// Reload the durable snapshots after a failed write, when the adapters
