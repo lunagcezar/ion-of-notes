@@ -329,6 +329,11 @@ impl Editor {
         } else {
             ui_text("All encrypted changes saved")
         };
+        let conflict_comparison = if self.conflict_compare {
+            self.conflict_comparison()
+        } else {
+            None
+        };
         EncryptedEditorAccessibility {
             unlocked,
             shared_access,
@@ -340,6 +345,7 @@ impl Editor {
             dirty: self.dirty(),
             conflict: self.has_conflict() && self.job.is_none(),
             conflict_compare: self.conflict_compare,
+            conflict_comparison,
             confirm_reload: self.confirm_reload,
             can_save_as_copy: self.can_save_as_private_copy(unlocked),
             can_save: self.can_save(),
@@ -473,6 +479,69 @@ impl Editor {
             || matches!(self.error, Some(Failure::Conflict))
     }
 
+    /// One comparison projection shared by the graphical preview and the
+    /// accessible conflict panel (spec 0738).
+    pub(in crate::ui) fn conflict_comparison(&self) -> Option<ConflictComparison> {
+        let entry = self.selected_entry()?;
+        if !self.has_conflict() {
+            return None;
+        }
+        let title = |page: &Page| {
+            if page.title.trim().is_empty() {
+                crate::i18n::t("untitled")
+            } else {
+                page.title.clone()
+            }
+        };
+        let local_blocks = entry
+            .page
+            .blocks
+            .iter()
+            .map(|block| block.plain_text())
+            .collect::<Vec<_>>();
+        let remote_blocks = entry
+            .remote
+            .blocks
+            .iter()
+            .map(|block| block.plain_text())
+            .collect::<Vec<_>>();
+        let mut changed_blocks = Vec::new();
+        for block in &entry.page.blocks {
+            let local = block.plain_text();
+            let remote = entry
+                .remote
+                .blocks
+                .iter()
+                .find(|candidate| candidate.id == block.id)
+                .map(|candidate| candidate.plain_text());
+            if remote.as_deref() != Some(local.as_str()) {
+                changed_blocks.push(ConflictBlockDifference {
+                    block_id: block.id.clone(),
+                    kind: block.kind,
+                    local: Some(local),
+                    remote,
+                });
+            }
+        }
+        for block in &entry.remote.blocks {
+            if !entry.page.blocks.iter().any(|candidate| candidate.id == block.id) {
+                changed_blocks.push(ConflictBlockDifference {
+                    block_id: block.id.clone(),
+                    kind: block.kind,
+                    local: None,
+                    remote: Some(block.plain_text()),
+                });
+            }
+        }
+        Some(ConflictComparison {
+            local_title: title(&entry.page),
+            remote_title: title(&entry.remote),
+            local_blocks,
+            remote_blocks,
+            changed_blocks,
+        })
+    }
+
     pub(in crate::ui) fn can_save(&self) -> bool {
         self.dirty()
             && self.job.is_none()
@@ -577,6 +646,21 @@ impl Editor {
     }
 }
 
+pub(in crate::ui) struct ConflictBlockDifference {
+    pub block_id: String,
+    pub kind: BlockKind,
+    pub local: Option<String>,
+    pub remote: Option<String>,
+}
+
+pub(in crate::ui) struct ConflictComparison {
+    pub local_title: String,
+    pub remote_title: String,
+    pub local_blocks: Vec<String>,
+    pub remote_blocks: Vec<String>,
+    pub changed_blocks: Vec<ConflictBlockDifference>,
+}
+
 pub(in crate::ui) struct EncryptedAccessibilityBlock {
     pub id: String,
     pub kind: BlockKind,
@@ -604,6 +688,7 @@ pub(in crate::ui) struct EncryptedEditorAccessibility {
     pub dirty: bool,
     pub conflict: bool,
     pub conflict_compare: bool,
+    pub conflict_comparison: Option<ConflictComparison>,
     pub confirm_reload: bool,
     pub can_save_as_copy: bool,
     pub can_save: bool,

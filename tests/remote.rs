@@ -4503,6 +4503,25 @@ async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page()
         assert!(frame_shows(&compared, "Base title local"));
         assert!(frame_shows(&compared, "Remote title"));
         let tree = desktop.accessibility_tree(ctx.content_rect(), 1.0);
+        let accessible_text = tree
+            .nodes
+            .iter()
+            .flat_map(|(_, node)| [node.label(), node.value(), node.description()])
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            accessible_text.contains("Local draft") && accessible_text.contains("Remote version"),
+            "accessible comparison must identify both versions: {accessible_text}"
+        );
+        assert!(
+            accessible_text.contains("Remote title"),
+            "accessible comparison must expose the remote version content: {accessible_text}"
+        );
+        assert!(
+            accessible_text.contains("Base title local"),
+            "accessible comparison must expose the local draft content: {accessible_text}"
+        );
         let (_, save) = tree
             .nodes
             .iter()

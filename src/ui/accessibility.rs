@@ -1773,17 +1773,81 @@ impl IonOfNotesApp {
                 ));
                 y += ROW_HEIGHT + SPACE_8;
             }
-            if projection.conflict_compare {
-                for label in ["Local draft", "Remote version"] {
+            if projection.conflict_compare
+                && let Some(comparison) = &projection.conflict_comparison
+            {
+                for (key, label, title, blocks) in [
+                    (
+                        "local",
+                        "Local draft",
+                        &comparison.local_title,
+                        &comparison.local_blocks,
+                    ),
+                    (
+                        "remote",
+                        "Remote version",
+                        &comparison.remote_title,
+                        &comparison.remote_blocks,
+                    ),
+                ] {
                     children.push(tree.node(
-                        &format!("main.encrypted.conflict_preview.{label}"),
-                        Role::Label,
+                        &format!("main.encrypted.conflict_preview.{key}.label"),
+                        Role::Heading,
                         Rect::from_min_size(
                             Pos2::new(column_left, y),
                             egui::vec2(column_width, 28.0),
                         ),
                         Some(&crate::i18n::ui_text(label)),
                         None,
+                        None,
+                    ));
+                    y += 32.0;
+                    children.push(tree.node(
+                        &format!("main.encrypted.conflict_preview.{key}.title"),
+                        Role::Label,
+                        Rect::from_min_size(
+                            Pos2::new(column_left, y),
+                            egui::vec2(column_width, 28.0),
+                        ),
+                        Some(title),
+                        None,
+                        Some(&crate::i18n::ui_text(label)),
+                    ));
+                    y += 32.0;
+                    for (index, block) in blocks.iter().enumerate() {
+                        if block.trim().is_empty() {
+                            continue;
+                        }
+                        children.push(tree.node(
+                            &format!("main.encrypted.conflict_preview.{key}.block.{index}"),
+                            Role::Label,
+                            Rect::from_min_size(
+                                Pos2::new(column_left, y),
+                                egui::vec2(column_width, 28.0),
+                            ),
+                            Some(block),
+                            None,
+                            Some(&crate::i18n::ui_text(label)),
+                        ));
+                        y += 32.0;
+                    }
+                }
+                for (index, difference) in comparison.changed_blocks.iter().enumerate() {
+                    let local = difference.local.as_deref().unwrap_or("");
+                    let remote = difference.remote.as_deref().unwrap_or("");
+                    children.push(tree.node(
+                        &format!("main.encrypted.conflict_preview.diff.{index}"),
+                        Role::Label,
+                        Rect::from_min_size(
+                            Pos2::new(column_left, y),
+                            egui::vec2(column_width, 28.0),
+                        ),
+                        Some("Changed block"),
+                        Some(&format!(
+                            "{} -> {}",
+                            if local.is_empty() { "absent" } else { local },
+                            if remote.is_empty() { "absent" } else { remote }
+                        )),
                         None,
                     ));
                     y += 32.0;

@@ -186,15 +186,29 @@ impl Editor {
                             });
                         }
                         if self.conflict_compare
-                            && let Some(entry) = self
-                                .pages
-                                .as_ref()
-                                .and_then(|pages| pages.get(self.selected))
+                            && let Some(comparison) = self.conflict_comparison()
                         {
                             ui.label(ui_text("Local draft"));
-                            render_page_preview(ui, &entry.page);
+                            render_conflict_version(
+                                ui,
+                                &comparison.local_title,
+                                &comparison.local_blocks,
+                            );
                             ui.label(ui_text("Remote version"));
-                            render_page_preview(ui, &entry.remote);
+                            render_conflict_version(
+                                ui,
+                                &comparison.remote_title,
+                                &comparison.remote_blocks,
+                            );
+                            for difference in &comparison.changed_blocks {
+                                ui.label(format!(
+                                    "{} {}: {} -> {}",
+                                    difference.kind.label(),
+                                    difference.block_id,
+                                    difference.local.as_deref().unwrap_or(""),
+                                    difference.remote.as_deref().unwrap_or("")
+                                ));
+                            }
                         }
                     }
                     ui.separator();
@@ -388,15 +402,9 @@ pub(in crate::ui) enum Intent {
     Save,
 }
 
-fn render_page_preview(ui: &mut egui::Ui, page: &Page) {
-    let title = if page.title.trim().is_empty() {
-        crate::i18n::t("untitled")
-    } else {
-        page.title.clone()
-    };
+fn render_conflict_version(ui: &mut egui::Ui, title: &str, blocks: &[String]) {
     ui.label(title);
-    for block in &page.blocks {
-        let text = block.plain_text();
+    for text in blocks {
         if !text.trim().is_empty() {
             ui.label(text);
         }
