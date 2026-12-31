@@ -1078,8 +1078,18 @@ impl WorkspaceServer {
                         // Diagnostic read only: it may let a serialized store
                         // observe an in-flight write completion, but its result
                         // is never installed before the worker barrier drains.
-                        let _ = self.persistence.workspace_store.load();
-                        let _ = self.persistence.collab_store.load();
+                        if let Err(error) = self.persistence.workspace_store.load() {
+                            tracing::debug!(
+                                %error,
+                                "diagnostic workspace read failed while draining recovery barrier"
+                            );
+                        }
+                        if let Err(error) = self.persistence.collab_store.load() {
+                            tracing::debug!(
+                                %error,
+                                "diagnostic collaboration read failed while draining recovery barrier"
+                            );
+                        }
                     }
                     Err(error) if error.kind() == io::ErrorKind::TimedOut => {
                         return Ok(DurableReload::OutcomeUnknown);
