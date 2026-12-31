@@ -250,6 +250,7 @@ impl WorkspaceServer {
                 last_edited_time: now,
                 expiry_time: None,
                 status: crate::model::UploadStatus::Uploaded,
+                completed: true,
                 filename: Some(name.clone()),
                 content_type: Some(validated.mime.to_string()),
                 content_length: Some(size),

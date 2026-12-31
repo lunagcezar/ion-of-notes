@@ -129,7 +129,7 @@ impl PendingMutations {
     }
 
     /// Remove the entry for a fingerprint only when the request's effective
-    /// idempotency key matches it (spec 0753).
+    /// idempotency key matches it (spec 0752).
     pub(crate) fn remove_matching(&mut self, fingerprint: &[u8; 32], key: &str) -> bool {
         if self
             .entries
@@ -144,6 +144,18 @@ impl PendingMutations {
         self.bytes = self.bytes.saturating_sub(entry.bytes);
         self.completed = self.completed.saturating_add(1);
         true
+    }
+
+    /// Reconcile an operation whose authoritative server status proves the
+    /// stage completed, using the stored key/slots without requiring the
+    /// original caller to supply them again (spec 0752).
+    pub(crate) fn complete_existing(&mut self, fingerprint: &[u8; 32]) -> bool {
+        let Some(entry) = self.entries.get(fingerprint) else {
+            return false;
+        };
+        let key = entry.key.clone();
+        let slots = entry.slots.clone();
+        self.complete_with_slots(fingerprint, &key, &slots)
     }
 
     pub(crate) fn complete_with_slots(
@@ -171,10 +183,11 @@ impl PendingMutations {
             .entries
             .iter()
             .filter(|(_, entry)| {
-                entry
-                    .slots
-                    .iter()
-                    .any(|slot| slots.iter().any(|completed| completed == slot))
+                !entry.slots.is_empty()
+                    && entry
+                        .slots
+                        .iter()
+                        .all(|slot| slots.iter().any(|completed| completed == slot))
             })
             .map(|(fingerprint, _)| *fingerprint)
             .collect();

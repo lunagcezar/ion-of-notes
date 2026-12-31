@@ -38,6 +38,12 @@ pub enum ClientError {
         bytes: usize,
         max_bytes: usize,
     },
+    /// The attachment-upload cache is full of uploads still protected by
+    /// pending operations; new uploads apply backpressure instead of evicting.
+    AttachmentCacheLimit {
+        entries: usize,
+        max_entries: usize,
+    },
     /// The mutation committed but its original typed response is unavailable.
     CommittedWithoutResponse {
         mutation_id: String,
@@ -71,6 +77,13 @@ impl fmt::Display for ClientError {
             } => write!(
                 f,
                 "pending mutation store is full ({entries}/{max_entries} entries, {bytes}/{max_bytes} bytes)"
+            ),
+            ClientError::AttachmentCacheLimit {
+                entries,
+                max_entries,
+            } => write!(
+                f,
+                "attachment upload cache is full of protected uploads ({entries}/{max_entries})"
             ),
             ClientError::CommittedWithoutResponse {
                 mutation_id,
@@ -284,7 +297,7 @@ impl<A: RequestTransport> Client<A> {
 
     /// Build a v2 mutation with explicit operation slots used to supersede
     /// older uncertain intents only when they mutate the same logical field or
-    /// resource state (spec 0750).
+    /// resource state (spec 0752).
     pub fn v2_request_with_slots(
         &mut self,
         method: Method,
@@ -395,6 +408,33 @@ impl<A: RequestTransport> Client<A> {
             (None, Some(message)) => Err(ClientError::Http(response.status, message)),
             (None, None) => Err(ClientError::Decode("response has no data".to_string())),
         }
+    }
+
+    /// Reconcile a completed text mutation when an authoritative read proves
+    /// the stage finished, without allocating a new pending identity.
+    pub fn reconcile_pending_mutation(
+        &mut self,
+        method: Method,
+        path: &str,
+        body: Option<&str>,
+    ) -> bool {
+        let request = self.base_v2_request(method, path, body.map(str::to_string));
+        let fingerprint = Self::mutation_fingerprint(&request);
+        self.pending_mutations.complete_existing(&fingerprint)
+    }
+
+    /// Reconcile a completed binary mutation (for example upload `/send`) when
+    /// the authoritative upload status already shows it was received.
+    pub fn reconcile_pending_binary_mutation(
+        &mut self,
+        method: Method,
+        path: &str,
+        bytes: &[u8],
+    ) -> bool {
+        let mut request = self.base_v2_request(method, path, None);
+        request.body_bytes = Some(bytes.to_vec());
+        let fingerprint = Self::mutation_fingerprint(&request);
+        self.pending_mutations.complete_existing(&fingerprint)
     }
 
     pub fn has_pending_reference(&self, reference: &str) -> bool {

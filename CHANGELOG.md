@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0752. Preserve composite comment intents, protect referenced uploads from eviction, persist upload-stage progress across client reconstruction, reconcile intermediate intents and make upload completion/comment retry idempotent (R27-04/05/06/07/08).
+
 - Spec 0751. Block all ordinary persistence writes during recovery, require current source revisions for desktop snapshots and keep recovery timeout bounded without diagnostic store reads (R27-01/02/03).
 
 - Spec 0750. Record R26 dispositions for specs 0748-0749 and final verification/deferred scope (R26 traceability).

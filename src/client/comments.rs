@@ -66,25 +66,56 @@ impl CommentAttachmentCache {
         self.entries.get(key).cloned()
     }
 
-    fn insert(&mut self, key: [u8; 32], upload: FileUpload) {
-        if let Some(existing) = self.entries.insert(key, upload.clone())
-            && existing.id != upload.id
+    fn ensure_capacity(&self, protected: impl Fn(&str) -> bool) -> Result<(), ClientError> {
+        if self.entries.len() < MAX_CACHED_COMMENT_UPLOADS
+            || self.entries.values().any(|upload| !protected(&upload.id))
         {
-            self.by_upload.remove(&existing.id);
+            return Ok(());
         }
-        self.by_upload.insert(upload.id.clone(), key);
-        if let Some(position) = self.order.iter().position(|candidate| *candidate == key) {
-            self.order.remove(position);
+        Err(ClientError::AttachmentCacheLimit {
+            entries: self.entries.len(),
+            max_entries: MAX_CACHED_COMMENT_UPLOADS,
+        })
+    }
+
+    fn insert(
+        &mut self,
+        key: [u8; 32],
+        upload: FileUpload,
+        protected: impl Fn(&str) -> bool,
+    ) -> Result<(), ClientError> {
+        if let Some(existing) = self.entries.get_mut(&key) {
+            if existing.id != upload.id {
+                self.by_upload.remove(&existing.id);
+            }
+            *existing = upload.clone();
+            self.by_upload.insert(upload.id.clone(), key);
+            if let Some(position) = self.order.iter().position(|candidate| *candidate == key) {
+                self.order.remove(position);
+            }
+            self.order.push_back(key);
+            return Ok(());
         }
-        self.order.push_back(key);
-        while self.entries.len() > MAX_CACHED_COMMENT_UPLOADS {
-            let Some(oldest) = self.order.pop_front() else {
+        self.ensure_capacity(&protected)?;
+        while self.entries.len() >= MAX_CACHED_COMMENT_UPLOADS {
+            let Some(candidate) = self.order.pop_front() else {
                 break;
             };
-            if let Some(removed) = self.entries.remove(&oldest) {
-                self.by_upload.remove(&removed.id);
+            let Some(entry) = self.entries.get(&candidate) else {
+                continue;
+            };
+            if protected(&entry.id) {
+                self.order.push_back(candidate);
+                continue;
             }
+            let removed = self.entries.remove(&candidate).expect("candidate exists");
+            self.by_upload.remove(&removed.id);
+            break;
         }
+        self.by_upload.insert(upload.id.clone(), key);
+        self.entries.insert(key, upload);
+        self.order.push_back(key);
+        Ok(())
     }
 
     fn remove_upload(&mut self, upload_id: &str) {
@@ -146,6 +177,7 @@ fn progress_comment_upload<A: RequestTransport>(
         }
     }
     if created.is_none() {
+        client.ensure_attachment_cache_capacity()?;
         let upload = client.create_file_upload_v2(&FileUploadInput {
             filename,
             content_type: None,
@@ -154,17 +186,20 @@ fn progress_comment_upload<A: RequestTransport>(
         })?;
         *created = Some(upload.clone());
         *state = CommentSubmissionState::UploadCreated;
-        client.comment_attachments.insert(cache_key, upload);
+        client.remember_comment_upload(cache_key, upload)?;
     }
     let mut upload = client.get_file_upload_v2(&created.as_ref().expect("created upload").id)?;
     *created = Some(upload.clone());
+    let send_path = format!("/api/v2/file_uploads/{}/send", upload.id);
+    let complete_path = format!("/api/v2/file_uploads/{}/complete", upload.id);
     if upload.status == UploadStatus::Pending {
         upload = client.send_file_upload_bytes_v2(&upload.id, bytes)?;
         *created = Some(upload.clone());
         *state = CommentSubmissionState::ContentSent;
-        client.comment_attachments.insert(cache_key, upload.clone());
+        client.remember_comment_upload_best_effort(cache_key, upload.clone());
     } else if upload.status == UploadStatus::Uploaded {
         *state = CommentSubmissionState::ContentSent;
+        client.reconcile_pending_binary_mutation(Method::Post, &send_path, bytes);
     }
     if upload.status != UploadStatus::Uploaded {
         return Err(ClientError::Encode(format!(
@@ -172,13 +207,24 @@ fn progress_comment_upload<A: RequestTransport>(
             upload.status
         )));
     }
+    if upload.completed {
+        client.reconcile_pending_mutation(Method::Post, &complete_path, None);
+        *created = Some(upload.clone());
+        *confirmed = Some(upload.clone());
+        *state = CommentSubmissionState::UploadCompleted;
+        client.remember_comment_upload_best_effort(cache_key, upload.clone());
+        return Ok((
+            AttachmentInput {
+                file_upload_id: upload.id.clone(),
+            },
+            upload,
+        ));
+    }
     let completed = client.complete_file_upload_v2(&upload.id)?;
     *created = Some(completed.clone());
     *confirmed = Some(completed.clone());
     *state = CommentSubmissionState::UploadCompleted;
-    client
-        .comment_attachments
-        .insert(cache_key, completed.clone());
+    client.remember_comment_upload_best_effort(cache_key, completed.clone());
     Ok((
         AttachmentInput {
             file_upload_id: completed.id.clone(),
@@ -215,6 +261,30 @@ pub fn upload_comment_attachment<A: RequestTransport>(
 }
 
 impl<A: RequestTransport> Client<A> {
+    fn ensure_attachment_cache_capacity(&self) -> Result<(), ClientError> {
+        let inner = &self.inner;
+        self.comment_attachments
+            .ensure_capacity(|upload_id| inner.has_pending_reference(upload_id))
+    }
+
+    fn remember_comment_upload(
+        &mut self,
+        key: [u8; 32],
+        upload: FileUpload,
+    ) -> Result<(), ClientError> {
+        let inner = &self.inner;
+        self.comment_attachments.insert(key, upload, |upload_id| {
+            inner.has_pending_reference(upload_id)
+        })
+    }
+
+    fn remember_comment_upload_best_effort(&mut self, key: [u8; 32], upload: FileUpload) {
+        let inner = &self.inner;
+        let _ = self.comment_attachments.insert(key, upload, |upload_id| {
+            inner.has_pending_reference(upload_id)
+        });
+    }
+
     fn comments_path(page: Option<&str>, block: Option<&str>) -> String {
         match (page, block) {
             (Some(page), _) => format!("/api/v2/comments?page={}", url_encode(page)),
@@ -315,27 +385,22 @@ impl<A: RequestTransport> Client<A> {
                 Some(upload.clone())
             } else {
                 let page_id = match &submission.input.parent {
-                    crate::model::ParentDto::Page { page_id } => Some(page_id.as_str()),
+                    crate::model::ParentDto::Page { page_id } => Some(page_id.clone()),
                     _ => None,
                 };
                 let (bytes, filename) = read_comment_attachment(path)?;
-                let cache_key = attachment_cache_key(page_id, filename.as_deref(), &bytes);
-                let mut created = submission.created_upload.clone();
-                let mut confirmed = submission.confirmed_upload.clone();
-                let mut state = submission.state;
+                let cache_key =
+                    attachment_cache_key(page_id.as_deref(), filename.as_deref(), &bytes);
                 let (attachment, upload) = progress_comment_upload(
                     self,
                     cache_key,
-                    &mut created,
-                    &mut confirmed,
-                    &mut state,
+                    &mut submission.created_upload,
+                    &mut submission.confirmed_upload,
+                    &mut submission.state,
                     &bytes,
                     filename,
-                    page_id,
+                    page_id.as_deref(),
                 )?;
-                submission.created_upload = created;
-                submission.confirmed_upload = confirmed;
-                submission.state = state;
                 input.attachments.push(attachment.clone());
                 submission.attachment = Some(attachment);
                 Some(upload)

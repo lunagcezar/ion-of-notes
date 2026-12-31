@@ -6446,6 +6446,7 @@ fn fresh_local_video_playback_does_not_panic_on_session_identity() {
         last_edited_time: "2026-12-20T00:00:00Z".into(),
         expiry_time: None,
         status: UploadStatus::Uploaded,
+        completed: true,
         filename: Some("probe.mp4".into()),
         content_type: Some("video/mp4".into()),
         content_length: Some(16),

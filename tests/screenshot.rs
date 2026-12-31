@@ -80,6 +80,7 @@ fn capture_native_desktop_visual_matrix() {
                     last_edited_time: "2026-12-19T00:00:00Z".into(),
                     expiry_time: None,
                     status: ion_of_notes::model::UploadStatus::Uploaded,
+                    completed: true,
                     filename: Some("Workspace tour.mp4".into()),
                     content_type: Some("video/mp4".into()),
                     content_length: Some(1_200_000),

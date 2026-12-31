@@ -1516,3 +1516,4 @@ versions from the same read transaction.
 - Spec 749. Use explicit operation slots and key-matched pending completion, retain uploads referenced by pending comments, resume send/complete upload stages, and synchronize bounded attachment-cache indices (R26-03/04/05/06/07).
 - Spec 750. Record the R26 disposition ledger for specs 0748-0749 and final verification/deferred scope (R26 traceability).
 - Spec 751. Centralize ordinary write admission so full/collaboration/desktop snapshot writes fail closed during recovery, validate desktop snapshot source revisions, and remove blocking diagnostic reads from timeout recovery (R27-01/02/03).
+- Spec 752. Preserve multi-field pending intents, protect referenced uploads under cache pressure, persist submission stage progress, reconcile intermediate upload intents and make completed uploads/comments idempotent (R27-04/05/06/07/08).

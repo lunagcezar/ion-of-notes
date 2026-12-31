@@ -37,6 +37,10 @@ pub struct FileUpload {
     #[serde(default)]
     pub expiry_time: Option<String>,
     pub status: UploadStatus,
+    /// Whether `/complete` finalized this upload. Send-only uploads stay false
+    /// so retries can distinguish content-sent from completed (spec 0761).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub completed: bool,
     #[serde(default)]
     pub filename: Option<String>,
     #[serde(default)]
@@ -53,6 +57,10 @@ pub struct FileUpload {
     /// Page the upload belongs to; `None` means a workspace-level upload.
     #[serde(default)]
     pub page_id: Option<String>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]

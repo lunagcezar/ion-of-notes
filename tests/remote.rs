@@ -2421,6 +2421,341 @@ fn new_comment_state_intent_after_a_completed_change_uses_a_fresh_identity() {
     );
 }
 
+#[test]
+fn multi_field_comment_state_retry_preserves_composite_intent() {
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct LoseFirstCompositeState {
+        inner: WorkspaceServer,
+        lose_next: bool,
+    }
+
+    impl RequestTransport for LoseFirstCompositeState {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let response = self.inner.handle(request);
+            if self.lose_next
+                && request.method == Method::Patch
+                && request.path.ends_with("/state")
+                && request.body.as_deref().is_some_and(|body| {
+                    body.contains("\"read\":true") && body.contains("thumbs_up")
+                })
+                && (200..300).contains(&response.status)
+            {
+                self.lose_next = false;
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated lost composite state response".into(),
+                    request_id: None,
+                };
+            }
+            response
+        }
+    }
+
+    let mut client = Client::new(LoseFirstCompositeState {
+        inner: WorkspaceServer::new(Workspace::seed("multi-field-intent")),
+        lose_next: true,
+    });
+    let comment = client
+        .create_comment_v2(&CommentInput {
+            parent: ParentDto::Page {
+                page_id: "p-home".into(),
+            },
+            discussion_id: None,
+            property_id: None,
+            anchor: None,
+            rich_text: vec![RichText::text("Composite target")],
+            attachments: Vec::new(),
+            display_name: None,
+        })
+        .expect("comment");
+    let composite = CommentStateInput {
+        read: Some(true),
+        reaction: Some(CommentReactionToggle {
+            emoji: "thumbs_up".into(),
+        }),
+        ..CommentStateInput::default()
+    };
+    assert!(
+        client
+            .update_comment_state_v2(&comment.id, &composite)
+            .is_err()
+    );
+    client
+        .update_comment_state_v2(
+            &comment.id,
+            &CommentStateInput {
+                read: Some(false),
+                ..CommentStateInput::default()
+            },
+        )
+        .expect("read false update");
+    client
+        .update_comment_state_v2(&comment.id, &composite)
+        .expect("composite retry must replay");
+    let state = client.get_comment_v2(&comment.id).expect("comment state");
+    assert_eq!(state.reactions.len(), 1);
+    assert!(!state.read);
+}
+
+#[test]
+fn protected_attachment_cache_entries_survive_capacity_pressure() {
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct TruncateFirstProtectedComment {
+        inner: WorkspaceServer,
+        truncate_next: bool,
+    }
+
+    impl RequestTransport for TruncateFirstProtectedComment {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.truncate_next
+                && request.method == Method::Post
+                && request.path == "/api/v2/comments"
+                && (200..300).contains(&response.status)
+            {
+                self.truncate_next = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    let directory = common::temp_dir("protected-upload-cache");
+    let protected_file = directory.join("protected.txt");
+    std::fs::write(&protected_file, b"protected attachment").unwrap();
+    let mut server = WorkspaceServer::new(Workspace::seed("protected-upload-cache"));
+    server.use_uploads_dir(directory.join("uploads"));
+    server.configure_rate_limits(100_000, 100_000, Duration::from_secs(60));
+    let mut client = Client::new(TruncateFirstProtectedComment {
+        inner: server,
+        truncate_next: true,
+    });
+    let mut input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Protected comment")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let (attachment, upload) = ion_of_notes::client::upload_comment_attachment(
+        &mut client,
+        &protected_file,
+        Some("p-home"),
+    )
+    .expect("protected upload");
+    input.attachments.push(attachment);
+    assert!(client.create_comment_v2(&input).is_err());
+    assert!(client.has_pending_reference(&upload.id));
+
+    for index in 0..256 {
+        let path = directory.join(format!("pressure-{index}.txt"));
+        std::fs::write(&path, format!("pressure attachment {index}")).unwrap();
+        ion_of_notes::client::upload_comment_attachment(&mut client, &path, Some("p-home"))
+            .expect("pressure upload");
+    }
+    input.attachments.clear();
+    let (attachment_retry, upload_retry) = ion_of_notes::client::upload_comment_attachment(
+        &mut client,
+        &protected_file,
+        Some("p-home"),
+    )
+    .expect("protected upload still cached");
+    assert_eq!(upload_retry.id, upload.id);
+    input.attachments.push(attachment_retry);
+    client
+        .create_comment_v2(&input)
+        .expect("protected comment retry");
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Protected comment"))
+            .count(),
+        1
+    );
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn reconstructed_client_resumes_submission_and_releases_intermediate_intents() {
+    use ion_of_notes::client::CommentSubmission;
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+    use std::time::Duration;
+
+    struct LoseFirstSend {
+        inner: WorkspaceServer,
+        lose_next: bool,
+    }
+
+    impl RequestTransport for LoseFirstSend {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.lose_next
+                && request.method == Method::Post
+                && request.path.ends_with("/send")
+                && (200..300).contains(&response.status)
+            {
+                self.lose_next = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    for limited in [false, true] {
+        let directory = common::temp_dir(&format!("reconstructed-submission-{limited}"));
+        let attachment = directory.join("attachment.txt");
+        std::fs::write(&attachment, format!("reconstructed bytes {limited}")).unwrap();
+        let mut server = WorkspaceServer::new(Workspace::seed("reconstructed-submission"));
+        server.use_uploads_dir(directory.join("uploads"));
+        let mut client = Client::new(LoseFirstSend {
+            inner: server,
+            lose_next: true,
+        });
+        if limited {
+            client.configure_pending_mutations(1, 4096, Duration::from_secs(60));
+        }
+        let input = CommentInput {
+            parent: ParentDto::Page {
+                page_id: "p-home".into(),
+            },
+            discussion_id: None,
+            property_id: None,
+            anchor: None,
+            rich_text: vec![RichText::text("Reconstructed comment")],
+            attachments: Vec::new(),
+            display_name: None,
+        };
+        let mut submission = CommentSubmission::new(input, Some(attachment));
+        assert!(matches!(
+            client.submit_comment_submission(&mut submission),
+            Err(ClientError::Decode(_))
+        ));
+        assert!(
+            submission.created_upload.is_some(),
+            "intermediate upload id must survive the failed transition"
+        );
+        assert_ne!(
+            submission.state,
+            ion_of_notes::client::CommentSubmissionState::Prepared
+        );
+        if limited {
+            assert_eq!(client.pending_mutation_stats().entries, 1);
+        }
+        let transport = client.into_inner();
+        let mut reconstructed = Client::new(LoseFirstSend {
+            inner: transport.inner,
+            lose_next: false,
+        });
+        let (comment, upload) = reconstructed
+            .submit_comment_submission(&mut submission)
+            .expect("reconstructed client resumes submission");
+        assert_eq!(comment.rich_text[0].plain_text(), "Reconstructed comment");
+        assert_eq!(
+            upload.expect("upload").id,
+            submission.created_upload.unwrap().id
+        );
+        let uploads = reconstructed.list_file_uploads_v2().expect("uploads");
+        assert_eq!(uploads.len(), 1, "reconstruction must not duplicate upload");
+        assert_eq!(
+            reconstructed.pending_mutation_stats().entries,
+            0,
+            "reconciled intermediate upload intent must be released"
+        );
+        let _ = std::fs::remove_dir_all(directory);
+    }
+}
+
+#[test]
+fn confirmed_comment_retry_does_not_complete_upload_again() {
+    use ion_of_notes::client::CommentSubmission;
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct TruncateFirstCommentOnly {
+        inner: WorkspaceServer,
+        truncate_next: bool,
+    }
+
+    impl RequestTransport for TruncateFirstCommentOnly {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.truncate_next
+                && request.method == Method::Post
+                && request.path == "/api/v2/comments"
+                && (200..300).contains(&response.status)
+            {
+                self.truncate_next = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    let directory = common::temp_dir("idempotent-upload-complete");
+    let attachment = directory.join("attachment.txt");
+    std::fs::write(&attachment, b"already completed upload").unwrap();
+    let mut server = WorkspaceServer::new(Workspace::seed("idempotent-upload-complete"));
+    server.use_uploads_dir(directory.join("uploads"));
+    let mut client = Client::new(TruncateFirstCommentOnly {
+        inner: server,
+        truncate_next: true,
+    });
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Completed upload retry")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let mut submission = CommentSubmission::new(input, Some(attachment));
+    assert!(matches!(
+        client.submit_comment_submission(&mut submission),
+        Err(ClientError::Decode(_))
+    ));
+    let version_before = client.workspace_v2().expect("workspace").version;
+    client
+        .submit_comment_submission(&mut submission)
+        .expect("comment retry");
+    let version_after = client.workspace_v2().expect("workspace").version;
+    assert_eq!(
+        version_before, version_after,
+        "confirmed comment retry must not complete the upload or bump the workspace revision"
+    );
+    let upload = submission.confirmed_upload.expect("confirmed upload");
+    let upload_version_before = client.workspace_v2().expect("workspace").version;
+    let repeated = client
+        .complete_file_upload_v2(&upload.id)
+        .expect("repeated complete is idempotent");
+    assert!(repeated.completed);
+    let upload_version_after = client.workspace_v2().expect("workspace").version;
+    assert_eq!(
+        upload_version_before, upload_version_after,
+        "repeated upload completion must not produce a new revision"
+    );
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("comments");
+    assert_eq!(comments.len(), 1);
+    let uploads = client.list_file_uploads_v2().expect("uploads");
+    assert_eq!(uploads.len(), 1);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn websocket_uses_the_shared_failover_endpoint_pool() {
     let workspace = Workspace::seed("failover-websocket");

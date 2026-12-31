@@ -155,6 +155,7 @@ impl WorkspaceServer {
                     jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1),
                 )),
                 status: UploadStatus::Pending,
+                completed: false,
                 filename: input.filename,
                 content_type: input.content_type,
                 content_length: input.content_length,
@@ -284,6 +285,7 @@ impl WorkspaceServer {
                         ));
                     };
                     upload.status = UploadStatus::Uploaded;
+                    upload.completed = false;
                     upload.content_length = Some(length);
                     upload.upload_url = None;
                     upload.expiry_time = None;
@@ -348,6 +350,10 @@ impl WorkspaceServer {
                         None,
                     ));
                 }
+                if existing.completed {
+                    self.prepare_mutation_response(200, &existing);
+                    return ok(json(200, Envelope::ok(existing)));
+                }
                 let Some(stored) = self.upload_content_len(&existing.id) else {
                     return fail(v2_error(
                         400,
@@ -382,6 +388,7 @@ impl WorkspaceServer {
                         ));
                     };
                     upload.status = UploadStatus::Uploaded;
+                    upload.completed = true;
                     upload.upload_url = None;
                     upload.complete_url = None;
                     upload.expiry_time = None;
