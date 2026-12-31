@@ -8,7 +8,7 @@ See [current open findings](#current-open-findings) for the current status. Earl
 
 ## Current open findings
 
-The nine R22 findings are tracked in the [R22 disposition](#r22-disposition).
+The nine R24 findings are tracked in the [R24 disposition](#r24-disposition); earlier rounds remain in their dated dispositions below.
 **E2EE production status (spec 0670, clarified by spec 0691):** E2EE is
 supported for production use by project decision with the README production
 disclaimer and no absolute security guarantee; independent third-party
@@ -770,3 +770,17 @@ specs are implemented sequentially with one local commit per spec.
 | R23-05 HTTP 410 lacks client reconciliation and typed durable responses | [0728](../spec/spec-0728-typed-client-mutation-outcomes.md) | Fixed | Typed `CommittedWithoutResponse`, pending idempotency-key reuse, prepared typed responses for comments/blocks/uploads/pages/media/MLS and comment 410 reconciliation |
 | R23-06 fallback publisher leaves mixed distribution after abrupt exit | [0729](../spec/spec-0729-recoverable-fallback-publication.md) | Fixed | Journaled fallback generations recover/roll forward or back on next startup; abrupt-exit fixture exits 74 and recovery verifies V2 pair |
 | R23-07 conflict copy offered without content key | [0730](../spec/spec-0730-mls-aware-conflict-copy-capability.md) | Fixed | Explicit `can_save_as_private_copy` capability gates accessibility projection/action and graphical copy creation |
+
+## R24 disposition (specs 0731–0739)
+
+| Finding | Spec | Status | Evidence |
+| --- | --- | --- | --- |
+| R24-01 rollback then reload failure duplicates persisted state | [0731](../spec/spec-0731-fail-closed-persistence-recovery.md) | Fixed | Failed async recovery restores the durable baseline, blocks mutations until coherent workspace/collab reload and worker confirmation, and validates identity/revisions |
+| R24-02 rejected async mutations publish realtime effects | [0732](../spec/spec-0732-deferred-publication-until-durable.md) | Fixed | Realtime/CRDT/snapshot/comment/webhook effects are deferred until flush acknowledgement and discarded on rejection |
+| R24-03 client drops identity before typed response decoding | [0733](../spec/spec-0733-decode-before-acknowledging-mutations.md) | Fixed | Pending intent completes only after valid typed decoding; corrupt/empty 2xx bodies preserve the key and retry replays |
+| R24-04 comment recovery can return another identical comment | [0734](../spec/spec-0734-resource-bound-mutation-recovery.md) | Fixed | Outcomes record resource kind/id/revision, 410 exposes it, recovery fetches by id and legacy ambiguous outcomes stay errors |
+| R24-05 reconciled intent remains pending forever | [0735](../spec/spec-0735-complete-reconciled-intent.md) | Fixed | Successful resource reconciliation completes the pending intent so a later identical submission creates a distinct resource |
+| R24-06 different binary uploads reuse one identity | [0736](../spec/spec-0736-binary-aware-mutation-identity.md) | Fixed | Pending identity hashes method/path/raw bytes/session context; video and file upload builders include bytes before identity assignment |
+| R24-07 interrupted fallback recovery can remove both public paths | [0737](../spec/spec-0737-idempotent-fallback-publication-recovery.md) | Fixed | Per-artifact roll-forward/rollback with synced journal preserves a verified pair across package/archive backup and install interruptions and repeated recovery |
+| R24-08 accessible comparison omits remote content | [0738](../spec/spec-0738-accessible-conflict-comparison.md) | Fixed | Shared comparison projection exposes local/remote titles, block contents and differences to graphical preview and AccessKit nodes |
+| R24-09 pending client identities retain payloads without bounds | [0739](../spec/spec-0739-bounded-pending-mutation-storage.md) | Fixed | Digest-keyed store enforces entry/byte/TTL budgets, fails closed at capacity, removes completed intents and exposes metrics |

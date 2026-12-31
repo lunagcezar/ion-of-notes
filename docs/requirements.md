@@ -1504,3 +1504,4 @@ versions from the same read transaction.
 - Spec 737. Make fallback package publication recovery idempotent per public artifact across backup/install interruptions and repeated recovery, preserving a verified pair (R24-07).
 - Spec 738. Project encrypted conflict comparison titles, block contents and differences into the shared graphical/accessibility comparison surface (R24-08).
 - Spec 739. Bound pending client mutation identities by digest-only entry/byte budgets and retention, fail closed at capacity, expose stats and remove completed/expired intents (R24-09).
+- Spec 740. Record the R24 disposition ledger and repair stale specification references and packaging recovery documentation (R24 traceability).

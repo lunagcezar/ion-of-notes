@@ -63,8 +63,10 @@ impl TextEdit {
     }
 
     /// Derive character edits between two strings. A bounded Myers search
-    /// preserves unchanged middle runs in ordinary edits (spec 0701). Changes
-    /// outside the search budget replace the changed interval in one edit.
+    /// preserves unchanged middle runs in ordinary edits (specs 0701 and
+    /// 0714). Changes outside the search budget recursively preserve the
+    /// longest unchanged internal anchors before replacing unmatched regions
+    /// (spec 0727).
     pub fn diff_between(old: &str, new: &str) -> Vec<Self> {
         let Some(replacement) = Self::between(old, new) else {
             return Vec::new();
@@ -149,7 +151,7 @@ const MAX_ANCHORS: usize = 64;
 /// Trim common edges and recursively preserve the longest unchanged internal
 /// substring before replacing only unmatched regions. This keeps unchanged
 /// CRDT item identities for large prefix/suffix edits without increasing the
-/// bounded Myers trace (spec 0732).
+/// bounded Myers trace (spec 0727).
 fn anchor_diff(
     old: &[char],
     new: &[char],

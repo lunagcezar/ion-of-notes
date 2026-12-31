@@ -100,7 +100,9 @@ zip archive is copied into `dist/`.
   APK from the output directory without deleting it first. The non-POSIX
   fallback stages a verified generation and journals public-path moves so the
   next publisher startup completes or rolls back an interrupted publication
-  (spec 0729).
+  (spec 0729). Recovery reconciles each artifact independently, keeps an
+  already verified pair and never deletes a public original without a backup;
+  repeated recovery is idempotent (spec 0737).
 - Packages carry both the client and server artifacts in one directory and
   manifest; `scripts/package_manifest.py` writes `manifest.json` and
   `SHA256SUMS` and records platform, target triple, profile, version, source

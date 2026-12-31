@@ -385,7 +385,7 @@ impl Block {
     }
 
     /// Whether the simplified plain-text editor can safely edit this block
-    /// without discarding rich-text structure or formatting (spec 0728).
+    /// without discarding rich-text structure or formatting (spec 0726).
     pub fn supports_plain_text_editing(&self) -> bool {
         if self.kind == BlockKind::Divider || !BlockKind::all().contains(&self.kind) {
             return false;
