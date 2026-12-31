@@ -258,9 +258,11 @@ impl<A: RequestTransport> Client<A> {
             return Ok(());
         }
         let fingerprint = Self::mutation_fingerprint(request);
-        let key = self
-            .pending_mutations
-            .key_for(fingerprint, std::time::Instant::now())?;
+        let key = self.pending_mutations.key_for(
+            fingerprint,
+            &request.path,
+            std::time::Instant::now(),
+        )?;
         request.headers.insert(IDEMPOTENCY_HEADER.to_string(), key);
         Ok(())
     }
@@ -342,13 +344,40 @@ impl<A: RequestTransport> Client<A> {
     }
 
     /// Mark one pending mutation intent complete once its typed result was
-    /// consumed or reconciled (specs 0733 and 0735).
+    /// consumed or reconciled (specs 0733, 0735 and 0743). A successful
+    /// resource-scoped mutation supersedes older uncertain intents on the same
+    /// path so a later identical request is a new intent.
     pub fn complete_pending_mutation(&mut self, request: &ApiRequest) {
         if request.method == Method::Get {
             return;
         }
         let fingerprint = Self::mutation_fingerprint(request);
-        self.pending_mutations.remove(&fingerprint);
+        let invalidate = Self::invalidates_same_resource_path(request.method, &request.path);
+        self.pending_mutations
+            .complete(&fingerprint, &request.path, invalidate);
+    }
+
+    fn invalidates_same_resource_path(method: Method, path: &str) -> bool {
+        if method != Method::Post {
+            return true;
+        }
+        let path = path.split('?').next().unwrap_or(path).trim_end_matches('/');
+        !matches!(
+            path,
+            "/api/v2/pages"
+                | "/api/v2/comments"
+                | "/api/v2/file_uploads"
+                | "/api/v2/databases"
+                | "/api/v2/data_sources"
+                | "/api/v2/views"
+                | "/api/v2/webhooks"
+                | "/api/v2/templates"
+                | "/api/v2/members"
+                | "/api/v2/media"
+                | "/api/v2/media/video"
+                | "/api/v2/e2ee/devices"
+                | "/api/v2/e2ee/verifications"
+        )
     }
 
     pub fn paged_path(path: &str, page_size: u16, cursor: Option<&str>) -> String {

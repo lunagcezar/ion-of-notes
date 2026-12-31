@@ -1507,3 +1507,4 @@ versions from the same read transaction.
 - Spec 740. Record the R24 disposition ledger and repair stale specification references and packaging recovery documentation (R24 traceability).
 - Spec 741. Reconcile an uncertain asynchronous commit against a matching durable outcome and revisions, publish deferred effects and unblock same-key replay without restart; reject unexplained ahead revisions (R25-01).
 - Spec 742. Validate upload creation before maintenance, commit expired-upload pruning and creation atomically in one workspace write, and record the request outcome only with the created upload (R25-02).
+- Spec 743. Track pending identities by resource path and supersede older uncertain intents after an intervening successful resource mutation, so later identical content is a new operation (R25-04).

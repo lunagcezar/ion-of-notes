@@ -1826,6 +1826,85 @@ fn reconciled_comment_completes_its_intent_before_a_new_identical_submission() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn new_comment_state_intent_after_a_completed_change_uses_a_fresh_identity() {
+    use ion_of_notes::model::CommentStateInput;
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct LoseFirstStateResponse {
+        inner: WorkspaceServer,
+        lose_next: bool,
+    }
+
+    impl RequestTransport for LoseFirstStateResponse {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let response = self.inner.handle(request);
+            if self.lose_next
+                && request.method == Method::Patch
+                && request.path.ends_with("/state")
+                && response.status == 200
+            {
+                self.lose_next = false;
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated lost state response".into(),
+                    request_id: None,
+                };
+            }
+            response
+        }
+    }
+
+    let mut client = Client::new(LoseFirstStateResponse {
+        inner: WorkspaceServer::new(Workspace::seed("state-intent-lifecycle")),
+        lose_next: true,
+    });
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Lifecycle comment")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let comment = client.create_comment_v2(&input).expect("create comment");
+    let resolve = CommentStateInput {
+        resolved: Some(true),
+        ..Default::default()
+    };
+    assert!(
+        client
+            .update_comment_state_v2(&comment.id, &resolve)
+            .is_err()
+    );
+    let resolved = client.get_comment_v2(&comment.id).expect("read resolved");
+    assert!(resolved.resolved);
+
+    let reopen = CommentStateInput {
+        resolved: Some(false),
+        ..Default::default()
+    };
+    let reopened = client
+        .update_comment_state_v2(&comment.id, &reopen)
+        .expect("reopen comment");
+    assert!(!reopened.resolved);
+
+    let resolved_again = client
+        .update_comment_state_v2(&comment.id, &resolve)
+        .expect("resolve again with a new intent");
+    assert!(resolved_again.resolved);
+    let server_state = client
+        .get_comment_v2(&comment.id)
+        .expect("read server state");
+    assert!(
+        server_state.resolved,
+        "a new resolve intent after reopen must execute instead of replaying the old response"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn websocket_uses_the_shared_failover_endpoint_pool() {
     let workspace = Workspace::seed("failover-websocket");
