@@ -97,7 +97,7 @@ pub(crate) type FlushResult = std::io::Result<Option<DurableRevision>>;
 
 enum DurableReload {
     RolledBack,
-    CommitConfirmed(ClusterMutationOutcome),
+    CommitConfirmed(Box<ClusterMutationOutcome>),
 }
 
 const PERSIST_QUEUE_CAPACITY: usize = 64;
@@ -908,7 +908,7 @@ impl WorkspaceServer {
                 self.set_persistence_health(PersistenceHealth::Healthy);
                 self.finish_pending_recovery(true);
                 self.crdt.reset_all();
-                Ok(Some(outcome))
+                Ok(Some(*outcome))
             }
             Ok(DurableReload::RolledBack) => {
                 self.finish_pending_recovery(false);
@@ -1031,7 +1031,7 @@ impl WorkspaceServer {
             self.workspace = workspace;
             self.collab = collab;
             self.remember_persisted_workspace();
-            return Ok(DurableReload::CommitConfirmed(outcome));
+            return Ok(DurableReload::CommitConfirmed(Box::new(outcome)));
         }
         if let Some(recovery) = &self.runtime.persistence_recovery
             && (workspace.version < recovery.baseline_workspace_version

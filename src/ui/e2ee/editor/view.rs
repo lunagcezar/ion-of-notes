@@ -139,12 +139,10 @@ impl Editor {
                     }
                     let conflicted = self.has_conflict();
                     let now = ui.input(|input| input.time);
-                    if !conflicted {
-                        if self.conflict_compare || self.confirm_reload {
-                            self.conflict_compare = false;
-                            self.confirm_reload = false;
-                            self.invalidate_conflict_comparison();
-                        }
+                    if !conflicted && (self.conflict_compare || self.confirm_reload) {
+                        self.conflict_compare = false;
+                        self.confirm_reload = false;
+                        self.invalidate_conflict_comparison();
                     }
                     if conflicted && self.job.is_none() && self.entry().is_some() {
                         ui.heading(ui_text("Resolve encrypted page conflict"));
