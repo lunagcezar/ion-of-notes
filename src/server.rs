@@ -334,7 +334,7 @@ pub struct WorkspaceServer {
 }
 
 mod persistence;
-pub use persistence::DurableRevision;
+pub use persistence::{DurableRevision, PersistenceHealth};
 use persistence::Persistence;
 
 /// Per-process connections, request metrics and operational limits.
@@ -876,6 +876,7 @@ impl WorkspaceServer {
                 snapshot_store: None,
                 cluster_documents: None,
                 async_writer: None,
+                health: std::sync::atomic::AtomicU8::new(persistence::PersistenceHealth::Healthy as u8),
             },
             auth: services::AuthService::new(Box::new(auth_store)),
             runtime: Runtime {

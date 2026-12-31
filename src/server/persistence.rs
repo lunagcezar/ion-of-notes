@@ -3,7 +3,7 @@
 use std::io;
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, AtomicUsize, Ordering},
+    atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering},
     mpsc::{self, SyncSender},
 };
 use std::{thread, time::Duration};
@@ -43,6 +43,27 @@ impl PendingMutation {
     }
 }
 
+/// Persistence state visible to request admission. Once a failed write may
+/// have left memory ahead of storage, mutations stay blocked until a coherent
+/// reload and worker acknowledgement confirm the durable snapshot (spec 0731).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PersistenceHealth {
+    Healthy = 0,
+    ReloadRequired = 1,
+    RecoveryFailed = 2,
+}
+
+impl PersistenceHealth {
+    fn from_u8(value: u8) -> Self {
+        match value {
+            0 => Self::Healthy,
+            1 => Self::ReloadRequired,
+            _ => Self::RecoveryFailed,
+        }
+    }
+}
+
 /// The injected workspace and collaboration persistence ports.
 pub(super) struct Persistence {
     pub(super) workspace_store: Arc<dyn WorkspaceStore>,
@@ -50,6 +71,7 @@ pub(super) struct Persistence {
     pub(super) snapshot_store: Option<Arc<dyn crate::store::SnapshotStore>>,
     pub(super) cluster_documents: Option<Arc<dyn ClusterDocumentStore>>,
     pub(super) async_writer: Option<AsyncPersist>,
+    pub(super) health: AtomicU8,
 }
 
 /// Shared store handles moved into the background persistence worker.
@@ -74,6 +96,10 @@ enum PersistJob {
     Write(Box<PersistWrite>, Option<SyncSender<std::io::Result<()>>>),
     Collaboration(Box<CollabState>, SyncSender<io::Result<()>>),
     Flush(SyncSender<FlushResult>),
+    RecoveryConfirmed {
+        workspace_version: u64,
+        ack: SyncSender<io::Result<()>>,
+    },
 }
 
 struct PersistWrite {
@@ -254,6 +280,15 @@ impl WorkspaceServer {
                         };
                         let _ = ack.send(result);
                     }
+                    PersistJob::RecoveryConfirmed {
+                        workspace_version,
+                        ack,
+                    } => {
+                        failure = None;
+                        worker_failed.store(false, Ordering::SeqCst);
+                        durable = Some(DurableRevision { workspace_version });
+                        let _ = ack.send(Ok(()));
+                    }
                 }
             }
         });
@@ -266,16 +301,43 @@ impl WorkspaceServer {
         });
     }
 
-    /// Clear a previous background failure with a full snapshot before a new
-    /// keyed mutation is admitted (spec 0724).
+    /// Return the current persistence health (spec 0731).
+    pub fn persistence_health(&self) -> PersistenceHealth {
+        PersistenceHealth::from_u8(self.persistence.health.load(Ordering::SeqCst))
+    }
+
+    fn set_persistence_health(&self, health: PersistenceHealth) {
+        self.persistence.health.store(health as u8, Ordering::SeqCst);
+    }
+
+    /// Fail closed while a previous failure awaits a coherent durable reload.
+    pub(super) fn ensure_persistence_ready(&mut self) -> io::Result<()> {
+        if self.persistence_health() == PersistenceHealth::Healthy {
+            return Ok(());
+        }
+        self.recover_failed_async_mutation()
+    }
+
+    /// Confirm prior writes and clear a previous background failure only from
+    /// a durable snapshot that was actually reloaded (specs 0724 and 0731).
     pub(super) fn prepare_keyed_mutation(&mut self) -> io::Result<()> {
+        self.ensure_persistence_ready()?;
         let Some(writer) = &self.persistence.async_writer else {
             return Ok(());
         };
-        if !writer.failed.load(Ordering::SeqCst) {
-            return Ok(());
+        if writer.failed.load(Ordering::SeqCst) {
+            self.recover_failed_async_mutation()?;
+            return Err(io::Error::other(
+                "the previous background write failed and was recovered",
+            ));
         }
-        self.persist()
+        match self.flush_persistence() {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                let _ = self.recover_failed_async_mutation();
+                Err(error)
+            }
+        }
     }
 
     /// Confirm writes ahead of this barrier. Returns no revision if the worker
@@ -771,12 +833,99 @@ impl WorkspaceServer {
         }
     }
 
-    /// Restore the last durable state after a keyed async mutation failed and
-    /// clear the worker's failure latch with a full snapshot of that state.
-    pub(super) fn recover_failed_async_mutation(&mut self) {
-        self.reload_after_failure();
+    /// Reload a coherent durable snapshot immediately after a failed async
+    /// mutation. The worker failure remains observable until the next request
+    /// completes the full recovery acknowledgement (spec 0731).
+    pub(super) fn reload_failed_async_mutation(&mut self) -> io::Result<()> {
+        self.set_persistence_health(PersistenceHealth::ReloadRequired);
+        if let Err(error) = self.reload_durable_state() {
+            self.crdt.reset_all();
+            self.set_persistence_health(PersistenceHealth::RecoveryFailed);
+            tracing::warn!(%error, "durable persistence recovery failed; mutations remain closed");
+            return Err(error);
+        }
+        self.crdt.reset_all();
+        Ok(())
+    }
+
+    /// Restore a coherent durable snapshot after an async mutation failed.
+    /// No mutation is admitted again until both workspace and collaboration
+    /// reload succeeded and the worker acknowledged that durable baseline.
+    pub(super) fn recover_failed_async_mutation(&mut self) -> io::Result<()> {
+        self.set_persistence_health(PersistenceHealth::ReloadRequired);
+        if let Err(error) = self.reload_durable_state() {
+            self.crdt.reset_all();
+            self.set_persistence_health(PersistenceHealth::RecoveryFailed);
+            tracing::warn!(%error, "durable persistence recovery failed; mutations remain closed");
+            return Err(error);
+        }
+        if let Err(error) = self.confirm_async_recovery() {
+            self.crdt.reset_all();
+            self.set_persistence_health(PersistenceHealth::RecoveryFailed);
+            tracing::warn!(%error, "persistence worker recovery acknowledgement failed");
+            return Err(error);
+        }
+        self.set_persistence_health(PersistenceHealth::Healthy);
         self.crdt.reset_all();
         self.publish_snapshot();
+        Ok(())
+    }
+
+    fn confirm_async_recovery(&self) -> io::Result<()> {
+        let Some(writer) = &self.persistence.async_writer else {
+            return Ok(());
+        };
+        let (ack, wait) = mpsc::sync_channel(1);
+        writer.send(PersistJob::RecoveryConfirmed {
+            workspace_version: self.workspace.version,
+            ack,
+        })?;
+        wait.recv().map_err(|_| persistence_worker_stopped())??;
+        Ok(())
+    }
+
+    fn reload_durable_state(&mut self) -> io::Result<()> {
+        self.require_cluster_recovery();
+        if self.cluster.is_some() {
+            return self
+                .sync_cluster_state()
+                .map_err(|error| io::Error::other(error.to_string()));
+        }
+        let expected_workspace = self.workspace.settings.id.clone();
+        let maximum_workspace_version = self.workspace.version;
+        let maximum_collab_version = self.collab.version;
+        let workspace = self
+            .persistence
+            .workspace_store
+            .load()?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "durable workspace is unavailable"))?;
+        if workspace.settings.id != expected_workspace {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "reloaded workspace belongs to a different workspace",
+            ));
+        }
+        if workspace.version > maximum_workspace_version {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "reloaded workspace revision is ahead of the failed mutation",
+            ));
+        }
+        let collab = self
+            .persistence
+            .collab_store
+            .load()?
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "durable collaboration is unavailable"))?;
+        if collab.version > maximum_collab_version {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "reloaded collaboration revision is ahead of the failed mutation",
+            ));
+        }
+        self.workspace = workspace;
+        self.collab = collab;
+        self.remember_persisted_workspace();
+        Ok(())
     }
 
     /// Reload the durable snapshots after a failed write, when the adapters

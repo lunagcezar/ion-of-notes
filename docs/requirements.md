@@ -1494,3 +1494,5 @@ versions from the same read transaction.
 - Spec 729. Make fallback package publication journaled and recoverable across abrupt termination (R23-06).
 
 - Spec 730. Gate conflict Save draft as new page on an explicit private-copy capability requiring the workspace content key (R23-07).
+
+- Spec 731. Fail closed after a failed asynchronous mutation until workspace and collaboration reload coherently and the worker confirms the durable baseline (R24-01).

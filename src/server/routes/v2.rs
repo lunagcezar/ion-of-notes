@@ -212,6 +212,16 @@ impl WorkspaceServer {
         self.set_actor(&connection.member_id);
         pipeline::check_runtime(self, &connection, request, path, request_id, rate_charged)?;
         pipeline::check_capability(&connection, request, path, request_id)?;
+        self.ensure_persistence_ready().map_err(|error| {
+            tracing::warn!(%error, "persistence recovery is incomplete");
+            v2_error(
+                503,
+                CODE_SERVICE_UNAVAILABLE,
+                "The workspace could not be recovered from durable storage.",
+                request_id,
+                None,
+            )
+        })?;
         let identity = self.v2_mutation_identity(request, path, &connection, request_id)?;
         if let Some(identity) = &identity {
             self.prepare_keyed_mutation().map_err(|error| {
@@ -252,6 +262,8 @@ impl WorkspaceServer {
         let created_at = identity
             .as_ref()
             .map_or(0, |_| crate::server::unix_seconds());
+        let baseline = (identity.is_some() && self.persistence.async_writer.is_some())
+            .then(|| (self.workspace.clone(), self.collab.clone()));
         let response = self.with_cluster_mutation(identity.clone(), created_at, |server| {
             server.dispatch_v2_resource(request, path, query, request_id, connection)
         })?;
@@ -262,7 +274,12 @@ impl WorkspaceServer {
                 && let Err(error) = self.flush_persistence()
             {
                 tracing::warn!(%error, "async keyed mutation persistence failed");
-                self.recover_failed_async_mutation();
+                if let Some((workspace, collab)) = baseline {
+                    self.workspace = workspace;
+                    self.collab = collab;
+                    self.remember_persisted_workspace();
+                }
+                let _ = self.reload_failed_async_mutation();
                 return Err(v2_error(
                     503,
                     CODE_SERVICE_UNAVAILABLE,

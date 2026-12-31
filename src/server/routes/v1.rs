@@ -32,6 +32,9 @@ impl WorkspaceServer {
             }
         };
         self.set_actor(&connection.member_id);
+        if let Err(error) = self.ensure_persistence_ready() {
+            return server_error(&error.to_string());
+        }
         if self.workspace.settings.content_mode == crate::model::WorkspaceContentMode::E2ee
             && (matches!(
                 path,

@@ -374,6 +374,265 @@ fn async_keyed_mutation_does_not_publish_a_receipt_before_durable_commit() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[derive(Clone)]
+struct FlakyLoadStore {
+    inner: SqliteStore,
+    fail_workspace_loads: Arc<std::sync::atomic::AtomicUsize>,
+    fail_collab_loads: Arc<std::sync::atomic::AtomicUsize>,
+    empty_workspace_loads: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl WorkspaceStore for FlakyLoadStore {
+    fn persist(&self, workspace: &Workspace) -> io::Result<()> {
+        WorkspaceStore::persist(&self.inner, workspace)
+    }
+
+    fn load(&self) -> io::Result<Option<Workspace>> {
+        if self
+            .fail_workspace_loads
+            .load(std::sync::atomic::Ordering::SeqCst)
+            > 0
+        {
+            self.fail_workspace_loads
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            return Err(io::Error::other("injected workspace reload failure"));
+        }
+        if self
+            .empty_workspace_loads
+            .load(std::sync::atomic::Ordering::SeqCst)
+            > 0
+        {
+            self.empty_workspace_loads
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            return Ok(None);
+        }
+        WorkspaceStore::load(&self.inner)
+    }
+}
+
+impl CollabStore for FlakyLoadStore {
+    fn persist(&self, state: &CollabState) -> io::Result<()> {
+        CollabStore::persist(&self.inner, state)
+    }
+
+    fn load(&self) -> io::Result<Option<CollabState>> {
+        if self
+            .fail_collab_loads
+            .load(std::sync::atomic::Ordering::SeqCst)
+            > 0
+        {
+            self.fail_collab_loads
+                .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            return Err(io::Error::other("injected collaboration reload failure"));
+        }
+        CollabStore::load(&self.inner)
+    }
+}
+
+impl SnapshotStore for FlakyLoadStore {
+    fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
+        self.inner.persist_snapshots(workspace, collab)
+    }
+
+    fn persist_with_outcome(
+        &self,
+        workspace: &Workspace,
+        collab: &CollabState,
+        page_id: Option<&str>,
+        block_id: Option<&str>,
+        outcome: Option<&ion_of_notes::cluster::ClusterMutationOutcome>,
+    ) -> io::Result<()> {
+        self.inner
+            .persist_with_outcome(workspace, collab, page_id, block_id, outcome)
+    }
+
+    fn load_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<Option<ion_of_notes::cluster::ClusterMutationOutcome>> {
+        self.inner
+            .load_mutation_outcome(workspace_id, member_id, mutation_id)
+    }
+
+    fn store_mutation_outcome(
+        &self,
+        workspace_id: &str,
+        outcome: &ion_of_notes::cluster::ClusterMutationOutcome,
+    ) -> io::Result<()> {
+        self.inner.store_mutation_outcome(workspace_id, outcome)
+    }
+
+    fn load_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<Option<ion_of_notes::store::StoredIdempotentResponse>> {
+        self.inner
+            .load_idempotent_response(workspace_id, member_id, mutation_id)
+    }
+
+    fn store_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+        response: &ion_of_notes::store::StoredIdempotentResponse,
+    ) -> io::Result<()> {
+        self.inner
+            .store_idempotent_response(workspace_id, member_id, mutation_id, response)
+    }
+
+    fn delete_idempotent_response(
+        &self,
+        workspace_id: &str,
+        member_id: &str,
+        mutation_id: &str,
+    ) -> io::Result<()> {
+        self.inner
+            .delete_idempotent_response(workspace_id, member_id, mutation_id)
+    }
+
+    fn prune_idempotent_responses(
+        &self,
+        workspace_id: &str,
+        older_than_unix: u64,
+    ) -> io::Result<usize> {
+        self.inner
+            .prune_idempotent_responses(workspace_id, older_than_unix)
+    }
+}
+
+#[test]
+fn failed_async_recovery_blocks_retries_until_a_coherent_reload_succeeds() {
+    use ion_of_notes::server::{API_VERSION, ApiResponse};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = common::temp_dir("async-recovery-fail-closed");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("async-recovery-fail-closed");
+    let collab = CollabState::new();
+    let seed = SqliteStore::open(&db).expect("seed store");
+    seed.persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let open = |fail_workspace_loads: Arc<AtomicUsize>,
+                fail_collab_loads: Arc<AtomicUsize>,
+                empty_workspace_loads: Arc<AtomicUsize>| {
+        let inner = SqliteStore::open(&db).expect("store");
+        let store = FlakyLoadStore {
+            inner,
+            fail_workspace_loads,
+            fail_collab_loads,
+            empty_workspace_loads,
+        };
+        let workspace = store
+            .inner
+            .load_workspace()
+            .expect("load")
+            .expect("workspace");
+        let collab = store.inner.load_collab().expect("load").expect("collab");
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server.enable_async_persistence();
+        server
+    };
+    let key = "8b7a6c5d-4e3f-4a2b-9c1d-000000000031";
+    let request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Recovered once", "icon": ""}).to_string()),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", key);
+    let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+    admin
+        .execute_batch(
+            "CREATE TRIGGER fail_outcome BEFORE INSERT ON cluster_mutations
+             WHEN NEW.mutation_id NOT LIKE 'idempotent:%'
+             BEGIN SELECT RAISE(ABORT, 'outcome failed'); END;",
+        )
+        .expect("install outcome failure");
+
+    let workspace_failures = Arc::new(AtomicUsize::new(1));
+    let collab_failures = Arc::new(AtomicUsize::new(0));
+    let empty_loads = Arc::new(AtomicUsize::new(0));
+    let mut server = open(
+        workspace_failures.clone(),
+        collab_failures.clone(),
+        empty_loads.clone(),
+    );
+    let failed: ApiResponse = server.handle(&request);
+    assert_eq!(failed.status, 503, "{}", failed.body);
+    assert!(
+        server
+            .workspace
+            .pages
+            .iter()
+            .all(|page| page.title != "Recovered once"),
+        "reload failure must keep the tainted mutation out of memory"
+    );
+    admin
+        .execute_batch("DROP TRIGGER fail_outcome;")
+        .expect("remove outcome failure");
+
+    // While recovery is still incomplete, independent mutations must fail
+    // closed instead of persisting the rolled-back state later.
+    collab_failures.store(1, Ordering::SeqCst);
+    let independent = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Blocked until recovered", "icon": ""}).to_string()),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", "8b7a6c5d-4e3f-4a2b-9c1d-000000000032");
+    let blocked: ApiResponse = server.handle(&independent);
+    assert_eq!(blocked.status, 503, "{}", blocked.body);
+    assert!(
+        server
+            .workspace
+            .pages
+            .iter()
+            .all(|page| page.title != "Blocked until recovered")
+    );
+
+    empty_loads.store(1, Ordering::SeqCst);
+    let retry: ApiResponse = server.handle(&request);
+    assert_eq!(retry.status, 503, "{}", retry.body);
+    let retry: ApiResponse = server.handle(&request);
+    assert!(
+        (200..300).contains(&retry.status),
+        "retry after coherent reload must succeed: {}",
+        retry.body
+    );
+    drop(server);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .filter(|page| page.title == "Recovered once")
+            .count(),
+        1,
+        "the failed mutation must never be persisted twice"
+    );
+    assert!(
+        persisted
+            .pages
+            .iter()
+            .all(|page| page.title != "Blocked until recovered")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn background_flush_reports_failed_writes_until_a_full_snapshot_recovers() {
     let (mut server, store) =

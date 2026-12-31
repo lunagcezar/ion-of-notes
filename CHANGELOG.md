@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0731. Fail closed asynchronous persistence recovery until a coherent durable workspace/collaboration reload and worker acknowledgement prevent rolled-back mutations from being persisted later (R24-01).
+
 - Spec 0730. Gate accessible conflict Save draft as new page on an explicit private-copy capability requiring the workspace content key (R23-07).
 
 - Spec 0729. Stage fallback package publication in generations with a durable recovery journal so abrupt termination is completed or rolled back on next startup (R23-06).
