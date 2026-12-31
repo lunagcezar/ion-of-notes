@@ -8,6 +8,7 @@ use ion_of_notes::server::{
     ApiRequest, ApiResponse, CollabTransport, Method, RequestTransport, WorkspaceServer,
 };
 use serde::Serialize;
+use std::time::Duration;
 
 struct Stub {
     status: u16,
@@ -59,6 +60,73 @@ impl CollabTransport for Stub {
 
 fn server() -> WorkspaceServer {
     WorkspaceServer::new(Workspace::seed("client-tests"))
+}
+
+#[test]
+fn pending_mutation_store_enforces_explicit_budget_and_retention() {
+    struct Unavailable;
+    impl RequestTransport for Unavailable {
+        fn handle(&mut self, _request: &ApiRequest) -> ApiResponse {
+            ApiResponse {
+                status: 503,
+                body: "unavailable".into(),
+                request_id: None,
+            }
+        }
+    }
+
+    let mut client = Client::new(Unavailable);
+    client.configure_pending_mutations(4, 2048, Duration::from_secs(60));
+    let large = "x".repeat(16 * 1024);
+    let first_body = serde_json::json!({"title": format!("{large}-0"), "icon": ""}).to_string();
+    let first = client
+        .v2_request(Method::Post, "/api/v2/pages", Some(first_body.clone()))
+        .expect("first pending intent");
+    let first_key = first.header("Idempotency-Key").unwrap().to_string();
+    for index in 1..4 {
+        let body =
+            serde_json::json!({"title": format!("{large}-{index}"), "icon": ""}).to_string();
+        client
+            .v2_request(Method::Post, "/api/v2/pages", Some(body))
+            .expect("within budget");
+    }
+    let stats = client.pending_mutation_stats();
+    assert_eq!(stats.entries, 4);
+    assert!(stats.bytes <= 2048, "pending store must stay within byte budget: {stats:?}");
+    assert!(
+        stats.bytes < 2048,
+        "pending storage must not retain full 16 KiB payloads: {stats:?}"
+    );
+    let overflow = client.v2_request(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": format!("{large}-overflow"), "icon": ""}).to_string()),
+    );
+    assert!(
+        matches!(overflow, Err(ClientError::PendingLimit { .. })),
+        "a full pending store must fail closed instead of evicting an uncertain identity"
+    );
+    let repeated = client
+        .v2_request(Method::Post, "/api/v2/pages", Some(first_body))
+        .expect("existing pending intent still resolves");
+    assert_eq!(repeated.header("Idempotency-Key"), Some(first_key.as_str()));
+    let stats = client.pending_mutation_stats();
+    assert_eq!(stats.entries, 4);
+    assert_eq!(stats.capacity_rejections, 1);
+    assert!(stats.max_entries == 4 && stats.max_bytes == 2048);
+
+    client.configure_pending_mutations(4, 2048, Duration::ZERO);
+    let expired = client
+        .v2_request(
+            Method::Post,
+            "/api/v2/pages",
+            Some(serde_json::json!({"title": "after expiry", "icon": ""}).to_string()),
+        )
+        .expect("expired pending intents release capacity");
+    assert!(expired.header("Idempotency-Key").is_some());
+    let stats = client.pending_mutation_stats();
+    assert_eq!(stats.entries, 0);
+    assert!(stats.expired >= 5);
 }
 
 #[test]

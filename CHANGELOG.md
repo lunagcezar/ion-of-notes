@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0739. Store pending client mutation identities in a bounded digest-keyed table with explicit entry/byte/TTL budgets, fail-closed capacity and observable statistics (R24-09).
+
 - Spec 0738. Expose local and remote conflict titles, block contents and differences through a shared comparison projection used by graphical and AccessKit surfaces (R24-08).
 
 - Spec 0737. Make fallback package publication recovery idempotent across package/archive backup and install interruptions with synchronized journals and safe rollback (R24-07).

@@ -16,7 +16,10 @@ use ion_contract::{ApiRequest, ListResponse, Method, RequestTransport};
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 
-pub use ion_client::{ClientError, RetryDecision, RetryPolicy, encode_body, v2_response_error};
+pub use ion_client::{
+    ClientError, PendingMutationStats, RetryDecision, RetryPolicy, encode_body,
+    v2_response_error,
+};
 
 mod account;
 mod collab;

@@ -19,6 +19,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use std::fmt;
+use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientError {
@@ -29,6 +30,14 @@ pub enum ClientError {
     NotFound(String),
     MissingToken,
     Realtime(String),
+    /// The bounded pending mutation store is full; no uncertain identity was
+    /// evicted to make room.
+    PendingLimit {
+        entries: usize,
+        max_entries: usize,
+        bytes: usize,
+        max_bytes: usize,
+    },
     /// The mutation committed but its original typed response is unavailable.
     CommittedWithoutResponse {
         mutation_id: String,
@@ -54,6 +63,15 @@ impl fmt::Display for ClientError {
             ClientError::NotFound(id) => write!(f, "not found: {id}"),
             ClientError::MissingToken => write!(f, "v2 request requires a bearer token"),
             ClientError::Realtime(message) => write!(f, "real-time error: {message}"),
+            ClientError::PendingLimit {
+                entries,
+                max_entries,
+                bytes,
+                max_bytes,
+            } => write!(
+                f,
+                "pending mutation store is full ({entries}/{max_entries} entries, {bytes}/{max_bytes} bytes)"
+            ),
             ClientError::CommittedWithoutResponse {
                 mutation_id,
                 workspace_revision,
@@ -125,10 +143,13 @@ mod blocks;
 mod databases;
 mod e2ee;
 mod pages;
+mod pending;
 mod retry;
 mod templates;
 mod views;
 
+pub use pending::PendingMutationStats;
+use pending::PendingMutations;
 pub use retry::{RetryDecision, RetryPolicy};
 
 pub struct Client<A> {
@@ -138,7 +159,7 @@ pub struct Client<A> {
     /// retry of the same intent reuses the original identity. The map key is
     /// a digest of method, URL, binary/text payload and session context so
     /// bodies are not retained as map keys (specs 0736 and 0739).
-    pending_mutations: std::collections::BTreeMap<[u8; 32], String>,
+    pending_mutations: PendingMutations,
 }
 
 impl<A: RequestTransport> Client<A> {
@@ -146,7 +167,7 @@ impl<A: RequestTransport> Client<A> {
         Self {
             api,
             token: None,
-            pending_mutations: std::collections::BTreeMap::new(),
+            pending_mutations: PendingMutations::new(),
         }
     }
 
@@ -155,7 +176,7 @@ impl<A: RequestTransport> Client<A> {
         Self {
             api,
             token: Some(token.into()),
-            pending_mutations: std::collections::BTreeMap::new(),
+            pending_mutations: PendingMutations::new(),
         }
     }
 
@@ -171,6 +192,22 @@ impl<A: RequestTransport> Client<A> {
     /// Mutably borrow the transport.
     pub fn api_mut(&mut self) -> &mut A {
         &mut self.api
+    }
+
+    /// Configure explicit bounds for retained pending mutation identities.
+    pub fn configure_pending_mutations(
+        &mut self,
+        max_entries: usize,
+        max_bytes: usize,
+        retention: Duration,
+    ) {
+        self.pending_mutations
+            .configure(max_entries, max_bytes, retention);
+    }
+
+    /// Observable count, byte usage, age and activity of pending identities.
+    pub fn pending_mutation_stats(&mut self) -> PendingMutationStats {
+        self.pending_mutations.stats(std::time::Instant::now())
     }
 
     /// Bearer token attached to v2 requests, when present.
@@ -223,13 +260,7 @@ impl<A: RequestTransport> Client<A> {
         let fingerprint = Self::mutation_fingerprint(request);
         let key = self
             .pending_mutations
-            .get(&fingerprint)
-            .cloned()
-            .unwrap_or_else(|| {
-                let key = new_idempotency_key();
-                self.pending_mutations.insert(fingerprint, key.clone());
-                key
-            });
+            .key_for(fingerprint, std::time::Instant::now())?;
         request
             .headers
             .insert(IDEMPOTENCY_HEADER.to_string(), key);

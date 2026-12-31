@@ -73,7 +73,7 @@ pub use auth::{
     hash_password, hash_token, new_api_token, new_email_token, new_session_token,
     read_password_file, session_expiry, session_is_expired, session_is_expired_at, verify_password,
 };
-pub use client::{Client, ClientError, RetryDecision, RetryPolicy};
+pub use client::{Client, ClientError, PendingMutationStats, RetryDecision, RetryPolicy};
 pub use collab::{
     Access, Change, ChangeOp, CollabState, ExportFile, MAX_VERSIONS_PER_PAGE, Member, MemberDraft,
     PageVersion, RealtimeContract, RealtimeEvent, RealtimeKind, Role, Share, SyncBatch,
