@@ -253,14 +253,20 @@ impl<A: RequestTransport> Client<A> {
         request
     }
 
-    fn attach_pending_identity(&mut self, request: &mut ApiRequest) -> Result<(), ClientError> {
+    fn attach_pending_identity(
+        &mut self,
+        request: &mut ApiRequest,
+        slots: &[String],
+        references: &[String],
+    ) -> Result<(), ClientError> {
         if request.method == Method::Get {
             return Ok(());
         }
         let fingerprint = Self::mutation_fingerprint(request);
         let key = self.pending_mutations.key_for(
             fingerprint,
-            &request.path,
+            slots,
+            references,
             std::time::Instant::now(),
         )?;
         request.headers.insert(IDEMPOTENCY_HEADER.to_string(), key);
@@ -273,8 +279,35 @@ impl<A: RequestTransport> Client<A> {
         path: impl Into<String>,
         body: Option<String>,
     ) -> Result<ApiRequest, ClientError> {
+        self.v2_request_with_slots(method, path, body, &[])
+    }
+
+    /// Build a v2 mutation with explicit operation slots used to supersede
+    /// older uncertain intents only when they mutate the same logical field or
+    /// resource state (spec 0750).
+    pub fn v2_request_with_slots(
+        &mut self,
+        method: Method,
+        path: impl Into<String>,
+        body: Option<String>,
+        slots: &[String],
+    ) -> Result<ApiRequest, ClientError> {
+        self.v2_request_with_metadata(method, path, body, slots, &[])
+    }
+
+    /// Build a v2 mutation with operation slots and external resource
+    /// references retained by the pending entry (for example confirmed upload
+    /// ids referenced by a pending comment creation).
+    pub fn v2_request_with_metadata(
+        &mut self,
+        method: Method,
+        path: impl Into<String>,
+        body: Option<String>,
+        slots: &[String],
+        references: &[String],
+    ) -> Result<ApiRequest, ClientError> {
         let mut request = self.base_v2_request(method, path, body);
-        self.attach_pending_identity(&mut request)?;
+        self.attach_pending_identity(&mut request, slots, references)?;
         Ok(request)
     }
 
@@ -305,7 +338,7 @@ impl<A: RequestTransport> Client<A> {
     ) -> Result<ApiRequest, ClientError> {
         let mut request = self.base_v2_request(method, path, None);
         request.body_bytes = Some(body_bytes.to_vec());
-        self.attach_pending_identity(&mut request)?;
+        self.attach_pending_identity(&mut request, &[], &[])?;
         Ok(request)
     }
 
@@ -317,8 +350,11 @@ impl<A: RequestTransport> Client<A> {
         if keep {
             return;
         }
+        let Some(key) = request.header(IDEMPOTENCY_HEADER) else {
+            return;
+        };
         let fingerprint = Self::mutation_fingerprint(request);
-        self.pending_mutations.remove(&fingerprint);
+        self.pending_mutations.remove_matching(&fingerprint, key);
     }
 
     pub fn call<T: DeserializeOwned>(&mut self, mut request: ApiRequest) -> Result<T, ClientError> {
@@ -361,41 +397,28 @@ impl<A: RequestTransport> Client<A> {
         }
     }
 
+    pub fn has_pending_reference(&self, reference: &str) -> bool {
+        self.pending_mutations.has_reference(reference)
+    }
+
     /// Mark one pending mutation intent complete once its typed result was
-    /// consumed or reconciled (specs 0733, 0735 and 0743). A successful
-    /// resource-scoped mutation supersedes older uncertain intents on the same
-    /// path so a later identical request is a new intent.
+    /// consumed or reconciled (specs 0733, 0735, 0750 and 0753). Completion
+    /// requires the request's effective key to match the stored pending entry;
+    /// only the entry's explicit operation slots can supersede older intents.
     pub fn complete_pending_mutation(&mut self, request: &ApiRequest) {
         if request.method == Method::Get {
             return;
         }
+        let Some(key) = request.header(IDEMPOTENCY_HEADER) else {
+            return;
+        };
         let fingerprint = Self::mutation_fingerprint(request);
-        let invalidate = Self::invalidates_same_resource_path(request.method, &request.path);
+        let slots = self
+            .pending_mutations
+            .slots_for(&fingerprint)
+            .unwrap_or_default();
         self.pending_mutations
-            .complete(&fingerprint, &request.path, invalidate);
-    }
-
-    fn invalidates_same_resource_path(method: Method, path: &str) -> bool {
-        if method != Method::Post {
-            return true;
-        }
-        let path = path.split('?').next().unwrap_or(path).trim_end_matches('/');
-        !matches!(
-            path,
-            "/api/v2/pages"
-                | "/api/v2/comments"
-                | "/api/v2/file_uploads"
-                | "/api/v2/databases"
-                | "/api/v2/data_sources"
-                | "/api/v2/views"
-                | "/api/v2/webhooks"
-                | "/api/v2/templates"
-                | "/api/v2/members"
-                | "/api/v2/media"
-                | "/api/v2/media/video"
-                | "/api/v2/e2ee/devices"
-                | "/api/v2/e2ee/verifications"
-        )
+            .complete_with_slots(&fingerprint, key, &slots);
     }
 
     pub fn paged_path(path: &str, page_size: u16, cursor: Option<&str>) -> String {

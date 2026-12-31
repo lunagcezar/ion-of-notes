@@ -8,8 +8,8 @@ use ion_of_notes::auth::{Account, AuthStore, MemoryAuthStore, hash_password};
 use ion_of_notes::client::{Client, ClientError};
 use ion_of_notes::collab::{Access, ChangeOp, CollabState, MemberDraft, Role, Share};
 use ion_of_notes::model::{
-    BlockChildrenRequest, BlockInput, CommentInput, PageDraft, ParentDto, RichText, Workspace,
-    now_iso,
+    BlockChildrenRequest, BlockInput, CommentInput, CommentReactionToggle, CommentStateInput,
+    PageDraft, ParentDto, RichText, Workspace, now_iso,
 };
 use ion_of_notes::remote::{
     PendingAwareness, RemoteApi, RemoteRest, RemoteSession, clear_session_at, load_session_at,
@@ -1956,6 +1956,390 @@ fn composite_comment_submission_retries_without_duplicate_upload_or_comment() {
         1
     );
     let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn independent_block_append_and_reaction_survive_interleaved_successes() {
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct LoseSelectedResponses {
+        inner: WorkspaceServer,
+        lose_block: bool,
+        lose_reaction: bool,
+    }
+
+    impl RequestTransport for LoseSelectedResponses {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let response = self.inner.handle(request);
+            if (200..300).contains(&response.status)
+                && request.method == Method::Patch
+                && request.path.ends_with("/children")
+                && self.lose_block
+                && request
+                    .body
+                    .as_deref()
+                    .is_some_and(|body| body.contains("Block A"))
+            {
+                self.lose_block = false;
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated lost block response".into(),
+                    request_id: None,
+                };
+            }
+            if (200..300).contains(&response.status)
+                && request.method == Method::Patch
+                && request.path.ends_with("/state")
+                && self.lose_reaction
+                && request
+                    .body
+                    .as_deref()
+                    .is_some_and(|body| body.contains("thumbs"))
+            {
+                self.lose_reaction = false;
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated lost reaction response".into(),
+                    request_id: None,
+                };
+            }
+            response
+        }
+    }
+
+    let mut client = Client::new(LoseSelectedResponses {
+        inner: WorkspaceServer::new(Workspace::seed("independent-operations")),
+        lose_block: true,
+        lose_reaction: true,
+    });
+    let block = |text: &str| {
+        vec![BlockInput {
+            r#type: "paragraph".into(),
+            text: Some(text.into()),
+            ..BlockInput::default()
+        }]
+    };
+    assert!(
+        client
+            .append_block_children_v2("p-home", &block("Block A"))
+            .is_err()
+    );
+    client
+        .append_block_children_v2("p-home", &block("Block B"))
+        .expect("independent block B");
+    client
+        .append_block_children_v2("p-home", &block("Block A"))
+        .expect("retry block A replays the pending identity");
+    let children = client.list_block_children_v2("p-home").expect("children");
+    let mut texts: Vec<_> = children
+        .iter()
+        .filter_map(|block| block.rich_text.first().map(|text| text.plain_text()))
+        .collect();
+    texts.sort_unstable();
+    assert_eq!(
+        texts.iter().filter(|text| **text == "Block A").count(),
+        1,
+        "interleaved block B must not supersede pending block A: {texts:?}"
+    );
+    assert_eq!(texts.iter().filter(|text| **text == "Block B").count(), 1);
+
+    let comment = client
+        .create_comment_v2(&CommentInput {
+            parent: ParentDto::Page {
+                page_id: "p-home".into(),
+            },
+            discussion_id: None,
+            property_id: None,
+            anchor: None,
+            rich_text: vec![RichText::text("Reaction target")],
+            attachments: Vec::new(),
+            display_name: None,
+        })
+        .expect("create comment");
+    let reaction = CommentStateInput {
+        reaction: Some(CommentReactionToggle {
+            emoji: "thumbs_up".into(),
+        }),
+        ..CommentStateInput::default()
+    };
+    assert!(
+        client
+            .update_comment_state_v2(&comment.id, &reaction)
+            .is_err()
+    );
+    let read = CommentStateInput {
+        read: Some(true),
+        ..CommentStateInput::default()
+    };
+    client
+        .update_comment_state_v2(&comment.id, &read)
+        .expect("independent read state");
+    let replayed = client
+        .update_comment_state_v2(&comment.id, &reaction)
+        .expect("reaction retry replays pending identity");
+    assert_eq!(
+        replayed.reactions.len(),
+        1,
+        "a read update must not supersede a pending reaction toggle"
+    );
+    let state = client.get_comment_v2(&comment.id).expect("comment state");
+    assert_eq!(state.reactions.len(), 1);
+    assert!(state.read);
+}
+
+#[test]
+fn interleaved_attached_comment_submissions_keep_distinct_intents_and_upload() {
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct TruncateFirstAttachedComment {
+        inner: WorkspaceServer,
+        truncate_next: bool,
+    }
+
+    impl RequestTransport for TruncateFirstAttachedComment {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.truncate_next
+                && request.method == Method::Post
+                && request.path == "/api/v2/comments"
+                && request
+                    .body
+                    .as_deref()
+                    .is_some_and(|body| body.contains("Attached A"))
+                && (200..300).contains(&response.status)
+            {
+                self.truncate_next = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    let directory = common::temp_dir("interleaved-attached-comments");
+    let attachment = directory.join("same.txt");
+    std::fs::write(&attachment, b"same attachment bytes").unwrap();
+    let mut server = WorkspaceServer::new(Workspace::seed("interleaved-attached-comments"));
+    server.use_uploads_dir(directory.join("uploads"));
+    let mut client = Client::new(TruncateFirstAttachedComment {
+        inner: server,
+        truncate_next: true,
+    });
+    let input = |text: &str| CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text(text)],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let mut first = input("Attached A");
+    let (attachment_a, upload_a) =
+        ion_of_notes::client::upload_comment_attachment(&mut client, &attachment, Some("p-home"))
+            .expect("first upload");
+    first.attachments.push(attachment_a);
+    assert!(client.create_comment_v2(&first).is_err());
+
+    let mut second = input("Attached B");
+    let (attachment_b, upload_b) =
+        ion_of_notes::client::upload_comment_attachment(&mut client, &attachment, Some("p-home"))
+            .expect("shared upload for independent submission");
+    assert_eq!(upload_a.id, upload_b.id);
+    second.attachments.push(attachment_b);
+    client
+        .create_comment_v2(&second)
+        .expect("independent comment B");
+
+    first.attachments.clear();
+    let (attachment_a_retry, upload_a_retry) =
+        ion_of_notes::client::upload_comment_attachment(&mut client, &attachment, Some("p-home"))
+            .expect("retry still owns shared upload");
+    assert_eq!(upload_a.id, upload_a_retry.id);
+    first.attachments.push(attachment_a_retry);
+    client
+        .create_comment_v2(&first)
+        .expect("retry A replays committed comment");
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("list comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Attached A"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Attached B"))
+            .count(),
+        1
+    );
+    let uploads = client.list_file_uploads_v2().expect("list uploads");
+    assert_eq!(
+        uploads.len(),
+        1,
+        "interleaved submissions with the same file must keep one upload"
+    );
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn lost_send_or_complete_response_resumes_the_same_composite_upload() {
+    use ion_of_notes::client::CommentSubmission;
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct TruncateUploadStage {
+        inner: WorkspaceServer,
+        suffix: &'static str,
+        truncate_next: bool,
+    }
+
+    impl RequestTransport for TruncateUploadStage {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.truncate_next
+                && request.method == Method::Post
+                && request.path.ends_with(self.suffix)
+                && (200..300).contains(&response.status)
+            {
+                self.truncate_next = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    for (label, suffix) in [("send", "/send"), ("complete", "/complete")] {
+        let directory = common::temp_dir(&format!("staged-upload-{label}"));
+        let attachment = directory.join("attachment.txt");
+        std::fs::write(&attachment, format!("staged bytes {label}")).unwrap();
+        let mut server = WorkspaceServer::new(Workspace::seed(&format!("staged-{label}")));
+        server.use_uploads_dir(directory.join("uploads"));
+        let mut client = Client::new(TruncateUploadStage {
+            inner: server,
+            suffix,
+            truncate_next: true,
+        });
+        let input = CommentInput {
+            parent: ParentDto::Page {
+                page_id: "p-home".into(),
+            },
+            discussion_id: None,
+            property_id: None,
+            anchor: None,
+            rich_text: vec![RichText::text(format!("Staged {label}"))],
+            attachments: Vec::new(),
+            display_name: None,
+        };
+        let mut submission = CommentSubmission::new(input, Some(attachment.clone()));
+        assert!(matches!(
+            client.submit_comment_submission(&mut submission),
+            Err(ClientError::Decode(_))
+        ));
+        let (comment, upload) = client
+            .submit_comment_submission(&mut submission)
+            .unwrap_or_else(|error| panic!("{label} retry failed: {error:?}"));
+        assert_eq!(comment.rich_text[0].plain_text(), format!("Staged {label}"));
+        let upload = upload.expect("confirmed upload");
+        assert_eq!(upload.id, submission.confirmed_upload.unwrap().id);
+        let comments = client
+            .list_comments_v2(Some("p-home"), None)
+            .expect("list comments");
+        assert_eq!(
+            comments
+                .iter()
+                .filter(|candidate| candidate.id == comment.id)
+                .count(),
+            1
+        );
+        let uploads = client.list_file_uploads_v2().expect("list uploads");
+        assert_eq!(
+            uploads.len(),
+            1,
+            "lost {label} response must not leave duplicate uploads: {uploads:?}"
+        );
+        let _ = std::fs::remove_dir_all(directory);
+    }
+}
+
+#[test]
+fn explicit_operation_identity_does_not_complete_an_automatic_pending_intent() {
+    use ion_of_notes::client::CommentSubmission;
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct TruncateFirstAutomaticComment {
+        inner: WorkspaceServer,
+        truncate_next: bool,
+    }
+
+    impl RequestTransport for TruncateFirstAutomaticComment {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.truncate_next
+                && request.method == Method::Post
+                && request.path == "/api/v2/comments"
+                && (200..300).contains(&response.status)
+            {
+                self.truncate_next = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    let mut client = Client::new(TruncateFirstAutomaticComment {
+        inner: WorkspaceServer::new(Workspace::seed("explicit-operation-isolation")),
+        truncate_next: true,
+    });
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Same explicit content")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    assert!(matches!(
+        client.create_comment_v2(&input),
+        Err(ClientError::Decode(_))
+    ));
+    assert_eq!(client.pending_mutation_stats().entries, 1);
+    let mut explicit = CommentSubmission::new(input.clone(), None);
+    let (explicit_comment, _) = client
+        .submit_comment_submission(&mut explicit)
+        .expect("explicit submission with its own key");
+    assert_eq!(client.pending_mutation_stats().entries, 1);
+    let replayed = client
+        .create_comment_v2(&input)
+        .expect("automatic pending intent retry");
+    assert_ne!(replayed.id, explicit_comment.id);
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("list comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Same explicit content"))
+            .count(),
+        2,
+        "explicit completion must not remove the automatic pending identity"
+    );
 }
 
 #[test]

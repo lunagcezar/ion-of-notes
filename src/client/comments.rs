@@ -1,4 +1,5 @@
 use super::*;
+use crate::model::UploadStatus;
 use crate::server::new_idempotency_key;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, VecDeque};
@@ -15,7 +16,9 @@ const MAX_CACHED_COMMENT_UPLOADS: usize = 256;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommentSubmissionState {
     Prepared,
-    Uploaded,
+    UploadCreated,
+    ContentSent,
+    UploadCompleted,
     Commented,
 }
 
@@ -24,6 +27,7 @@ pub struct CommentSubmission {
     pub operation_id: String,
     pub input: CommentInput,
     pub attachment_path: Option<PathBuf>,
+    pub created_upload: Option<FileUpload>,
     pub confirmed_upload: Option<FileUpload>,
     pub attachment: Option<AttachmentInput>,
     pub comment: Option<CommentDto>,
@@ -36,6 +40,7 @@ impl CommentSubmission {
             operation_id: new_idempotency_key(),
             input,
             attachment_path,
+            created_upload: None,
             confirmed_upload: None,
             attachment: None,
             comment: None,
@@ -62,7 +67,17 @@ impl CommentAttachmentCache {
     }
 
     fn insert(&mut self, key: [u8; 32], upload: FileUpload) {
-        while self.entries.len() >= MAX_CACHED_COMMENT_UPLOADS {
+        if let Some(existing) = self.entries.insert(key, upload.clone())
+            && existing.id != upload.id
+        {
+            self.by_upload.remove(&existing.id);
+        }
+        self.by_upload.insert(upload.id.clone(), key);
+        if let Some(position) = self.order.iter().position(|candidate| *candidate == key) {
+            self.order.remove(position);
+        }
+        self.order.push_back(key);
+        while self.entries.len() > MAX_CACHED_COMMENT_UPLOADS {
             let Some(oldest) = self.order.pop_front() else {
                 break;
             };
@@ -70,14 +85,14 @@ impl CommentAttachmentCache {
                 self.by_upload.remove(&removed.id);
             }
         }
-        self.by_upload.insert(upload.id.clone(), key);
-        self.entries.insert(key, upload);
-        self.order.push_back(key);
     }
 
     fn remove_upload(&mut self, upload_id: &str) {
         if let Some(key) = self.by_upload.remove(upload_id) {
             self.entries.remove(&key);
+            if let Some(position) = self.order.iter().position(|candidate| *candidate == key) {
+                self.order.remove(position);
+            }
         }
     }
 }
@@ -95,16 +110,7 @@ fn attachment_cache_key(page_id: Option<&str>, filename: Option<&str>, bytes: &[
     hasher.finalize().into()
 }
 
-/// Upload one local file and return the attachment input for a comment.
-///
-/// The size is checked from metadata before `read`, so a huge file is rejected
-/// without allocating it. The same helper is used by the UI thread (local mode)
-/// and by the remote worker.
-pub fn upload_comment_attachment<A: RequestTransport>(
-    client: &mut Client<A>,
-    path: &Path,
-    page_id: Option<&str>,
-) -> Result<(AttachmentInput, FileUpload), ClientError> {
+fn read_comment_attachment(path: &Path) -> Result<(Vec<u8>, Option<String>), ClientError> {
     let metadata = std::fs::metadata(path)
         .map_err(|error| ClientError::Encode(format!("could not read attachment: {error}")))?;
     if metadata.len() > MAX_COMMENT_ATTACHMENT_BYTES {
@@ -119,30 +125,93 @@ pub fn upload_comment_attachment<A: RequestTransport>(
         .file_name()
         .and_then(|name| name.to_str())
         .map(str::to_string);
-    let cache_key = attachment_cache_key(page_id, filename.as_deref(), &bytes);
-    if let Some(upload) = client.comment_attachments.get(&cache_key) {
-        return Ok((
-            AttachmentInput {
-                file_upload_id: upload.id.clone(),
-            },
-            upload,
-        ));
+    Ok((bytes, filename))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn progress_comment_upload<A: RequestTransport>(
+    client: &mut Client<A>,
+    cache_key: [u8; 32],
+    created: &mut Option<FileUpload>,
+    confirmed: &mut Option<FileUpload>,
+    state: &mut CommentSubmissionState,
+    bytes: &[u8],
+    filename: Option<String>,
+    page_id: Option<&str>,
+) -> Result<(AttachmentInput, FileUpload), ClientError> {
+    if created.is_none() {
+        *created = client.comment_attachments.get(&cache_key);
+        if created.is_some() {
+            *state = CommentSubmissionState::UploadCreated;
+        }
     }
-    let upload = client.create_file_upload_v2(&FileUploadInput {
-        filename,
-        content_type: None,
-        content_length: Some(bytes.len() as u64),
-        page_id: page_id.map(str::to_string),
-    })?;
-    client.send_file_upload_bytes_v2(&upload.id, &bytes)?;
-    let upload = client.complete_file_upload_v2(&upload.id)?;
-    client.comment_attachments.insert(cache_key, upload.clone());
+    if created.is_none() {
+        let upload = client.create_file_upload_v2(&FileUploadInput {
+            filename,
+            content_type: None,
+            content_length: Some(bytes.len() as u64),
+            page_id: page_id.map(str::to_string),
+        })?;
+        *created = Some(upload.clone());
+        *state = CommentSubmissionState::UploadCreated;
+        client.comment_attachments.insert(cache_key, upload);
+    }
+    let mut upload = client.get_file_upload_v2(&created.as_ref().expect("created upload").id)?;
+    *created = Some(upload.clone());
+    if upload.status == UploadStatus::Pending {
+        upload = client.send_file_upload_bytes_v2(&upload.id, bytes)?;
+        *created = Some(upload.clone());
+        *state = CommentSubmissionState::ContentSent;
+        client.comment_attachments.insert(cache_key, upload.clone());
+    } else if upload.status == UploadStatus::Uploaded {
+        *state = CommentSubmissionState::ContentSent;
+    }
+    if upload.status != UploadStatus::Uploaded {
+        return Err(ClientError::Encode(format!(
+            "file upload is not available for completion: {:?}",
+            upload.status
+        )));
+    }
+    let completed = client.complete_file_upload_v2(&upload.id)?;
+    *created = Some(completed.clone());
+    *confirmed = Some(completed.clone());
+    *state = CommentSubmissionState::UploadCompleted;
+    client
+        .comment_attachments
+        .insert(cache_key, completed.clone());
     Ok((
         AttachmentInput {
-            file_upload_id: upload.id.clone(),
+            file_upload_id: completed.id.clone(),
         },
-        upload,
+        completed,
     ))
+}
+
+/// Upload one local file and return the attachment input for a comment.
+///
+/// The size is checked from metadata before `read`, so a huge file is rejected
+/// without allocating it. The same helper is used by the UI thread (local mode)
+/// and by the remote worker.
+pub fn upload_comment_attachment<A: RequestTransport>(
+    client: &mut Client<A>,
+    path: &Path,
+    page_id: Option<&str>,
+) -> Result<(AttachmentInput, FileUpload), ClientError> {
+    let (bytes, filename) = read_comment_attachment(path)?;
+    let cache_key = attachment_cache_key(page_id, filename.as_deref(), &bytes);
+    let mut created = None;
+    let mut confirmed = None;
+    let mut state = CommentSubmissionState::Prepared;
+    progress_comment_upload(
+        client,
+        cache_key,
+        &mut created,
+        &mut confirmed,
+        &mut state,
+        &bytes,
+        filename,
+        page_id,
+    )
 }
 
 impl<A: RequestTransport> Client<A> {
@@ -176,7 +245,18 @@ impl<A: RequestTransport> Client<A> {
 
     pub fn create_comment_v2(&mut self, input: &CommentInput) -> Result<CommentDto, ClientError> {
         let body = encode_body(input)?;
-        let request = self.v2_request(Method::Post, "/api/v2/comments", Some(body))?;
+        let references: Vec<String> = input
+            .attachments
+            .iter()
+            .map(|attachment| attachment.file_upload_id.clone())
+            .collect();
+        let request = self.v2_request_with_metadata(
+            Method::Post,
+            "/api/v2/comments",
+            Some(body),
+            &[],
+            &references,
+        )?;
         let comment = match self.call_v2(request.clone()) {
             Ok(comment) => comment,
             Err(ClientError::CommittedWithoutResponse {
@@ -192,11 +272,16 @@ impl<A: RequestTransport> Client<A> {
             // ambiguous; never guess by matching text or attachment presence.
             Err(error) => return Err(error),
         };
-        for attachment in &input.attachments {
-            self.comment_attachments
-                .remove_upload(&attachment.file_upload_id);
-        }
+        self.release_unreferenced_uploads(&references);
         Ok(comment)
+    }
+
+    fn release_unreferenced_uploads(&mut self, references: &[String]) {
+        for reference in references {
+            if !self.has_pending_reference(reference) {
+                self.comment_attachments.remove_upload(reference);
+            }
+        }
     }
 
     /// Execute or resume one composite comment submission. A confirmed upload
@@ -226,18 +311,33 @@ impl<A: RequestTransport> Client<A> {
                 };
                 input.attachments.push(attachment.clone());
                 submission.attachment = Some(attachment);
-                submission.state = CommentSubmissionState::Uploaded;
+                submission.state = CommentSubmissionState::UploadCompleted;
                 Some(upload.clone())
             } else {
                 let page_id = match &submission.input.parent {
                     crate::model::ParentDto::Page { page_id } => Some(page_id.as_str()),
                     _ => None,
                 };
-                let (attachment, upload) = upload_comment_attachment(self, path, page_id)?;
+                let (bytes, filename) = read_comment_attachment(path)?;
+                let cache_key = attachment_cache_key(page_id, filename.as_deref(), &bytes);
+                let mut created = submission.created_upload.clone();
+                let mut confirmed = submission.confirmed_upload.clone();
+                let mut state = submission.state;
+                let (attachment, upload) = progress_comment_upload(
+                    self,
+                    cache_key,
+                    &mut created,
+                    &mut confirmed,
+                    &mut state,
+                    &bytes,
+                    filename,
+                    page_id,
+                )?;
+                submission.created_upload = created;
+                submission.confirmed_upload = confirmed;
+                submission.state = state;
                 input.attachments.push(attachment.clone());
                 submission.attachment = Some(attachment);
-                submission.confirmed_upload = Some(upload.clone());
-                submission.state = CommentSubmissionState::Uploaded;
                 Some(upload)
             }
         } else {
@@ -259,10 +359,12 @@ impl<A: RequestTransport> Client<A> {
             }) if kind == "comment" => self.get_comment_v2(&id)?,
             Err(error) => return Err(error),
         };
-        for attachment in &input.attachments {
-            self.comment_attachments
-                .remove_upload(&attachment.file_upload_id);
-        }
+        let references: Vec<String> = input
+            .attachments
+            .iter()
+            .map(|attachment| attachment.file_upload_id.clone())
+            .collect();
+        self.release_unreferenced_uploads(&references);
         submission.comment = Some(comment.clone());
         submission.state = CommentSubmissionState::Commented;
         Ok((comment, upload))
@@ -292,10 +394,27 @@ impl<A: RequestTransport> Client<A> {
         input: &CommentStateInput,
     ) -> Result<CommentDto, ClientError> {
         let body = encode_body(input)?;
-        let request = self.v2_request(
+        let mut slots = Vec::new();
+        for field in ["resolved", "read", "muted", "rich_text"] {
+            let active = match field {
+                "resolved" => input.resolved.is_some(),
+                "read" => input.read.is_some(),
+                "muted" => input.muted.is_some(),
+                "rich_text" => input.rich_text.is_some(),
+                _ => false,
+            };
+            if active {
+                slots.push(format!("comment-state:{id}:{field}"));
+            }
+        }
+        if let Some(reaction) = &input.reaction {
+            slots.push(format!("comment-state:{id}:reaction:{}", reaction.emoji));
+        }
+        let request = self.v2_request_with_slots(
             Method::Patch,
             format!("/api/v2/comments/{id}/state"),
             Some(body),
+            &slots,
         )?;
         self.call_v2(request)
     }

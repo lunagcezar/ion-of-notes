@@ -32,7 +32,8 @@ pub struct PendingMutationStats {
 
 struct PendingEntry {
     key: String,
-    path: String,
+    slots: Vec<String>,
+    references: Vec<String>,
     inserted_at: Instant,
     bytes: usize,
 }
@@ -74,16 +75,22 @@ impl PendingMutations {
     pub(crate) fn key_for(
         &mut self,
         fingerprint: [u8; 32],
-        path: &str,
+        slots: &[String],
+        references: &[String],
         now: Instant,
     ) -> Result<String, ClientError> {
         self.purge_expired(now);
         if let Some(entry) = self.entries.get(&fingerprint) {
             return Ok(entry.key.clone());
         }
-        let path = path.split('?').next().unwrap_or(path).to_string();
+        let slots = slots.to_vec();
+        let references = references.to_vec();
         let key = new_idempotency_key();
-        let bytes = ENTRY_OVERHEAD_BYTES + fingerprint.len() + key.len() + path.len();
+        let bytes = ENTRY_OVERHEAD_BYTES
+            + fingerprint.len()
+            + key.len()
+            + slots.iter().map(String::len).sum::<usize>()
+            + references.iter().map(String::len).sum::<usize>();
         if self.entries.len() >= self.max_entries
             || self.bytes.saturating_add(bytes) > self.max_bytes
         {
@@ -99,7 +106,8 @@ impl PendingMutations {
             fingerprint,
             PendingEntry {
                 key: key.clone(),
-                path,
+                slots,
+                references,
                 inserted_at: now,
                 bytes,
             },
@@ -108,7 +116,28 @@ impl PendingMutations {
         Ok(key)
     }
 
-    pub(crate) fn remove(&mut self, fingerprint: &[u8; 32]) -> bool {
+    pub(crate) fn slots_for(&self, fingerprint: &[u8; 32]) -> Option<Vec<String>> {
+        self.entries
+            .get(fingerprint)
+            .map(|entry| entry.slots.clone())
+    }
+
+    pub(crate) fn has_reference(&self, reference: &str) -> bool {
+        self.entries
+            .values()
+            .any(|entry| entry.references.iter().any(|item| item == reference))
+    }
+
+    /// Remove the entry for a fingerprint only when the request's effective
+    /// idempotency key matches it (spec 0753).
+    pub(crate) fn remove_matching(&mut self, fingerprint: &[u8; 32], key: &str) -> bool {
+        if self
+            .entries
+            .get(fingerprint)
+            .is_none_or(|entry| entry.key != key)
+        {
+            return false;
+        }
         let Some(entry) = self.entries.remove(fingerprint) else {
             return false;
         };
@@ -117,23 +146,36 @@ impl PendingMutations {
         true
     }
 
-    /// Complete one intent and, for resource-scoped mutations, supersede any
-    /// older uncertain intent against the same resource path (spec 0743).
-    pub(crate) fn complete(
+    pub(crate) fn complete_with_slots(
         &mut self,
         fingerprint: &[u8; 32],
-        path: &str,
-        invalidate_same_path: bool,
-    ) {
-        self.remove(fingerprint);
-        if !invalidate_same_path {
-            return;
+        key: &str,
+        slots: &[String],
+    ) -> bool {
+        if self
+            .entries
+            .get(fingerprint)
+            .is_none_or(|entry| entry.key != key)
+        {
+            return false;
         }
-        let path = path.split('?').next().unwrap_or(path);
+        let Some(entry) = self.entries.remove(fingerprint) else {
+            return false;
+        };
+        self.bytes = self.bytes.saturating_sub(entry.bytes);
+        self.completed = self.completed.saturating_add(1);
+        if slots.is_empty() {
+            return true;
+        }
         let stale: Vec<_> = self
             .entries
             .iter()
-            .filter(|(_, entry)| entry.path == path)
+            .filter(|(_, entry)| {
+                entry
+                    .slots
+                    .iter()
+                    .any(|slot| slots.iter().any(|completed| completed == slot))
+            })
             .map(|(fingerprint, _)| *fingerprint)
             .collect();
         for fingerprint in stale {
@@ -142,6 +184,7 @@ impl PendingMutations {
                 self.superseded = self.superseded.saturating_add(1);
             }
         }
+        true
     }
 
     fn purge_expired(&mut self, now: Instant) {

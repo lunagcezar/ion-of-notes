@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0749. Replace path-based pending invalidation with operation slots/key matching, retain referenced uploads across interleaved submissions, resume staged upload send/complete retries and keep attachment-cache indices bounded and consistent (R26-03/04/05/06/07).
+
 - Spec 0748. Add ordered persistence worker barriers, unknown-outcome recovery and monotonic confirmation so late commits cannot be lost or leave recovery blocked (R26-01/02).
 
 - Spec 0747. Record the R25 disposition ledger for specs 0741-0746 and verification/deferred scope (R25 traceability).
