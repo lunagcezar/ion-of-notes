@@ -83,6 +83,7 @@ impl Editor {
                                 let now = ui.input(|input| input.time);
                                 self.dirty_since = Some(now);
                                 self.edit_generation = self.edit_generation.wrapping_add(1);
+                                self.invalidate_conflict_comparison();
                             }
                         }
                         if ui
@@ -119,6 +120,7 @@ impl Editor {
                                 self.selected = index;
                                 self.recipient = None;
                                 self.access_open = false;
+                                self.conflict_cache.borrow_mut().take();
                             }
                         }
                     });
@@ -138,8 +140,11 @@ impl Editor {
                     let conflicted = self.has_conflict();
                     let now = ui.input(|input| input.time);
                     if !conflicted {
-                        self.conflict_compare = false;
-                        self.confirm_reload = false;
+                        if self.conflict_compare || self.confirm_reload {
+                            self.conflict_compare = false;
+                            self.confirm_reload = false;
+                            self.invalidate_conflict_comparison();
+                        }
                     }
                     if conflicted && self.job.is_none() && self.entry().is_some() {
                         ui.heading(ui_text("Resolve encrypted page conflict"));
@@ -226,6 +231,7 @@ impl Editor {
                         if changed {
                             self.dirty_since = Some(now);
                             self.edit_generation = self.edit_generation.wrapping_add(1);
+                            self.invalidate_conflict_comparison();
                             if !conflicted {
                                 self.error = None;
                             }

@@ -3,6 +3,9 @@
 mod view;
 pub(in crate::ui) use view::Intent;
 
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::{
     Arc,
     mpsc::{Receiver, TryRecvError},
@@ -224,6 +227,20 @@ pub(in crate::ui) struct Editor {
     access: Option<Access>,
     conflict_compare: bool,
     confirm_reload: bool,
+    conflict_cache: RefCell<Option<CachedConflictComparison>>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct ConflictComparisonKey {
+    selected: usize,
+    page_id: String,
+    edit_generation: u64,
+    revision: u64,
+}
+
+struct CachedConflictComparison {
+    key: ConflictComparisonKey,
+    comparison: Rc<ConflictComparison>,
 }
 
 impl Editor {
@@ -368,6 +385,7 @@ impl Editor {
             self.selected = index;
             self.recipient = None;
             self.access_open = false;
+            self.invalidate_conflict_comparison();
         }
         true
     }
@@ -384,6 +402,7 @@ impl Editor {
         pages.push(Entry::draft(page));
         self.dirty_since = Some(now);
         self.edit_generation = self.edit_generation.wrapping_add(1);
+        self.invalidate_conflict_comparison();
         true
     }
 
@@ -401,6 +420,7 @@ impl Editor {
         ));
         self.dirty_since = Some(now);
         self.edit_generation = self.edit_generation.wrapping_add(1);
+        self.invalidate_conflict_comparison();
         true
     }
 
@@ -454,6 +474,7 @@ impl Editor {
         if changed {
             self.dirty_since = Some(now);
             self.edit_generation = self.edit_generation.wrapping_add(1);
+            self.invalidate_conflict_comparison();
             if !matches!(self.error, Some(Failure::Conflict)) {
                 self.error = None;
             }
@@ -479,12 +500,28 @@ impl Editor {
             || matches!(self.error, Some(Failure::Conflict))
     }
 
-    /// One comparison projection shared by the graphical preview and the
-    /// accessible conflict panel (spec 0738).
-    pub(in crate::ui) fn conflict_comparison(&self) -> Option<ConflictComparison> {
+    /// Invalidate cached decrypted conflict comparison content (spec 0746).
+    pub(in crate::ui) fn invalidate_conflict_comparison(&self) {
+        self.conflict_cache.borrow_mut().take();
+    }
+
+    /// One cached linear comparison projection shared by the graphical preview
+    /// and the accessible conflict panel (specs 0738 and 0746).
+    pub(in crate::ui) fn conflict_comparison(&self) -> Option<Rc<ConflictComparison>> {
         let entry = self.selected_entry()?;
         if !self.has_conflict() {
             return None;
+        }
+        let key = ConflictComparisonKey {
+            selected: self.selected,
+            page_id: entry.page.id.clone(),
+            edit_generation: self.edit_generation,
+            revision: entry.revision,
+        };
+        if let Some(cached) = self.conflict_cache.borrow().as_ref()
+            && cached.key == key
+        {
+            return Some(Rc::clone(&cached.comparison));
         }
         let title = |page: &Page| {
             if page.title.trim().is_empty() {
@@ -505,46 +542,55 @@ impl Editor {
             .iter()
             .map(|block| block.plain_text())
             .collect::<Vec<_>>();
+        let remote_by_id: HashMap<&str, usize> = entry
+            .remote
+            .blocks
+            .iter()
+            .enumerate()
+            .map(|(index, block)| (block.id.as_str(), index))
+            .collect();
+        let local_ids: HashSet<&str> = entry
+            .page
+            .blocks
+            .iter()
+            .map(|block| block.id.as_str())
+            .collect();
         let mut changed_blocks = Vec::new();
-        for block in &entry.page.blocks {
-            let local = block.plain_text();
-            let remote = entry
-                .remote
-                .blocks
-                .iter()
-                .find(|candidate| candidate.id == block.id)
-                .map(|candidate| candidate.plain_text());
+        for (block, local) in entry.page.blocks.iter().zip(&local_blocks) {
+            let remote = remote_by_id
+                .get(block.id.as_str())
+                .map(|index| remote_blocks[*index].clone());
             if remote.as_deref() != Some(local.as_str()) {
                 changed_blocks.push(ConflictBlockDifference {
                     block_id: block.id.clone(),
                     kind: block.kind,
-                    local: Some(local),
+                    local: Some(local.clone()),
                     remote,
                 });
             }
         }
-        for block in &entry.remote.blocks {
-            if !entry
-                .page
-                .blocks
-                .iter()
-                .any(|candidate| candidate.id == block.id)
-            {
+        for (index, block) in entry.remote.blocks.iter().enumerate() {
+            if !local_ids.contains(block.id.as_str()) {
                 changed_blocks.push(ConflictBlockDifference {
                     block_id: block.id.clone(),
                     kind: block.kind,
                     local: None,
-                    remote: Some(block.plain_text()),
+                    remote: Some(remote_blocks[index].clone()),
                 });
             }
         }
-        Some(ConflictComparison {
+        let comparison = Rc::new(ConflictComparison {
             local_title: title(&entry.page),
             remote_title: title(&entry.remote),
             local_blocks,
             remote_blocks,
             changed_blocks,
-        })
+        });
+        *self.conflict_cache.borrow_mut() = Some(CachedConflictComparison {
+            key,
+            comparison: Rc::clone(&comparison),
+        });
+        Some(comparison)
     }
 
     pub(in crate::ui) fn can_save(&self) -> bool {
@@ -607,6 +653,7 @@ impl Editor {
         self.error = None;
         self.conflict_compare = false;
         self.confirm_reload = false;
+        self.invalidate_conflict_comparison();
         true
     }
 
@@ -615,6 +662,9 @@ impl Editor {
             return false;
         }
         self.conflict_compare = !self.conflict_compare;
+        if !self.conflict_compare {
+            self.invalidate_conflict_comparison();
+        }
         true
     }
 
@@ -639,6 +689,7 @@ impl Editor {
         self.dirty_since = None;
         self.conflict_compare = false;
         self.confirm_reload = false;
+        self.invalidate_conflict_comparison();
         true
     }
 
@@ -693,7 +744,7 @@ pub(in crate::ui) struct EncryptedEditorAccessibility {
     pub dirty: bool,
     pub conflict: bool,
     pub conflict_compare: bool,
-    pub conflict_comparison: Option<ConflictComparison>,
+    pub conflict_comparison: Option<Rc<ConflictComparison>>,
     pub confirm_reload: bool,
     pub can_save_as_copy: bool,
     pub can_save: bool,
@@ -1288,6 +1339,7 @@ impl IonOfNotesApp {
                 }
             }
         }
+        self.e2ee.editor.invalidate_conflict_comparison();
         if request_conflict_refresh {
             self.refresh_encrypted_pages_after_conflict();
         }

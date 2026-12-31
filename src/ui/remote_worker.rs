@@ -54,7 +54,6 @@ pub(super) enum RemoteCommand {
     },
     CreateComment {
         temp_id: String,
-        page_id: String,
         input: CommentInput,
         attachment_path: Option<String>,
     },
@@ -256,7 +255,6 @@ fn run(
             }
             RemoteCommand::CreateComment {
                 temp_id,
-                page_id: _,
                 input,
                 attachment_path,
             } => {
