@@ -1511,3 +1511,4 @@ versions from the same read transaction.
 - Spec 744. Give composite comment-with-attachment submissions an explicit operation id and reuse the confirmed upload on retries so lost comment responses never duplicate uploads or comments (R25-03).
 - Spec 745. Serialize POSIX and fallback package publication/recovery with one inter-process lock and journal owner metadata so concurrent publishers wait and recover abandoned journals safely (R25-05).
 - Spec 746. Compute encrypted conflict comparisons with id-indexed linear passes, reuse a cached shared projection while versions are unchanged and invalidate on edits, reloads, page switches and lock/reset (R25-06).
+- Spec 747. Record the R25 dispositions for specs 0741-0746 and final verification/deferred scope (R25 traceability).

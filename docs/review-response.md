@@ -8,7 +8,7 @@ See [current open findings](#current-open-findings) for the current status. Earl
 
 ## Current open findings
 
-The nine R24 findings are tracked in the [R24 disposition](#r24-disposition); earlier rounds remain in their dated dispositions below.
+The six R25 findings are tracked in the [R25 disposition](#r25-disposition); earlier rounds remain in their dated dispositions below.
 **E2EE production status (spec 0670, clarified by spec 0691):** E2EE is
 supported for production use by project decision with the README production
 disclaimer and no absolute security guarantee; independent third-party
@@ -784,3 +784,14 @@ specs are implemented sequentially with one local commit per spec.
 | R24-07 interrupted fallback recovery can remove both public paths | [0737](../spec/spec-0737-idempotent-fallback-publication-recovery.md) | Fixed | Per-artifact roll-forward/rollback with synced journal preserves a verified pair across package/archive backup and install interruptions and repeated recovery |
 | R24-08 accessible comparison omits remote content | [0738](../spec/spec-0738-accessible-conflict-comparison.md) | Fixed | Shared comparison projection exposes local/remote titles, block contents and differences to graphical preview and AccessKit nodes |
 | R24-09 pending client identities retain payloads without bounds | [0739](../spec/spec-0739-bounded-pending-mutation-storage.md) | Fixed | Digest-keyed store enforces entry/byte/TTL budgets, fails closed at capacity, removes completed intents and exposes metrics |
+
+## R25 disposition (specs 0741–0746)
+
+| Finding | Spec | Status | Evidence |
+| --- | --- | --- | --- |
+| R25-01 lost commit acknowledgement blocks server recovery | [0741](../spec/spec-0741-uncertain-commit-reconciliation.md) | Fixed | Recovery accepts ahead durable revisions only with matching identity/fingerprint/revisions, publishes deferred effects, confirms worker and replays after temporary reload outage/restart; unexplained ahead revisions stay rejected |
+| R25-02 upload cleanup records creation outcome before upload exists | [0742](../spec/spec-0742-atomic-upload-cleanup-and-creation.md) | Fixed | Validation precedes cleanup; pruning and new upload commit once with outcome only with the upload; failure/validation retries create without 410 or duplicate outcome |
+| R25-03 composite attachment comment retry duplicates comment/upload | [0744](../spec/spec-0744-recoverable-comment-submission.md) | Fixed | Explicit `CommentSubmission` operation id and bounded confirmed-upload reuse; public helper retry keeps same upload and pending comment identity, one upload/one comment |
+| R25-04 stale pending identity confirms an unexecuted change | [0743](../spec/spec-0743-explicit-intent-lifecycle.md) | Fixed | Pending entries carry resource path; successful resource mutation supersedes older intents so resolve -> reopen -> resolve executes the new intent |
+| R25-05 concurrent fallback publishers remove public paths | [0745](../spec/spec-0745-serialized-fallback-publishers.md) | Fixed | Shared cross-process publication lock covers POSIX/fallback recover-stage-move-cleanup; concurrent publisher waits, recovers after abrupt kill and repeated recovery verifies V7; journal records owner/pid |
+| R25-06 E2EE conflict comparison is quadratic and uncached | [0746](../spec/spec-0746-linear-cached-conflict-comparison.md) | Fixed | Id-indexed linear block comparison preserving order, shared `Rc` cache keyed by page/edit/revision with explicit invalidation on edits/reloads/switches/lock |

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0747. Record the R25 disposition ledger for specs 0741-0746 and verification/deferred scope (R25 traceability).
+
 - Spec 0746. Make E2EE conflict comparison linear and cache its shared graphical/accessibility projection with explicit invalidation on edits, reloads, page switches and lock (R25-06).
 
 - Spec 0745. Serialize concurrent POSIX/fallback package publishers and recovery through one inter-process lock with owner metadata in fallback journals (R25-05).
