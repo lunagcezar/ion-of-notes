@@ -106,6 +106,7 @@ pub use routes::capabilities::{
 };
 pub use routes::openapi::openapi_document;
 pub use url::url_encode;
+pub use usecases::WorkspaceSnapshotSubmission;
 pub use web::serve_axum;
 pub use webhook_sender::{UreqWebhookSender, WebhookSender};
 pub use weekly_digest::DigestDelivery;
@@ -1980,6 +1981,7 @@ impl WorkspaceServer {
         persist: impl FnOnce(&Self) -> std::io::Result<()>,
         scope: crate::cluster::ClusterWriteScope,
     ) -> std::io::Result<()> {
+        self.ensure_persistence_write_admitted()?;
         self.workspace.bump_version();
         let actor = self.current_actor();
         let full_snapshot = matches!(op, ChangeOp::Replace);

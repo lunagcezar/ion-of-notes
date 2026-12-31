@@ -731,6 +731,20 @@ impl DesktopSession {
         server.submit_workspace_snapshot(workspace)
     }
 
+    /// Submit an explicit snapshot with source workspace id and revision.
+    #[cfg(any(feature = "desktop", feature = "android"))]
+    pub fn submit_workspace_snapshot_submission(
+        client: &mut Client<DesktopApi>,
+        submission: crate::server::WorkspaceSnapshotSubmission,
+    ) -> io::Result<Workspace> {
+        let DesktopApi::Local(server) = client.api_mut() else {
+            return Err(io::Error::other(
+                "workspace snapshot requires a local session",
+            ));
+        };
+        server.submit_workspace_snapshot_submission(submission)
+    }
+
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn connect(
         endpoints: Vec<String>,

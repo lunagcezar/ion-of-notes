@@ -1515,3 +1515,4 @@ versions from the same read transaction.
 - Spec 748. Drain an ordered worker barrier before async recovery reads, preserve OutcomeUnknown without clearing recovery context, reject stale worker confirmations and preserve delayed confirmed commits through full persistence and restart (R26-01/02).
 - Spec 749. Use explicit operation slots and key-matched pending completion, retain uploads referenced by pending comments, resume send/complete upload stages, and synchronize bounded attachment-cache indices (R26-03/04/05/06/07).
 - Spec 750. Record the R26 disposition ledger for specs 0748-0749 and final verification/deferred scope (R26 traceability).
+- Spec 751. Centralize ordinary write admission so full/collaboration/desktop snapshot writes fail closed during recovery, validate desktop snapshot source revisions, and remove blocking diagnostic reads from timeout recovery (R27-01/02/03).

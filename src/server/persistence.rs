@@ -253,6 +253,7 @@ impl Drop for AsyncPersist {
 impl WorkspaceServer {
     /// Persist both documents.
     pub fn persist(&self) -> std::io::Result<()> {
+        self.ensure_persistence_write_admitted()?;
         if let Some(writer) = &self.persistence.async_writer {
             let (ack, wait) = mpsc::sync_channel(1);
             writer.send(PersistJob::Write(self.persist_write(None, None), Some(ack)))?;
@@ -373,6 +374,20 @@ impl WorkspaceServer {
             .store(health as u8, Ordering::SeqCst);
     }
 
+    /// Central admission gate for ordinary writes. Recovery writes run only
+    /// inside the coordinator's authorized recovery flow (spec 0751).
+    pub(super) fn ensure_persistence_write_admitted(&self) -> io::Result<()> {
+        let health = self.persistence_health();
+        if health == PersistenceHealth::Healthy {
+            Ok(())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                format!("persistence is unavailable while recovering: {health:?}"),
+            ))
+        }
+    }
+
     /// Fail closed while a previous failure awaits a coherent durable reload.
     pub(super) fn ensure_persistence_ready(&mut self) -> io::Result<()> {
         if self.persistence_health() == PersistenceHealth::Healthy {
@@ -446,11 +461,18 @@ impl WorkspaceServer {
     /// Queue the full snapshot that can recover an earlier background failure.
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn begin_persistence_recovery(&self) -> io::Result<()> {
-        self.try_queue_snapshot()
+        self.ensure_persistence_write_admitted()?;
+        self.try_queue_snapshot_authorized()
     }
 
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(super) fn try_queue_snapshot(&self) -> io::Result<()> {
+        self.ensure_persistence_write_admitted()?;
+        self.try_queue_snapshot_authorized()
+    }
+
+    #[cfg(any(feature = "desktop", feature = "android"))]
+    fn try_queue_snapshot_authorized(&self) -> io::Result<()> {
         let writer = self
             .persistence
             .async_writer
@@ -486,6 +508,7 @@ impl WorkspaceServer {
         page_id: &str,
         block_id: Option<&str>,
     ) -> std::io::Result<()> {
+        self.ensure_persistence_write_admitted()?;
         if let Some(writer) = &self.persistence.async_writer {
             return writer.send(PersistJob::Write(
                 self.persist_write(Some(page_id.to_string()), block_id.map(str::to_string)),
@@ -864,6 +887,7 @@ impl WorkspaceServer {
         collab: &CollabState,
         event: ClusterEvent,
     ) -> io::Result<Option<crate::store::ClusterRevisions>> {
+        self.ensure_persistence_write_admitted()?;
         if self.cluster.is_some() {
             self.persist_cluster_document_scoped_revisions(
                 None,
@@ -889,6 +913,7 @@ impl WorkspaceServer {
         mut collab: CollabState,
         event: ClusterEvent,
     ) -> io::Result<()> {
+        self.ensure_persistence_write_admitted()?;
         if let Err(error) = self.flush_persistence() {
             self.require_cluster_recovery();
             return Err(error);
@@ -1061,41 +1086,19 @@ impl WorkspaceServer {
                 .map_err(|error| io::Error::other(error.to_string()));
         }
         if let Some(writer) = &self.persistence.async_writer {
-            let probe = barrier_timeout.min(RECOVERY_PROBE_TIMEOUT);
-            for attempt in 0..2 {
-                let timeout = if attempt == 0 { barrier_timeout } else { probe };
-                match writer.barrier(timeout) {
-                    Ok(barrier) => {
-                        if let Some(durable) = barrier.durable {
-                            tracing::debug!(
-                                workspace_version = durable.workspace_version,
-                                "persistence worker barrier drained"
-                            );
-                        }
-                        break;
+            match writer.barrier(barrier_timeout) {
+                Ok(barrier) => {
+                    if let Some(durable) = barrier.durable {
+                        tracing::debug!(
+                            workspace_version = durable.workspace_version,
+                            "persistence worker barrier drained"
+                        );
                     }
-                    Err(error) if error.kind() == io::ErrorKind::TimedOut && attempt == 0 => {
-                        // Diagnostic read only: it may let a serialized store
-                        // observe an in-flight write completion, but its result
-                        // is never installed before the worker barrier drains.
-                        if let Err(error) = self.persistence.workspace_store.load() {
-                            tracing::debug!(
-                                %error,
-                                "diagnostic workspace read failed while draining recovery barrier"
-                            );
-                        }
-                        if let Err(error) = self.persistence.collab_store.load() {
-                            tracing::debug!(
-                                %error,
-                                "diagnostic collaboration read failed while draining recovery barrier"
-                            );
-                        }
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::TimedOut => {
-                        return Ok(DurableReload::OutcomeUnknown);
-                    }
-                    Err(error) => return Err(error),
                 }
+                Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+                    return Ok(DurableReload::OutcomeUnknown);
+                }
+                Err(error) => return Err(error),
             }
         }
         let expected_workspace = self.workspace.settings.id.clone();
@@ -1192,6 +1195,7 @@ impl WorkspaceServer {
     /// Persist only the collaboration document, advancing its authoritative
     /// generation even for direct callers that mutated fields in place.
     pub fn persist_collab(&mut self) -> std::io::Result<()> {
+        self.ensure_persistence_write_admitted()?;
         let current = self.collab.version;
         Self::advance_collab_generation(current, &mut self.collab);
         let node_id = self
@@ -1230,6 +1234,7 @@ impl WorkspaceServer {
     }
 
     fn persist_workspace(&self, page_id: Option<&str>, block_id: Option<&str>) -> io::Result<()> {
+        self.ensure_persistence_write_admitted()?;
         let outcome = self.pending_mutation_outcome_for(self.collab.version);
         persist_workspace(
             self.persistence.workspace_store.as_ref(),

@@ -49,14 +49,53 @@ pub(in crate::server) fn replace_workspace(
     Ok(server.workspace.clone())
 }
 
+/// Explicit desktop snapshot submission with a source revision (spec 0752).
+#[derive(Debug, Clone)]
+pub struct WorkspaceSnapshotSubmission {
+    pub workspace_id: String,
+    pub expected_revision: u64,
+    pub operation_id: String,
+    pub workspace: Workspace,
+}
+
 #[cfg(any(feature = "desktop", feature = "android"))]
 impl WorkspaceServer {
     pub(crate) fn submit_workspace_snapshot(
         &mut self,
-        mut workspace: Workspace,
+        workspace: Workspace,
     ) -> std::io::Result<Workspace> {
-        // The editor sends an in-memory draft for the active workspace.
-        // The server owns the revision of the admitted snapshot.
+        let submission = WorkspaceSnapshotSubmission {
+            workspace_id: workspace.settings.id.clone(),
+            expected_revision: workspace.version,
+            operation_id: uuid::Uuid::new_v4().to_string(),
+            workspace,
+        };
+        self.submit_workspace_snapshot_submission(submission)
+    }
+
+    pub(crate) fn submit_workspace_snapshot_submission(
+        &mut self,
+        submission: WorkspaceSnapshotSubmission,
+    ) -> std::io::Result<Workspace> {
+        self.ensure_persistence_write_admitted()?;
+        if submission.workspace_id != self.workspace.settings.id
+            || submission.workspace.settings.id != self.workspace.settings.id
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "workspace snapshot belongs to a different workspace",
+            ));
+        }
+        if submission.expected_revision != self.workspace.version {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "stale workspace snapshot: expected revision {} but server is at {}",
+                    submission.expected_revision, self.workspace.version
+                ),
+            ));
+        }
+        let mut workspace = submission.workspace;
         validate_editor_snapshot(&self.workspace, &workspace).map_err(std::io::Error::other)?;
         workspace.version = self.workspace.version;
         let collab_before = self.collab.clone();

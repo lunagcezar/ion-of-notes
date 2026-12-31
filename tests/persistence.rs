@@ -707,6 +707,8 @@ struct CommitThenErrorStore {
     fail_response_outcomes: Arc<std::sync::atomic::AtomicUsize>,
     write_gate: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
     write_started: Arc<Mutex<Option<std::sync::mpsc::Sender<()>>>>,
+    read_gate: Arc<Mutex<Option<std::sync::mpsc::Receiver<()>>>>,
+    read_attempted: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl WorkspaceStore for CommitThenErrorStore {
@@ -715,6 +717,12 @@ impl WorkspaceStore for CommitThenErrorStore {
     }
 
     fn load(&self) -> io::Result<Option<Workspace>> {
+        self.read_attempted
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let read_gate = self.read_gate.lock().expect("read gate").take();
+        if let Some(read_gate) = read_gate {
+            let _ = read_gate.recv();
+        }
         if self
             .fail_workspace_loads
             .load(std::sync::atomic::Ordering::SeqCst)
@@ -863,6 +871,8 @@ fn committed_async_write_with_lost_acknowledgement_recovers_without_blocking() {
             fail_response_outcomes: Arc::new(AtomicUsize::new(0)),
             write_gate: Arc::new(Mutex::new(None)),
             write_started: Arc::new(Mutex::new(None)),
+            read_gate: Arc::new(Mutex::new(None)),
+            read_attempted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let workspace = store
             .inner
@@ -1004,6 +1014,7 @@ fn upload_cleanup_never_records_a_creation_outcome_without_the_upload() {
         last_edited_time: "2000-01-01T00:00:00Z".into(),
         expiry_time: Some("2000-01-01T01:00:00Z".into()),
         status: UploadStatus::Pending,
+        completed: false,
         filename: Some("expired.txt".into()),
         content_type: Some("text/plain".into()),
         content_length: Some(7),
@@ -1026,6 +1037,8 @@ fn upload_cleanup_never_records_a_creation_outcome_without_the_upload() {
             fail_response_outcomes,
             write_gate: Arc::new(Mutex::new(None)),
             write_started: Arc::new(Mutex::new(None)),
+            read_gate: Arc::new(Mutex::new(None)),
+            read_attempted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let workspace = store
             .inner
@@ -1163,6 +1176,8 @@ fn delayed_async_commit_after_timeout_recovers_without_losing_confirmed_data() {
         fail_response_outcomes: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         write_gate: Arc::new(Mutex::new(Some(gate))),
         write_started: Arc::new(Mutex::new(Some(started))),
+        read_gate: Arc::new(Mutex::new(None)),
+        read_attempted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
     };
     let workspace = store
         .inner
@@ -1280,6 +1295,324 @@ fn delayed_async_commit_after_timeout_recovers_without_losing_confirmed_data() {
             .pages
             .iter()
             .any(|page| page.title == "Delayed committed page")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn outcome_unknown_blocks_direct_full_writes_and_keeps_durable_page() {
+    use ion_of_notes::server::{API_VERSION, ApiResponse};
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc::channel;
+
+    let dir = common::temp_dir("outcome-unknown-direct-write");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("outcome-unknown-direct-write");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let (release, gate) = channel();
+    let (started, _write_started) = channel();
+    let inner = SqliteStore::open(&db).expect("store");
+    let store = CommitThenErrorStore {
+        inner,
+        fail_after_commit: Arc::new(AtomicUsize::new(0)),
+        fail_workspace_loads: Arc::new(AtomicUsize::new(0)),
+        fail_response_outcomes: Arc::new(AtomicUsize::new(0)),
+        write_gate: Arc::new(Mutex::new(Some(gate))),
+        write_started: Arc::new(Mutex::new(Some(started))),
+        read_gate: Arc::new(Mutex::new(None)),
+        read_attempted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let workspace = store
+        .inner
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    let collab = store.inner.load_collab().expect("load").expect("collab");
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    server.enable_async_persistence();
+    server.configure_persistence_flush_timeout(std::time::Duration::from_millis(50));
+    let request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Unknown but durable", "icon": ""}).to_string()),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", "8b7a6c5d-4e3f-4a2b-9c1d-000000000081");
+    let first: ApiResponse = server.handle(&request);
+    assert_eq!(first.status, 503, "{}", first.body);
+    release.send(()).unwrap();
+    // Wait for the worker to commit while the server still reports unknown.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let disk = SqliteStore::open(&db)
+            .expect("disk")
+            .load_workspace()
+            .expect("load")
+            .expect("workspace");
+        if disk
+            .pages
+            .iter()
+            .any(|page| page.title == "Unknown but durable")
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "late write never committed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        server.persistence_health(),
+        ion_of_notes::server::PersistenceHealth::OutcomeUnknown
+    );
+    let full = server.persist().unwrap_err();
+    assert_eq!(full.kind(), io::ErrorKind::WouldBlock);
+    let collab_error = server.persist_collab().unwrap_err();
+    assert_eq!(collab_error.kind(), io::ErrorKind::WouldBlock);
+    let disk = SqliteStore::open(&db)
+        .expect("disk")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert!(
+        disk.pages
+            .iter()
+            .any(|page| page.title == "Unknown but durable"),
+        "blocked full writes must not remove the durable page"
+    );
+    let retry: ApiResponse = server.handle(&request);
+    assert!(
+        (200..300).contains(&retry.status),
+        "retry after blocking full writes must recover: {}",
+        retry.body
+    );
+    drop(server);
+    let disk = SqliteStore::open(&db)
+        .expect("disk")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        disk.pages
+            .iter()
+            .filter(|page| page.title == "Unknown but durable")
+            .count(),
+        1
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn blocked_diagnostic_reads_do_not_extend_recovery_timeout() {
+    use ion_of_notes::server::{API_VERSION, ApiResponse};
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc::channel;
+
+    let dir = common::temp_dir("blocked-diagnostic-read");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("blocked-diagnostic-read");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let (release_write, write_gate) = channel();
+    let (started, _write_started) = channel();
+    let (release_read, read_gate) = channel();
+    let inner = SqliteStore::open(&db).expect("store");
+    let store = CommitThenErrorStore {
+        inner,
+        fail_after_commit: Arc::new(AtomicUsize::new(0)),
+        fail_workspace_loads: Arc::new(AtomicUsize::new(0)),
+        fail_response_outcomes: Arc::new(AtomicUsize::new(0)),
+        write_gate: Arc::new(Mutex::new(Some(write_gate))),
+        write_started: Arc::new(Mutex::new(Some(started))),
+        read_gate: Arc::new(Mutex::new(Some(read_gate))),
+        read_attempted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let read_attempted = Arc::clone(&store.read_attempted);
+    let workspace = store
+        .inner
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    let collab = store.inner.load_collab().expect("load").expect("collab");
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    server.enable_async_persistence();
+    server.configure_persistence_flush_timeout(std::time::Duration::from_millis(50));
+    let request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Blocked read", "icon": ""}).to_string()),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", "8b7a6c5d-4e3f-4a2b-9c1d-000000000082");
+    let (done, wait) = channel();
+    let handle = std::thread::spawn(move || {
+        let response: ApiResponse = server.handle(&request);
+        let _ = done.send((response, server));
+    });
+    let (response, mut server) = wait
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .expect("recovery response must not wait for a diagnostic store read");
+    assert_eq!(response.status, 503, "{}", response.body);
+    assert!(
+        !read_attempted.load(std::sync::atomic::Ordering::SeqCst),
+        "barrier timeout must not perform a blocking diagnostic read"
+    );
+    release_write.send(()).unwrap();
+    release_read.send(()).unwrap();
+    handle.join().unwrap();
+    let retry: ApiResponse = server.handle(
+        &ApiRequest::new(
+            Method::Post,
+            "/api/v2/pages",
+            Some(serde_json::json!({"title": "Blocked read", "icon": ""}).to_string()),
+        )
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("Idempotency-Key", "8b7a6c5d-4e3f-4a2b-9c1d-000000000082"),
+    );
+    assert!(
+        (200..300).contains(&retry.status),
+        "retry after unblocking must recover: {}",
+        retry.body
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+fn desktop_snapshot_requires_current_revision_after_recovery() {
+    use ion_of_notes::app::{DesktopApi, desktop_session::DesktopSession};
+    use ion_of_notes::server::{API_VERSION, ApiResponse};
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc::channel;
+
+    let dir = common::temp_dir("desktop-stale-snapshot");
+    let db = dir.join("shared.sqlite");
+    let initial = Workspace::seed("desktop-stale-snapshot");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&initial, &collab)
+        .expect("seed snapshot");
+    let (release, gate) = channel();
+    let (started, _write_started) = channel();
+    let inner = SqliteStore::open(&db).expect("store");
+    let store = CommitThenErrorStore {
+        inner,
+        fail_after_commit: Arc::new(AtomicUsize::new(0)),
+        fail_workspace_loads: Arc::new(AtomicUsize::new(0)),
+        fail_response_outcomes: Arc::new(AtomicUsize::new(0)),
+        write_gate: Arc::new(Mutex::new(Some(gate))),
+        write_started: Arc::new(Mutex::new(Some(started))),
+        read_gate: Arc::new(Mutex::new(None)),
+        read_attempted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    let workspace = store
+        .inner
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    let collab = store.inner.load_collab().expect("load").expect("collab");
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    server.enable_async_persistence();
+    server.configure_persistence_flush_timeout(std::time::Duration::from_millis(50));
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+    let request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/pages",
+        Some(serde_json::json!({"title": "Recovered page", "icon": ""}).to_string()),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", "8b7a6c5d-4e3f-4a2b-9c1d-000000000083");
+    let first: ApiResponse = client.api_mut().handle(&request);
+    assert_eq!(first.status, 503, "{}", first.body);
+    release.send(()).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let disk = SqliteStore::open(&db)
+            .expect("disk")
+            .load_workspace()
+            .expect("load")
+            .expect("workspace");
+        if disk.pages.iter().any(|page| page.title == "Recovered page") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "late write never committed"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let mut stale = initial.clone();
+    stale.name = "Stale rename".into();
+    let blocked = DesktopSession::submit_workspace_snapshot(&mut client, stale.clone());
+    assert_eq!(
+        blocked
+            .expect_err("snapshot during OutcomeUnknown must be blocked")
+            .kind(),
+        io::ErrorKind::WouldBlock
+    );
+    let retry: ApiResponse = client.api_mut().handle(&request);
+    assert!(
+        (200..300).contains(&retry.status),
+        "retry must recover the page: {}",
+        retry.body
+    );
+    let stale_result = DesktopSession::submit_workspace_snapshot(&mut client, stale);
+    assert!(
+        stale_result.is_err(),
+        "stale snapshot from revision 0 must conflict with recovered revision 1"
+    );
+    let current = client.workspace_v2().expect("current workspace");
+    assert!(
+        current
+            .pages
+            .iter()
+            .any(|page| page.title == "Recovered page"),
+        "stale snapshot must not remove recovered page"
+    );
+    let mut updated = current.clone();
+    updated.name = "Current rename".into();
+    let accepted = DesktopSession::submit_workspace_snapshot(&mut client, updated)
+        .expect("snapshot with current source revision is accepted");
+    assert_eq!(accepted.version, current.version + 1);
+    assert!(
+        accepted
+            .pages
+            .iter()
+            .any(|page| page.title == "Recovered page")
+    );
+    let DesktopApi::Local(server) = client.api_mut() else {
+        unreachable!()
+    };
+    server.flush_persistence().expect("flush accepted snapshot");
+    drop(client);
+    let disk = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(disk.name, "Current rename");
+    assert_eq!(
+        disk.pages
+            .iter()
+            .filter(|page| page.title == "Recovered page")
+            .count(),
+        1
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
