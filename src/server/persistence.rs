@@ -105,6 +105,7 @@ enum DurableReload {
 }
 
 const RECOVERY_PROBE_TIMEOUT: Duration = Duration::from_millis(250);
+const RECOVERY_RETRY_TIMEOUT: Duration = Duration::from_secs(2);
 
 const PERSIST_QUEUE_CAPACITY: usize = 64;
 
@@ -1004,7 +1005,7 @@ impl WorkspaceServer {
     /// acknowledged that exact durable revision.
     pub(super) fn recover_failed_async_mutation(&mut self) -> io::Result<()> {
         self.set_persistence_health(PersistenceHealth::ReloadRequired);
-        let timeout = self.persistence_flush_timeout();
+        let timeout = self.persistence_flush_timeout().min(RECOVERY_RETRY_TIMEOUT);
         let resolution = match self.reload_durable_state(timeout) {
             Ok(DurableReload::OutcomeUnknown) => {
                 self.crdt.reset_all();
@@ -1060,19 +1061,31 @@ impl WorkspaceServer {
                 .map_err(|error| io::Error::other(error.to_string()));
         }
         if let Some(writer) = &self.persistence.async_writer {
-            match writer.barrier(barrier_timeout) {
-                Ok(barrier) => {
-                    if let Some(durable) = barrier.durable {
-                        tracing::debug!(
-                            workspace_version = durable.workspace_version,
-                            "persistence worker barrier drained"
-                        );
+            let probe = barrier_timeout.min(RECOVERY_PROBE_TIMEOUT);
+            for attempt in 0..2 {
+                let timeout = if attempt == 0 { barrier_timeout } else { probe };
+                match writer.barrier(timeout) {
+                    Ok(barrier) => {
+                        if let Some(durable) = barrier.durable {
+                            tracing::debug!(
+                                workspace_version = durable.workspace_version,
+                                "persistence worker barrier drained"
+                            );
+                        }
+                        break;
                     }
+                    Err(error) if error.kind() == io::ErrorKind::TimedOut && attempt == 0 => {
+                        // Diagnostic read only: it may let a serialized store
+                        // observe an in-flight write completion, but its result
+                        // is never installed before the worker barrier drains.
+                        let _ = self.persistence.workspace_store.load();
+                        let _ = self.persistence.collab_store.load();
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::TimedOut => {
+                        return Ok(DurableReload::OutcomeUnknown);
+                    }
+                    Err(error) => return Err(error),
                 }
-                Err(error) if error.kind() == io::ErrorKind::TimedOut => {
-                    return Ok(DurableReload::OutcomeUnknown);
-                }
-                Err(error) => return Err(error),
             }
         }
         let expected_workspace = self.workspace.settings.id.clone();
