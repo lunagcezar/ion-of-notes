@@ -1509,3 +1509,4 @@ versions from the same read transaction.
 - Spec 742. Validate upload creation before maintenance, commit expired-upload pruning and creation atomically in one workspace write, and record the request outcome only with the created upload (R25-02).
 - Spec 743. Track pending identities by resource path and supersede older uncertain intents after an intervening successful resource mutation, so later identical content is a new operation (R25-04).
 - Spec 744. Give composite comment-with-attachment submissions an explicit operation id and reuse the confirmed upload on retries so lost comment responses never duplicate uploads or comments (R25-03).
+- Spec 745. Serialize POSIX and fallback package publication/recovery with one inter-process lock and journal owner metadata so concurrent publishers wait and recover abandoned journals safely (R25-05).

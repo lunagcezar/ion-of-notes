@@ -732,6 +732,80 @@ package_publish.publish_fallback(Path(sys.argv[2]), Path(sys.argv[3]), out, arch
             "recovery left an unexpected payload {first}"
         );
     }
+
+    // Two fallback publishers must serialize through the publication lock:
+    // while publisher A owns an in-progress journal, B waits; killing A lets B
+    // recover the abandoned journal and publish its own complete generation.
+    let (stage_a, archive_a) = make_package("v6");
+    let ready = temp.join("publisher-a-ready");
+    let pause_script = r#"
+import sys
+import time
+from pathlib import Path
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+import package_publish
+ready = Path(sys.argv[6])
+original = package_publish.write_fallback_journal
+def pause_after_prepared(root, journal):
+    original(root, journal)
+    if journal.get("phase") == "prepared" and not ready.exists():
+        ready.write_text(str(journal.get("owner", "")))
+        time.sleep(60)
+package_publish.write_fallback_journal = pause_after_prepared
+package_publish.publish_fallback(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]), Path(sys.argv[5]))
+"#;
+    let mut publisher_a = Command::new("python3")
+        .arg("-c")
+        .arg(pause_script)
+        .args([
+            publisher.to_str().unwrap(),
+            stage_a.to_str().unwrap(),
+            archive_a.to_str().unwrap(),
+            out.to_str().unwrap(),
+            archive.to_str().unwrap(),
+            ready.to_str().unwrap(),
+        ])
+        .spawn()
+        .expect("spawn publisher A");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !ready.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "publisher A did not write its prepared journal"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let (stage_b, archive_b) = make_package("v7");
+    let mut publisher_b = Command::new("python3")
+        .arg("-c")
+        .arg(recover.replace(
+            "package_publish.recover_fallback(Path(sys.argv[2]), Path(sys.argv[3]))",
+            "package_publish.publish_fallback(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]), Path(sys.argv[5]))",
+        ).as_str())
+        .args([
+            publisher.to_str().unwrap(),
+            stage_b.to_str().unwrap(),
+            archive_b.to_str().unwrap(),
+            out.to_str().unwrap(),
+            archive.to_str().unwrap(),
+        ])
+        .spawn()
+        .expect("spawn publisher B");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        publisher_b.try_wait().expect("poll publisher B").is_none(),
+        "publisher B must wait for the active fallback publication lock"
+    );
+    publisher_a.kill().expect("kill publisher A");
+    let _ = publisher_a.wait();
+    let status_b = publisher_b.wait().expect("wait for publisher B");
+    assert!(
+        status_b.success(),
+        "publisher B must recover the abandoned journal and publish V7"
+    );
+    assert_eq!(verify_current(), "v7");
+    run_recovery();
+    assert_eq!(verify_current(), "v7");
     fs::remove_dir_all(temp).unwrap();
 }
 

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0745. Serialize concurrent POSIX/fallback package publishers and recovery through one inter-process lock with owner metadata in fallback journals (R25-05).
+
 - Spec 0744. Add recoverable composite comment submissions with explicit operation identity and confirmed-upload reuse across retries (R25-03).
 
 - Spec 0743. Supersede stale pending resource intents after intervening successful mutations so a later identical request is executed as a new intent (R25-04).

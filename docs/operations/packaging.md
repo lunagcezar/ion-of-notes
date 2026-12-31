@@ -102,7 +102,10 @@ zip archive is copied into `dist/`.
   next publisher startup completes or rolls back an interrupted publication
   (spec 0729). Recovery reconciles each artifact independently, keeps an
   already verified pair and never deletes a public original without a backup;
-  repeated recovery is idempotent (spec 0737).
+  repeated recovery is idempotent (spec 0737). POSIX and fallback publication
+  and recovery share one inter-process lock for the full transaction so a
+  concurrent publisher waits or recovers an abandoned journal after an abrupt
+  exit (spec 0745).
 - Packages carry both the client and server artifacts in one directory and
   manifest; `scripts/package_manifest.py` writes `manifest.json` and
   `SHA256SUMS` and records platform, target triple, profile, version, source

@@ -19,6 +19,7 @@ import os
 import shutil
 import sys
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -109,12 +110,40 @@ def migrate_legacy(out: Path, archive: Path, root: Path) -> Path | None:
     return legacy
 
 
-def publish_posix(package: Path, archive_temp: Path, out: Path, archive: Path) -> None:
-    import fcntl
-
+@contextmanager
+def publication_lock(out: Path):
+    """Serialize POSIX and fallback publication/recovery for one public path."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    with out.with_name(f".{out.name}.publish.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    lock_path = out.with_name(f".{out.name}.publish.lock")
+    lock = lock_path.open("a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            if lock.seek(0, os.SEEK_END) == 0:
+                lock.write(b"\0")
+                lock.flush()
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    finally:
+        lock.close()
+
+
+def publish_posix(package: Path, archive_temp: Path, out: Path, archive: Path) -> None:
+    with publication_lock(out):
         publish_generation(package, archive_temp, out, archive)
 
 
@@ -214,6 +243,12 @@ def verified_pair(out: Path, archive: Path) -> bool:
 
 
 def recover_fallback(out: Path, archive: Path) -> None:
+    """Recover an interrupted fallback publication under the publication lock."""
+    with publication_lock(out):
+        _recover_fallback_locked(out, archive)
+
+
+def _recover_fallback_locked(out: Path, archive: Path) -> None:
     """Recover an interrupted fallback publication from its durable journal.
 
     Recovery is idempotent at every public-path move: an already verified
@@ -301,59 +336,62 @@ def publish_fallback(package: Path, archive_temp: Path, out: Path, archive: Path
     """
     root = release_root_for(out, archive)
     root.mkdir(parents=True, exist_ok=True)
-    recover_fallback(out, archive)
-    token = f"{os.getpid()}.{uuid.uuid4().hex[:8]}"
-    generation_name = f"fallback-gen-{token}"
-    generation = root / generation_name
-    generation.mkdir(parents=True, exist_ok=False)
-    out_backup = out.with_name(f".{out.name}.backup.{token}")
-    archive_backup = archive.with_name(f".{archive.name}.backup.{token}")
-    had_out = out.exists()
-    had_archive = archive.exists()
-    try:
-        shutil.move(str(package), str(generation / "package"))
-        shutil.move(str(archive_temp), str(generation / archive.name))
-        package_manifest.verify(generation / "package", generation / archive.name)
-    except BaseException:
-        shutil.rmtree(generation, ignore_errors=True)
-        raise
-    journal = {
-        "out": str(out),
-        "archive": str(archive),
-        "generation": generation_name,
-        "out_backup": str(out_backup),
-        "archive_backup": str(archive_backup),
-        "had_out": had_out,
-        "had_archive": had_archive,
-        "phase": "prepared",
-    }
-    write_fallback_journal(root, journal)
-    try:
-        if had_out:
-            shutil.move(str(out), str(out_backup))
-        if had_archive:
-            shutil.move(str(archive), str(archive_backup))
-        journal["phase"] = "backed_up"
-        write_fallback_journal(root, journal)
-        shutil.move(str(generation / "package"), str(out))
-        journal["phase"] = "package_installed"
-        write_fallback_journal(root, journal)
-        shutil.move(str(generation / archive.name), str(archive))
-        journal["phase"] = "complete"
-        write_fallback_journal(root, journal)
-        package_manifest.verify(out, archive)
-    except BaseException:
+    with publication_lock(out):
+        _recover_fallback_locked(out, archive)
+        token = f"{os.getpid()}.{uuid.uuid4().hex[:8]}"
+        generation_name = f"fallback-gen-{token}"
+        generation = root / generation_name
+        generation.mkdir(parents=True, exist_ok=False)
+        out_backup = out.with_name(f".{out.name}.backup.{token}")
+        archive_backup = archive.with_name(f".{archive.name}.backup.{token}")
+        had_out = out.exists()
+        had_archive = archive.exists()
         try:
-            recover_fallback(out, archive)
+            shutil.move(str(package), str(generation / "package"))
+            shutil.move(str(archive_temp), str(generation / archive.name))
+            package_manifest.verify(generation / "package", generation / archive.name)
         except BaseException:
-            pass
-        raise
-    if out_backup.exists():
-        shutil.rmtree(out_backup, ignore_errors=True)
-    if archive_backup.exists():
-        archive_backup.unlink()
-    shutil.rmtree(generation, ignore_errors=True)
-    clear_fallback_journal(root)
+            shutil.rmtree(generation, ignore_errors=True)
+            raise
+        journal = {
+            "out": str(out),
+            "archive": str(archive),
+            "generation": generation_name,
+            "owner": token,
+            "pid": os.getpid(),
+            "out_backup": str(out_backup),
+            "archive_backup": str(archive_backup),
+            "had_out": had_out,
+            "had_archive": had_archive,
+            "phase": "prepared",
+        }
+        write_fallback_journal(root, journal)
+        try:
+            if had_out:
+                shutil.move(str(out), str(out_backup))
+            if had_archive:
+                shutil.move(str(archive), str(archive_backup))
+            journal["phase"] = "backed_up"
+            write_fallback_journal(root, journal)
+            shutil.move(str(generation / "package"), str(out))
+            journal["phase"] = "package_installed"
+            write_fallback_journal(root, journal)
+            shutil.move(str(generation / archive.name), str(archive))
+            journal["phase"] = "complete"
+            write_fallback_journal(root, journal)
+            package_manifest.verify(out, archive)
+        except BaseException:
+            try:
+                _recover_fallback_locked(out, archive)
+            except BaseException:
+                pass
+            raise
+        if out_backup.exists():
+            shutil.rmtree(out_backup, ignore_errors=True)
+        if archive_backup.exists():
+            archive_backup.unlink()
+        shutil.rmtree(generation, ignore_errors=True)
+        clear_fallback_journal(root)
 
 
 def main() -> None:
