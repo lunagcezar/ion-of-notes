@@ -113,6 +113,7 @@ fn postgres_expired_writer_cannot_persist_documents_crdt_or_collab() {
         collaboration_revision: collab.version,
         created_at: 0,
         response: None,
+        resource: None,
     };
     let error = store_a
         .persist_cluster_documents_fenced(
@@ -976,6 +977,7 @@ fn postgres_same_logical_collaboration_revision_cannot_overwrite_authoritative_s
         collaboration_revision: 4,
         created_at: 0,
         response: None,
+        resource: None,
     };
     let rejected = store
         .persist_cluster_documents_fenced(
@@ -2381,6 +2383,7 @@ fn postgres_same_lease_conflicting_writes_are_serialized() {
             collaboration_revision: 4,
             created_at: 0,
             response: None,
+            resource: None,
         };
         threads.push(std::thread::spawn(move || {
             let record = ClusterPublication {
@@ -2534,6 +2537,7 @@ fn postgres_same_lease_conflicting_writes_are_serialized() {
             collaboration_revision: 5,
             created_at: 0,
             response: None,
+            resource: None,
         };
         threads.push(std::thread::spawn(move || {
             let record = ClusterPublication {

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0734. Persist and expose committed resource identity for mutation outcomes, recover comments by id on 410 and remove ambiguous heuristic matching for legacy outcomes (R24-04).
+
 - Spec 0733. Acknowledge typed client mutations only after successful response decoding so incomplete 2xx responses keep the pending identity and retry without duplication (R24-03).
 
 - Spec 0732. Defer realtime, CRDT, snapshot, comment and webhook effects until durable acknowledgement and discard them for rejected asynchronous keyed mutations (R24-02).

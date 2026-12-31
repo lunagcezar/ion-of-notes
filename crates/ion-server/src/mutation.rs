@@ -22,6 +22,16 @@ impl ClusterMutationIdentity {
     }
 }
 
+/// Unambiguous identity of the resource created or changed by a committed
+/// mutation, used for explicit recovery when the original response is lost.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommittedMutationResource {
+    pub resource_kind: String,
+    pub resource_id: String,
+    #[serde(default)]
+    pub committed_revision: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClusterMutationOutcome {
     pub identity: ClusterMutationIdentity,
@@ -33,6 +43,9 @@ pub struct ClusterMutationOutcome {
     /// Original response, when the handler can prepare it before commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response: Option<ion_contract::ApiResponse>,
+    /// Resource identity recorded with the committed outcome (spec 0734).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<CommittedMutationResource>,
 }
 
 fn is_zero(value: &u64) -> bool {

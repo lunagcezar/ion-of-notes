@@ -33,6 +33,9 @@ pub enum ClientError {
         mutation_id: String,
         workspace_revision: u64,
         collaboration_revision: u64,
+        resource_kind: Option<String>,
+        resource_id: Option<String>,
+        committed_revision: Option<u64>,
     },
 }
 
@@ -53,11 +56,22 @@ impl fmt::Display for ClientError {
             ClientError::CommittedWithoutResponse {
                 mutation_id,
                 workspace_revision,
+                resource_kind,
+                resource_id,
                 ..
-            } => write!(
-                f,
-                "mutation {mutation_id} committed at workspace revision {workspace_revision}, but its response is unavailable"
-            ),
+            } => {
+                if let (Some(kind), Some(id)) = (resource_kind, resource_id) {
+                    write!(
+                        f,
+                        "mutation {mutation_id} committed at workspace revision {workspace_revision}, but its response is unavailable; recover {kind} {id}"
+                    )
+                } else {
+                    write!(
+                        f,
+                        "mutation {mutation_id} committed at workspace revision {workspace_revision}, but its response is unavailable"
+                    )
+                }
+            }
         }
     }
 }
@@ -88,6 +102,17 @@ pub fn v2_response_error(status: u16, body: String) -> ClientError {
                     .and_then(|value| value.get("collaboration_revision"))
                     .and_then(|value| value.as_u64())
                     .unwrap_or_default(),
+                resource_kind: data
+                    .and_then(|value| value.get("resource_kind"))
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string),
+                resource_id: data
+                    .and_then(|value| value.get("resource_id"))
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string),
+                committed_revision: data
+                    .and_then(|value| value.get("committed_revision"))
+                    .and_then(|value| value.as_u64()),
             }
         }
         Ok(error) => ClientError::Api(Box::new(error)),

@@ -1,5 +1,4 @@
 use super::*;
-use crate::model::ParentDto;
 use std::path::Path;
 
 /// Largest comment attachment accepted before reading it into memory. The
@@ -78,25 +77,19 @@ impl<A: RequestTransport> Client<A> {
     pub fn create_comment_v2(&mut self, input: &CommentInput) -> Result<CommentDto, ClientError> {
         let body = encode_body(input)?;
         let request = self.v2_request(Method::Post, "/api/v2/comments", Some(body))?;
-        match self.call_v2(request) {
+        match self.call_v2(request.clone()) {
             Ok(comment) => Ok(comment),
-            Err(error @ ClientError::CommittedWithoutResponse { .. }) => {
-                let (page, block) = match &input.parent {
-                    ParentDto::Page { page_id } => (Some(page_id.as_str()), None),
-                    ParentDto::Block { block_id } => (None, Some(block_id.as_str())),
-                    _ => (None, None),
-                };
-                let comments = self.list_comments_v2(page, block)?;
-                comments
-                    .into_iter()
-                    .rev()
-                    .find(|comment| {
-                        comment.parent == input.parent
-                            && comment.rich_text == input.rich_text
-                            && comment.attachments.is_empty() == input.attachments.is_empty()
-                    })
-                    .ok_or(error)
+            Err(ClientError::CommittedWithoutResponse {
+                resource_kind: Some(kind),
+                resource_id: Some(id),
+                ..
+            }) if kind == "comment" => {
+                let comment = self.get_comment_v2(&id)?;
+                self.complete_pending_mutation(&request);
+                Ok(comment)
             }
+            // Legacy outcomes without an explicit resource identity are
+            // ambiguous; never guess by matching text or attachment presence.
             Err(error) => Err(error),
         }
     }

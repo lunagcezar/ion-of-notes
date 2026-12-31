@@ -11,7 +11,7 @@ use std::{thread, time::Duration};
 use super::WorkspaceServer;
 use crate::cluster::{
     ClusterEvent, ClusterFailure, ClusterMutationIdentity, ClusterMutationOutcome,
-    ClusterPublication,
+    ClusterPublication, CommittedMutationResource,
 };
 use crate::collab::CollabState;
 use crate::lock::LockExt;
@@ -25,6 +25,7 @@ pub(super) struct PendingMutation {
     identity: ClusterMutationIdentity,
     created_at: u64,
     response: Option<super::ApiResponse>,
+    resource: Option<CommittedMutationResource>,
 }
 
 impl PendingMutation {
@@ -39,6 +40,10 @@ impl PendingMutation {
             collaboration_revision,
             created_at: self.created_at,
             response: self.response.clone(),
+            resource: self.resource.clone().map(|mut resource| {
+                resource.committed_revision = workspace_revision;
+                resource
+            }),
         }
     }
 }
@@ -471,22 +476,43 @@ impl WorkspaceServer {
         identity: Option<ClusterMutationIdentity>,
         created_at: u64,
         operation: impl FnOnce(&mut Self) -> T,
-    ) -> T {
+    ) -> (T, Option<CommittedMutationResource>) {
         let mutation = identity.map(|identity| PendingMutation {
             identity,
             created_at,
             response: None,
+            resource: None,
         });
         let previous =
             std::mem::replace(&mut *self.runtime.cluster_mutation.lock_or_log(), mutation);
         let result = operation(self);
+        let resource = self
+            .runtime
+            .cluster_mutation
+            .lock_or_log()
+            .as_ref()
+            .and_then(|pending| pending.resource.clone())
+            .map(|mut resource| {
+                resource.committed_revision = self.workspace.version;
+                resource
+            });
         *self.runtime.cluster_mutation.lock_or_log() = previous;
-        result
+        (result, resource)
     }
 
     pub(super) fn prepare_mutation_response(&self, status: u16, data: impl serde::Serialize) {
         if let Some(pending) = self.runtime.cluster_mutation.lock_or_log().as_mut() {
             pending.response = Some(super::response::json(status, super::Envelope::ok(data)));
+        }
+    }
+
+    pub(super) fn prepare_committed_resource(&self, kind: &str, id: &str) {
+        if let Some(pending) = self.runtime.cluster_mutation.lock_or_log().as_mut() {
+            pending.resource = Some(CommittedMutationResource {
+                resource_kind: kind.to_string(),
+                resource_id: id.to_string(),
+                committed_revision: 0,
+            });
         }
     }
 

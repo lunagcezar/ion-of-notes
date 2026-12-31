@@ -87,6 +87,7 @@ pub(in crate::server) fn create_comment(
     };
     server.workspace.comments.push(comment.clone());
     server.prepare_mutation_response(201, &comment);
+    server.prepare_committed_resource("comment", &comment.id);
     server
         .write(ChangeOp::Create, &page_id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;

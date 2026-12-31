@@ -7,4 +7,4 @@ pub mod mutation;
 pub mod openapi;
 pub mod policy;
 
-pub use mutation::{ClusterMutationIdentity, ClusterMutationOutcome};
+pub use mutation::{ClusterMutationIdentity, ClusterMutationOutcome, CommittedMutationResource};

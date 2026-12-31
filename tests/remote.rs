@@ -1577,6 +1577,163 @@ fn typed_client_reconciles_committed_comment_without_response() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn committed_comment_recovery_uses_the_recorded_resource_identity() {
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
+
+    let dir = common::temp_dir("comment-resource-recovery");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("comment-resource-recovery");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let store = SqliteStore::open(&db).expect("store");
+    let workspace = store.load_workspace().expect("load").expect("workspace");
+    let collab = store.load_collab().expect("load").expect("collab");
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+    admin
+        .execute_batch(
+            "CREATE TRIGGER fail_receipt BEFORE INSERT ON cluster_mutations
+             WHEN NEW.mutation_id LIKE 'idempotent:%'
+             BEGIN SELECT RAISE(ABORT, 'receipt failed'); END;",
+        )
+        .expect("install receipt failure");
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Same content")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let first_body = serde_json::to_string(&input).unwrap();
+    let first_request = client
+        .v2_request(Method::Post, "/api/v2/comments", Some(first_body.clone()))
+        .unwrap();
+    let first_key = first_request
+        .header("Idempotency-Key")
+        .expect("first key")
+        .to_string();
+    assert!(client.create_comment_v2(&input).is_err());
+    let first_comment_id: String = admin
+        .query_row(
+            "SELECT json_extract(outcome_json, '$.resource.resource_id')
+             FROM cluster_mutations WHERE mutation_id = ?1",
+            [&first_key],
+            |row| row.get(0),
+        )
+        .expect("recorded comment resource");
+    assert!(first_comment_id.starts_with("comment-"));
+
+    // A second identical comment is a different intent and must not be
+    // mistaken for the first operation during recovery.
+    let second_request = ApiRequest::new(
+        Method::Post,
+        "/api/v2/comments",
+        Some(first_body),
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token")
+    .with_header("Idempotency-Key", "c2c2c2c2-1111-4222-8333-000000000044");
+    let second = client.api_mut().handle(&second_request);
+    assert!(
+        second.status == 503,
+        "the injected receipt failure must still leave the second comment committed: {}",
+        second.body
+    );
+    let second_comment_id: String = admin
+        .query_row(
+            "SELECT json_extract(outcome_json, '$.resource.resource_id')
+             FROM cluster_mutations WHERE mutation_id = ?1",
+            ["c2c2c2c2-1111-4222-8333-000000000044"],
+            |row| row.get(0),
+        )
+        .expect("second comment resource");
+    assert_ne!(first_comment_id, second_comment_id);
+
+    admin
+        .execute(
+            "UPDATE cluster_mutations
+             SET outcome_json = json_remove(outcome_json, '$.response')
+             WHERE mutation_id = ?1",
+            [&first_key],
+        )
+        .expect("remove original response");
+    let recovered = client
+        .create_comment_v2(&input)
+        .expect("410 outcome must recover the recorded resource");
+    assert_eq!(
+        recovered.id, first_comment_id,
+        "recovery must return the original committed comment, not a newer identical one"
+    );
+    assert_ne!(recovered.id, second_comment_id);
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("list comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Same content"))
+            .count(),
+        2,
+        "recovery must not create another comment"
+    );
+
+    // A legacy outcome without resource metadata is ambiguous and must not
+    // fall back to matching another comment by text.
+    assert!(client.create_comment_v2(&input).is_err());
+    let legacy_key: String = admin
+        .query_row(
+            "SELECT mutation_id FROM cluster_mutations
+             WHERE mutation_id NOT LIKE 'idempotent:%'
+               AND mutation_id NOT IN (?1, ?2)
+             ORDER BY rowid DESC LIMIT 1",
+            [&first_key, &"c2c2c2c2-1111-4222-8333-000000000044".to_string()],
+            |row| row.get(0),
+        )
+        .expect("third committed outcome");
+    admin
+        .execute(
+            "UPDATE cluster_mutations
+             SET outcome_json = json_remove(outcome_json, '$.response', '$.resource')
+             WHERE mutation_id = ?1",
+            [&legacy_key],
+        )
+        .expect("remove legacy metadata");
+    let legacy = client.create_comment_v2(&input);
+    assert!(
+        matches!(legacy, Err(ClientError::CommittedWithoutResponse { resource_id: None, .. })),
+        "legacy outcomes without a resource identity must stay ambiguous: {legacy:?}"
+    );
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("list comments");
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment
+                .rich_text
+                .iter()
+                .any(|text| text.plain_text() == "Same content"))
+            .count(),
+        3,
+        "an ambiguous legacy recovery must not guess or create another comment"
+    );
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn websocket_uses_the_shared_failover_endpoint_pool() {
     let workspace = Workspace::seed("failover-websocket");

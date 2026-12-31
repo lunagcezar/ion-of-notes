@@ -9,7 +9,9 @@ use super::super::error::handler_error;
 use super::super::response::{json, v2_error, write_timeout_response};
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use super::pipeline;
-use crate::cluster::{ClusterMutationIdentity, ClusterMutationOutcome};
+use crate::cluster::{
+    ClusterMutationIdentity, ClusterMutationOutcome, CommittedMutationResource,
+};
 use crate::lock::LockExt;
 
 const IDEMPOTENCY_HEADER: &str = "idempotency-key";
@@ -267,11 +269,13 @@ impl WorkspaceServer {
         if defer_publication {
             self.begin_deferred_publication();
         }
-        let response = match self.with_cluster_mutation(identity.clone(), created_at, |server| {
-            server.dispatch_v2_resource(request, path, query, request_id, connection)
-        }) {
-            Ok(response) => response,
-            Err(error) => {
+        let (response, resource) = match self.with_cluster_mutation(
+            identity.clone(),
+            created_at,
+            |server| server.dispatch_v2_resource(request, path, query, request_id, connection),
+        ) {
+            (Ok(response), resource) => (response, resource),
+            (Err(error), _) => {
                 if defer_publication {
                     self.discard_deferred_publication();
                 }
@@ -305,7 +309,7 @@ impl WorkspaceServer {
             if defer_publication {
                 self.commit_deferred_publication();
             }
-            self.remember_idempotent_response(identity, &response, created_at)
+            self.remember_idempotent_response(identity, &response, created_at, resource)
                 .map_err(|error| {
                     tracing::warn!(%error, "cannot persist idempotent mutation response");
                     v2_error(
@@ -400,16 +404,23 @@ impl WorkspaceServer {
                 request_id,
             );
         }
+        let mut additional = serde_json::json!({
+            "mutation_id": identity.id,
+            "workspace_revision": outcome.workspace_revision,
+            "collaboration_revision": outcome.collaboration_revision,
+        });
+        if let Some(resource) = &outcome.resource {
+            additional["resource_kind"] = serde_json::json!(resource.resource_kind);
+            additional["resource_id"] = serde_json::json!(resource.resource_id);
+            additional["committed_revision"] =
+                serde_json::json!(resource.committed_revision);
+        }
         Err(v2_error(
             410,
             CODE_MUTATION_RESPONSE_UNAVAILABLE,
             "The mutation committed. Its original response is unavailable.",
             request_id,
-            Some(serde_json::json!({
-                "mutation_id": identity.id,
-                "workspace_revision": outcome.workspace_revision,
-                "collaboration_revision": outcome.collaboration_revision,
-            })),
+            Some(additional),
         ))
     }
 
@@ -465,6 +476,7 @@ impl WorkspaceServer {
         identity: &ClusterMutationIdentity,
         response: &ApiResponse,
         created_at: u64,
+        resource: Option<CommittedMutationResource>,
     ) -> std::io::Result<()> {
         let stored = crate::store::StoredIdempotentResponse {
             fingerprint: identity.fingerprint.clone(),
@@ -493,6 +505,7 @@ impl WorkspaceServer {
                         collaboration_revision: self.collab.version,
                         created_at,
                         response: None,
+                        resource,
                     },
                     now,
                 );

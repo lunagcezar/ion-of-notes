@@ -24,7 +24,7 @@ pub use events::{
     ClusterSubscriptionEvent, CrdtReseed, EventEnvelope, EventPage, InMemoryEventBus,
 };
 pub use failure::{ClusterDocument, ClusterFailure};
-pub use mutations::{ClusterMutationIdentity, ClusterMutationOutcome};
+pub use mutations::{ClusterMutationIdentity, ClusterMutationOutcome, CommittedMutationResource};
 #[cfg(feature = "postgres")]
 pub use postgres::{
     CleanupOutcome, OWNERSHIP_CLEANUP_LOCK_TIMEOUT_MS, OWNERSHIP_CLEANUP_POOL_TIMEOUT_MS,

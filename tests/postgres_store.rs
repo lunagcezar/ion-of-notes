@@ -124,6 +124,7 @@ fn postgres_roundtrip_when_configured() {
         collaboration_revision: collab.version,
         created_at: 0,
         response: None,
+        resource: None,
     };
     store
         .persist_cluster_documents(
