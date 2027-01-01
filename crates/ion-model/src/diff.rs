@@ -522,6 +522,9 @@ fn merge_page(
         "properties",
         conflicts,
     );
+    // The edit token belongs to the confirmed server base; local draft edits
+    // are reapplied on top of that token (spec 0779).
+    merged.edit_revision = confirmed.edit_revision;
     merged
 }
 

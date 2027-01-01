@@ -27,6 +27,7 @@ pub(super) enum RemoteCommand {
     SavePage {
         page: Box<Page>,
     },
+    FetchWorkspace,
     ReplaceWorkspace {
         workspace: Box<Workspace>,
     },
@@ -91,6 +92,9 @@ pub(super) enum RemoteResult {
         page_id: String,
         result: Box<Result<Page, String>>,
         workspace: Option<Box<Workspace>>,
+    },
+    WorkspaceSnapshot {
+        result: Result<Box<Workspace>, String>,
     },
     ReplaceWorkspace {
         result: Box<Result<Workspace, String>>,
@@ -196,6 +200,12 @@ fn run(
                     workspace,
                 }
             }
+            RemoteCommand::FetchWorkspace => RemoteResult::WorkspaceSnapshot {
+                result: client
+                    .workspace()
+                    .map(Box::new)
+                    .map_err(|error| error.to_string()),
+            },
             RemoteCommand::ReplaceWorkspace { workspace } => RemoteResult::ReplaceWorkspace {
                 result: Box::new(
                     client

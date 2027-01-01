@@ -48,6 +48,8 @@ pub fn execute_plan<A: WorkspaceApi>(
 #[derive(Debug, Default)]
 pub struct CommitOutcome {
     pub committed: Vec<String>,
+    /// Authoritative pages returned by successful PATCH requests.
+    pub saved: Vec<crate::model::Page>,
     pub failure: Option<CommitFailure>,
 }
 
@@ -116,14 +118,19 @@ pub fn execute_plan_report<A: WorkspaceApi>(
                     });
                     break;
                 };
-                if let Err(source) = client.update_page(page) {
-                    outcome.failure = Some(CommitFailure::Request {
-                        page_id: Some(id.clone()),
-                        source,
-                    });
-                    break;
+                match client.update_page(page) {
+                    Ok(saved) => {
+                        outcome.committed.push(id.clone());
+                        outcome.saved.push(saved);
+                    }
+                    Err(source) => {
+                        outcome.failure = Some(CommitFailure::Request {
+                            page_id: Some(id.clone()),
+                            source,
+                        });
+                        break;
+                    }
                 }
-                outcome.committed.push(id.clone());
             }
         }
     }

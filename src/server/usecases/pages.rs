@@ -71,25 +71,26 @@ pub(in crate::server) fn update_page(
     mut page: Page,
 ) -> Result<Page, UseCaseError> {
     page.id = id.to_string();
-    let previous = server.workspace.page(id).cloned();
-    let was_locked = server
+    let previous = server
         .workspace
         .page(id)
-        .map(|existing| existing.locked)
-        .unwrap_or(false);
+        .cloned()
+        .ok_or_else(|| UseCaseError::NotFound("page not found".to_string()))?;
+    if page.edit_revision != previous.edit_revision {
+        return Err(UseCaseError::Invalid(format!(
+            "stale page revision: expected {} but server is at {}",
+            page.edit_revision, previous.edit_revision
+        )));
+    }
+    page.edit_revision = previous.edit_revision.saturating_add(1);
+    let was_locked = previous.locked;
     {
         let Some(slot) = server.workspace.page_mut(id) else {
             return Err(UseCaseError::NotFound("page not found".to_string()));
         };
         *slot = page.clone();
     }
-    if let Some(previous) = &previous {
-        crate::model::rebase_comments_between_pages(
-            &mut server.workspace.comments,
-            previous,
-            &page,
-        );
-    }
+    crate::model::rebase_comments_between_pages(&mut server.workspace.comments, &previous, &page);
     let actor = server.current_actor();
     server.collab.record_version(&page, &actor);
     server.prepare_mutation_response(200, &page);
@@ -137,6 +138,9 @@ pub(in crate::server) fn move_page(
     }
     if !server.workspace.move_page(id, parent) {
         return Err(UseCaseError::Invalid("could not move page".to_string()));
+    }
+    if let Some(page) = server.workspace.page_mut(id) {
+        page.edit_revision = page.edit_revision.saturating_add(1);
     }
     let moved = server
         .workspace

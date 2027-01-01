@@ -1543,3 +1543,4 @@ versions from the same read transaction.
 - Spec 776. Validate complete page-order permutations before mutating any collection so rejected reorders preserve pages, blocks, comments, index, revision and digest across later writes and restart (R30-01).
 - Spec 777. Reconcile authoritative confirmations with three-way page/field/block/entity merging and report same-field conflicts explicitly (R30-02).
 - Spec 778. Recover rejected async desktop snapshots on the same instance before retry or full persistence, preserving baseline and atomic outcome (R30-03).
+- Spec 779. Require matching page edit revisions on full-page PATCH, propagate returned tokens in desktop/remote flows, and retry confirmation reads without resending stale page PATCHes (R30-04).

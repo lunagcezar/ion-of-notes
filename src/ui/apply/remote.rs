@@ -24,6 +24,13 @@ impl IonOfNotesApp {
         for result in results {
             self.apply_remote_result(result, now);
         }
+        if self.remote.workspace_confirmation_pending
+            && !self.remote.workspace_fetch_in_flight
+            && let Some(worker) = self.remote.worker.as_ref()
+            && worker.send(RemoteCommand::FetchWorkspace)
+        {
+            self.remote.workspace_fetch_in_flight = true;
+        }
     }
 
     /// True while a commit is waiting for the worker.
@@ -31,6 +38,8 @@ impl IonOfNotesApp {
         self.remote.saves_in_flight > 0
             || self.remote.replace_in_flight
             || self.remote.crdt_commit_in_flight
+            || self.remote.workspace_confirmation_pending
+            || self.remote.workspace_fetch_in_flight
     }
 
     /// True when the only pending difference is block text/rich-text on the
@@ -290,28 +299,40 @@ impl IonOfNotesApp {
             } => {
                 self.remote.saves_in_flight = self.remote.saves_in_flight.saturating_sub(1);
                 match *result {
-                    Ok(saved) => match workspace {
-                        Some(confirmed) => {
-                            let confirmed = *confirmed;
-                            if let Some(committed) = self.last_committed.page_mut(&page_id) {
-                                *committed = saved;
+                    Ok(saved) => {
+                        if let Some(local) = self.workspace.page_mut(&page_id) {
+                            let mut candidate = local.clone();
+                            candidate.edit_revision = saved.edit_revision;
+                            *local = if candidate == saved {
+                                saved.clone()
+                            } else {
+                                candidate
+                            };
+                        }
+                        if let Some(committed) = self.last_committed.page_mut(&page_id) {
+                            *committed = saved;
+                        }
+                        match workspace {
+                            Some(confirmed) => {
+                                let confirmed = *confirmed;
+                                let base = self.last_committed.clone();
+                                let local = self.workspace.clone();
+                                let merged = crate::model::reconcile_workspace_confirmation(
+                                    &base, &local, &confirmed,
+                                );
+                                self.last_committed = confirmed;
+                                self.workspace = merged;
+                                self.comments.borrow_mut().invalidate();
+                                *self.sidebar_rows.borrow_mut() = Default::default();
                             }
-                            let base = self.last_committed.clone();
-                            let local = self.workspace.clone();
-                            let merged = crate::model::reconcile_workspace_confirmation(
-                                &base, &local, &confirmed,
-                            );
-                            self.last_committed = confirmed;
-                            self.workspace = merged;
-                            self.comments.borrow_mut().invalidate();
-                            *self.sidebar_rows.borrow_mut() = Default::default();
+                            None => {
+                                // The PATCH committed; only the confirmation
+                                // snapshot read failed. Retry the read instead
+                                // of resending the page PATCH (spec 0779).
+                                self.remote.workspace_confirmation_pending = true;
+                            }
                         }
-                        None => {
-                            self.report_save_error(
-                                &"could not confirm the workspace revision after saving the page",
-                            );
-                        }
-                    },
+                    }
                     Err(error) => self.report_save_error(&error),
                 }
                 if !self.remote_commit_busy() {
@@ -329,6 +350,30 @@ impl IonOfNotesApp {
                     Err(error) => self.report_save_error(&error),
                 }
                 self.finish_remote_commit(now);
+            }
+            RemoteResult::WorkspaceSnapshot { result } => {
+                self.remote.workspace_fetch_in_flight = false;
+                match result {
+                    Ok(confirmed) => {
+                        let confirmed = *confirmed;
+                        let base = self.last_committed.clone();
+                        let local = self.workspace.clone();
+                        let merged = crate::model::reconcile_workspace_confirmation(
+                            &base, &local, &confirmed,
+                        );
+                        self.last_committed = confirmed;
+                        self.workspace = merged;
+                        self.remote.workspace_confirmation_pending = false;
+                        self.saves.request_error = None;
+                        self.comments.borrow_mut().invalidate();
+                        *self.sidebar_rows.borrow_mut() = Default::default();
+                        self.finish_remote_commit(now);
+                    }
+                    Err(error) => {
+                        self.report_save_error(&error);
+                        self.pending_edits.mark(now);
+                    }
+                }
             }
             RemoteResult::CreatePage { result, open } => match (result, open) {
                 (Ok(page), Some(open)) => self.finish_created_page(*page, open),

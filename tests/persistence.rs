@@ -209,7 +209,7 @@ fn saturated_persistence_preserves_edit_order_through_shutdown() {
                 filling.send(()).unwrap();
             }
             page.title = format!("Edit {edit}");
-            client.update_page(&page).unwrap();
+            page = client.update_page(&page).unwrap();
         }
     });
 
@@ -263,7 +263,7 @@ fn saturated_writer_exposes_admission_without_waiting_for_storage() {
 
     for edit in 0..capacity {
         page.title = format!("Queued {edit}");
-        client.update_page(&page).unwrap();
+        page = client.update_page(&page).unwrap();
     }
     assert_eq!(client.api().persistence_write_slots(), 0);
     release.send(()).unwrap();
@@ -1634,7 +1634,7 @@ fn background_flush_reports_failed_writes_until_a_full_snapshot_recovers() {
 
     store.set_fail(false);
     page.title = "Later partial edit".into();
-    client.update_page(&page).unwrap();
+    let _ = client.update_page(&page);
     assert!(client.api().flush_persistence().is_err());
 
     client.api().persist().unwrap();

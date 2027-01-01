@@ -76,6 +76,10 @@ impl DerefMut for Page {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageData {
     pub id: String,
+    /// Optimistic page edit token used by full-page PATCH requests. The server
+    /// increments it on each accepted page mutation (spec 0779).
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub edit_revision: u64,
     pub title: String,
     pub icon: String,
     pub parent: Option<String>,
@@ -117,6 +121,10 @@ pub struct PageData {
     pub updated_at: String,
 }
 
+fn is_zero_u64(value: &u64) -> bool {
+    *value == 0
+}
+
 fn default_created_by() -> String {
     "Workspace Owner".to_string()
 }
@@ -139,6 +147,7 @@ impl Page {
         Self(Arc::new(PageData {
             blocks: vec![Block::new(format!("{id}-b0"), BlockKind::Paragraph, "")],
             id,
+            edit_revision: 0,
             title: title.into(),
             icon: icon.into(),
             parent: None,

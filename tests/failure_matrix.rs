@@ -183,3 +183,50 @@ fn three_way_confirmation_merges_independent_same_page_changes() {
         ReconciliationResult::Merged(_) => panic!("same-field divergence must report conflict"),
     }
 }
+
+#[test]
+fn stale_page_patch_cannot_overwrite_later_confirmed_edit() {
+    use ion_of_notes::client::Client;
+
+    let directory = common::temp_dir("stale-page-patch");
+    let db = directory.join("shared.sqlite");
+    let initial = Workspace::seed("stale page patch");
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&initial, &collab)
+        .expect("seed");
+    let store = SqliteStore::open(&db).expect("store");
+    let workspace = store.load_workspace().unwrap().unwrap();
+    let collab = store.load_collab().unwrap().unwrap();
+    let mut server = WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    let mut client = Client::new(server);
+    let original = client.get_page("p-home").expect("page");
+    let mut favorite_edit = original.clone();
+    favorite_edit.favorite = !favorite_edit.favorite;
+    client
+        .update_page(&favorite_edit)
+        .expect("favorite PATCH commits");
+    let mut peer_edit = client.get_page("p-home").expect("fresh peer page");
+    peer_edit.title = "Peer title".into();
+    client
+        .update_page(&peer_edit)
+        .expect("peer PATCH commits from fresh base");
+    let stale = client.update_page(&favorite_edit);
+    assert!(stale.is_err(), "stale full-page PATCH must be rejected");
+    drop(client);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .unwrap()
+        .unwrap();
+    let page = persisted.page("p-home").unwrap();
+    assert_eq!(page.title, "Peer title");
+    assert!(!page.favorite);
+    assert_eq!(
+        persisted.compute_revision_digest(),
+        persisted.revision_digest
+    );
+    let _ = std::fs::remove_dir_all(directory);
+}

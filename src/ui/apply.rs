@@ -725,6 +725,11 @@ impl IonOfNotesApp {
         };
 
         let outcome = execute_plan_report(self.session.client_mut(), &self.workspace, &plan);
+        for saved in &outcome.saved {
+            if let Some(slot) = self.workspace.page_mut(&saved.id) {
+                *slot = saved.clone();
+            }
+        }
         // A successful incremental PATCH advances the server revision. The
         // local editor secondarily reads the authoritative revision and
         // content digest after its own in-process write (specs 0755/0761).

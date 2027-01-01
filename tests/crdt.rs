@@ -551,6 +551,7 @@ fn rest_edit_reseeds_non_ascii_title_and_body_without_corruption() {
         .with_header("authorization", format!("Bearer {OWNER_TOKEN}")),
     );
     assert_eq!(seed.status, 200, "{}", seed.body);
+    page = common::data(&seed);
 
     let (initial, initial_vector) = server.crdt_sync(&page_id, None).expect("initial sync");
     let client = Doc::new();

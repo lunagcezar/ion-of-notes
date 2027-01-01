@@ -166,6 +166,10 @@ pub(super) struct RemoteState {
     /// optimistic baseline can be restored if the request fails (spec 0679).
     pub crdt_commit_in_flight: bool,
     pub crdt_commit_baseline: Option<Workspace>,
+    /// A page PATCH succeeded but its confirmation snapshot still needs a retry
+    /// (spec 0779).
+    pub workspace_confirmation_pending: bool,
+    pub workspace_fetch_in_flight: bool,
 }
 
 impl RemoteState {
@@ -183,6 +187,8 @@ impl RemoteState {
             crdt_updates_in_flight: 0,
             crdt_commit_in_flight: false,
             crdt_commit_baseline: None,
+            workspace_confirmation_pending: false,
+            workspace_fetch_in_flight: false,
         }
     }
 

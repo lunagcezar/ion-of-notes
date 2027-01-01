@@ -480,7 +480,7 @@ fn page_versions_are_newest_first_after_updates() {
     let mut c = Client::new(server());
     let mut page = c.get_page("p-home").unwrap();
     page.title = "First revision".to_string();
-    c.update_page(&page).unwrap();
+    page = c.update_page(&page).unwrap();
     page.title = "Second revision".to_string();
     c.update_page(&page).unwrap();
 

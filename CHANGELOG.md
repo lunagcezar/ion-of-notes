@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0779. Add optimistic page edit tokens to PATCH updates and retry only workspace confirmation reads after failed post-PATCH fetches (R30-04).
+
 - Spec 0778. Recover failed desktop snapshots on the same instance before full persistence or retry, preventing rejected state from being written without its outcome (R30-03).
 
 - Spec 0777. Add three-way confirmation reconciliation for independent same-page fields, block ids, properties and workspace collections with explicit conflict reporting (R30-02).
