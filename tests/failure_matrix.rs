@@ -1385,3 +1385,163 @@ fn shared_conflict_policy_governs_autosave_and_resolution_choices() {
         controller.conflicts()
     ));
 }
+
+#[test]
+fn conflict_resolution_applies_only_conflicted_fields_blocks_and_entities() {
+    use ion_of_notes::model::{
+        ConfirmationController, ConflictResolution, apply_workspace_conflict_resolution,
+    };
+    let mut base = Workspace::seed("resolution fields");
+    base.page_mut("p-home").unwrap().title = "Base title".into();
+    base.page_mut("p-home").unwrap().blocks[0].text = "Base block".into();
+    base.page_mut("p-home").unwrap().blocks[1].text = "Independent base".into();
+    base.bump_version();
+    let mut local = base.clone();
+    local.page_mut("p-home").unwrap().title = "Local title".into();
+    local.page_mut("p-home").unwrap().blocks[0].text = "Local block".into();
+    local.page_mut("p-home").unwrap().blocks[1].text = "Independent local".into();
+    let mut remote = base.clone();
+    remote.page_mut("p-home").unwrap().title = "Remote title".into();
+    remote.page_mut("p-home").unwrap().blocks[0].text = "Remote block".into();
+    remote.bump_version();
+    let mut controller = ConfirmationController::new();
+    let outcome = controller.confirm(&base, &local, &remote);
+    assert!(
+        outcome
+            .conflicts
+            .iter()
+            .any(|item| item.resource == "page.p-home" && item.field == "title")
+    );
+    assert!(
+        outcome
+            .conflicts
+            .iter()
+            .any(|item| item.resource == "page.p-home" && item.field == "block.h1")
+            || outcome
+                .conflicts
+                .iter()
+                .any(|item| item.resource == "page.p-home" && item.field.starts_with("block."))
+    );
+    let context = controller.conflict_context().expect("context").clone();
+
+    let mut keep_remote = outcome.workspace.clone();
+    assert!(apply_workspace_conflict_resolution(
+        &mut keep_remote,
+        &context.local,
+        &context.remote,
+        &outcome.conflicts,
+        ConflictResolution::KeepRemote,
+    ));
+    let page = keep_remote.page("p-home").unwrap();
+    assert_eq!(page.title, "Remote title");
+    assert_eq!(page.blocks[0].text, "Remote block");
+    assert_eq!(
+        page.blocks[1].text, "Independent local",
+        "independent local block edits survive remote field/block resolution"
+    );
+
+    let mut keep_local = outcome.workspace.clone();
+    assert!(apply_workspace_conflict_resolution(
+        &mut keep_local,
+        &context.local,
+        &context.remote,
+        &outcome.conflicts,
+        ConflictResolution::KeepLocal,
+    ));
+    let page = keep_local.page("p-home").unwrap();
+    assert_eq!(page.title, "Local title");
+    assert_eq!(page.blocks[0].text, "Local block");
+    assert_eq!(page.blocks[1].text, "Independent local");
+}
+
+#[test]
+fn conflict_resolution_preserves_local_content_when_keeping_remote_order_or_deletion() {
+    use ion_of_notes::model::{
+        ConfirmationController, ConflictResolution, apply_workspace_conflict_resolution,
+    };
+    // Order conflict: apply remote order without replacing page content.
+    let mut base = Workspace::seed("resolution order");
+    base.bump_version();
+    let mut local = base.clone();
+    let mut local_order: Vec<String> = local.pages.iter().map(|page| page.id.clone()).collect();
+    local_order.reverse();
+    local.replace_pages(
+        local_order
+            .iter()
+            .map(|id| local.page(id).unwrap().clone())
+            .collect(),
+    );
+    local.page_mut("p-home").unwrap().title = "Independent local title".into();
+    let mut remote = base.clone();
+    let mut remote_order: Vec<String> = remote.pages.iter().map(|page| page.id.clone()).collect();
+    remote_order.rotate_left(2);
+    remote.replace_pages(
+        remote_order
+            .iter()
+            .map(|id| remote.page(id).unwrap().clone())
+            .collect(),
+    );
+    remote.bump_version();
+    let mut controller = ConfirmationController::new();
+    let outcome = controller.confirm(&base, &local, &remote);
+    assert!(
+        outcome
+            .conflicts
+            .iter()
+            .any(|item| item.resource == "workspace.pages" && item.field == "order")
+    );
+    let context = controller.conflict_context().unwrap().clone();
+    let mut draft = outcome.workspace.clone();
+    assert!(apply_workspace_conflict_resolution(
+        &mut draft,
+        &context.local,
+        &context.remote,
+        &outcome.conflicts,
+        ConflictResolution::KeepRemote,
+    ));
+    let draft_order: Vec<String> = draft.pages.iter().map(|page| page.id.clone()).collect();
+    assert_eq!(draft_order, remote_order);
+    assert_eq!(
+        draft.page("p-home").unwrap().title,
+        "Independent local title",
+        "remote order resolution preserves independent local content"
+    );
+
+    // Remote deletion: keep remote removes page; keep local retains local page.
+    let mut base = Workspace::seed("resolution deletion");
+    base.bump_version();
+    let mut local = base.clone();
+    local.page_mut("p-home").unwrap().title = "Local edited".into();
+    local.page_mut("p-start").unwrap().favorite = true;
+    let mut remote = base.clone();
+    remote.remove_page("p-home").unwrap();
+    remote.bump_version();
+    let mut controller = ConfirmationController::new();
+    let outcome = controller.confirm(&base, &local, &remote);
+    let context = controller.conflict_context().unwrap().clone();
+    assert!(
+        outcome
+            .conflicts
+            .iter()
+            .any(|item| item.resource == "page.p-home" && item.field == "deleted")
+    );
+    let mut keep_remote = outcome.workspace.clone();
+    assert!(apply_workspace_conflict_resolution(
+        &mut keep_remote,
+        &context.local,
+        &context.remote,
+        &outcome.conflicts,
+        ConflictResolution::KeepRemote,
+    ));
+    assert!(keep_remote.page("p-home").is_none());
+    let mut keep_local = outcome.workspace.clone();
+    assert!(apply_workspace_conflict_resolution(
+        &mut keep_local,
+        &context.local,
+        &context.remote,
+        &outcome.conflicts,
+        ConflictResolution::KeepLocal,
+    ));
+    assert_eq!(keep_local.page("p-home").unwrap().title, "Local edited");
+    assert!(keep_local.page("p-start").unwrap().favorite);
+}

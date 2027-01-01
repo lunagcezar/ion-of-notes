@@ -202,7 +202,9 @@ impl IonOfNotesApp {
     }
 
     /// Shared explicit conflict-resolution entry point for conventional
-    /// editors (spec 0810).
+    /// editors (specs 0810/0826). Applies only conflicted fields/blocks/order
+    /// or entities, verifies the resolution postcondition and integrity, and
+    /// clears conflicts only after success.
     pub fn resolve_workspace_conflicts(
         &mut self,
         resolution: crate::model::ConflictResolution,
@@ -211,90 +213,48 @@ impl IonOfNotesApp {
         if !crate::model::ConflictPolicy::requires_explicit_choice(self.confirmation.conflicts()) {
             return false;
         }
-        if resolution == ConflictResolution::KeepLocal {
-            self.confirmation.clear_conflicts();
-            self.pending_edits.force();
-            self.page_status = None;
-            return true;
-        }
-        let mut local_copies = Vec::new();
+        let Some(context) = self.confirmation.conflict_context().cloned() else {
+            return false;
+        };
+        let conflicts = self.confirmation.conflicts().to_vec();
+        let mut candidate = self.workspace.clone();
         if resolution == ConflictResolution::SaveAsCopy {
-            let conflicts = self.confirmation.conflicts().to_vec();
             let mut copied = std::collections::BTreeSet::new();
-            for conflict in conflicts {
+            for conflict in &conflicts {
                 if let Some(id) = conflict.resource.strip_prefix("page.")
                     && copied.insert(id.to_string())
-                    && let Some(local_page) = self.workspace.page(id).cloned()
+                    && let Some(local_page) = context.local.page(id).cloned()
                 {
                     let mut copy = local_page;
                     copy.id = uuid::Uuid::new_v4().to_string();
                     copy.title = format!("{} (conflict copy)", copy.title);
                     copy.parent = None;
-                    fn reidentify(blocks: &mut [crate::model::Block]) {
-                        for block in blocks {
-                            block.id = uuid::Uuid::new_v4().to_string();
-                            reidentify(&mut block.children);
-                        }
+                    reidentify_conflict_copy_blocks(&mut copy.blocks, None);
+                    for row in &mut copy.rows {
+                        row.id = uuid::Uuid::new_v4().to_string();
                     }
-                    reidentify(&mut copy.blocks);
-                    local_copies.push(copy);
-                }
-            }
-        }
-        let conflicts = self.confirmation.conflicts().to_vec();
-        let confirmed = self.last_committed.clone();
-        for conflict in conflicts {
-            if conflict.resource == "workspace" {
-                match conflict.field.as_str() {
-                    "name" => self.workspace.name = confirmed.name.clone(),
-                    "settings" => self.workspace.settings = confirmed.settings.clone(),
-                    _ => {}
-                }
-                continue;
-            }
-            if conflict.resource == "workspace.pages" && conflict.field == "order" {
-                let mut pages = confirmed.pages.clone();
-                for page in &self.workspace.pages {
-                    if !pages.iter().any(|existing| existing.id == page.id) {
-                        pages.push(page.clone());
+                    copy.comments.clear();
+                    if candidate.add_page(copy).is_err() {
+                        self.page_status =
+                            Some("Could not preserve the conflicted draft as a copy.".into());
+                        return false;
                     }
                 }
-                self.workspace.replace_pages(pages);
-                continue;
-            }
-            if let Some(id) = conflict.resource.strip_prefix("page.") {
-                if let Some(remote) = confirmed.page(id).cloned()
-                    && let Some(slot) = self.workspace.page_mut(id)
-                {
-                    *slot = remote;
-                }
-                continue;
-            }
-            match conflict.resource.as_str() {
-                "workspace.comments" => {
-                    self.workspace.comments = confirmed.comments.clone();
-                }
-                "workspace.databases" => {
-                    self.workspace.databases = confirmed.databases.clone();
-                }
-                "workspace.data_sources" => {
-                    self.workspace.data_sources = confirmed.data_sources.clone();
-                }
-                "workspace.views" => {
-                    self.workspace.views = confirmed.views.clone();
-                }
-                "workspace.file_uploads" => {
-                    self.workspace.file_uploads = confirmed.file_uploads.clone();
-                }
-                "workspace.assets" => {
-                    self.workspace.assets = confirmed.assets.clone();
-                }
-                _ => {}
             }
         }
-        for copy in local_copies {
-            let _ = self.workspace.add_page(copy);
+        if !crate::model::apply_workspace_conflict_resolution(
+            &mut candidate,
+            &context.local,
+            &context.remote,
+            &conflicts,
+            resolution,
+        ) || crate::model::WorkspaceIntegrity::validate(&candidate).is_err()
+        {
+            self.page_status =
+                Some("The selected conflict resolution could not be applied safely.".into());
+            return false;
         }
+        self.workspace = candidate;
         self.confirmation.clear_conflicts();
         self.pending_edits.force();
         self.page_status = None;
@@ -332,5 +292,14 @@ impl IonOfNotesApp {
             }
             Err(error) => self.page_status = Some(error.to_string()),
         }
+    }
+}
+
+fn reidentify_conflict_copy_blocks(blocks: &mut [crate::model::Block], parent: Option<&str>) {
+    for block in blocks {
+        let id = uuid::Uuid::new_v4().to_string();
+        block.id = id.clone();
+        block.parent_block = parent.map(str::to_string);
+        reidentify_conflict_copy_blocks(&mut block.children, Some(&id));
     }
 }

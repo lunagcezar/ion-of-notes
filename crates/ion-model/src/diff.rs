@@ -309,7 +309,7 @@ impl ConfirmationController {
         match reconcile_workspace_confirmation_result(base, local, confirmed) {
             ReconciliationResult::Merged(workspace) => {
                 if let Some(context) = &mut self.context {
-                    context.local = workspace.clone();
+                    context.local = local.clone();
                     context.remote = confirmed.clone();
                     context.remote_revision = confirmed.version;
                     ConfirmationOutcome {
@@ -331,13 +331,13 @@ impl ConfirmationController {
                     }
                 }
                 if let Some(context) = &mut self.context {
-                    context.local = draft.clone();
+                    context.local = local.clone();
                     context.remote = confirmed.clone();
                     context.remote_revision = confirmed.version;
                 } else {
                     self.context = Some(ConfirmationConflictContext {
                         base: base.clone(),
-                        local: draft.clone(),
+                        local: local.clone(),
                         remote: confirmed.clone(),
                         remote_revision: confirmed.version,
                     });
@@ -1018,4 +1018,450 @@ pub fn reconcile_workspace_confirmation(
     ConfirmationController::new()
         .confirm(base, local, confirmed)
         .workspace
+}
+
+/// Apply an explicit conflict resolution (`KeepLocal` or `KeepRemote`) to only
+/// the conflicted fields/blocks/order/entities, preserving independent local
+/// edits, then verify the resolution postcondition and workspace integrity
+/// (spec 0826). `SaveAsCopy` resolves the conflicted fields from `remote` after
+/// the caller preserves local copies.
+pub fn apply_workspace_conflict_resolution(
+    draft: &mut Workspace,
+    local: &Workspace,
+    remote: &Workspace,
+    conflicts: &[WorkspaceConflict],
+    resolution: ConflictResolution,
+) -> bool {
+    if conflicts.is_empty() {
+        return false;
+    }
+    let source = match resolution {
+        ConflictResolution::KeepLocal => local,
+        ConflictResolution::KeepRemote | ConflictResolution::SaveAsCopy => remote,
+    };
+    for conflict in conflicts {
+        if !apply_conflict_source(draft, source, conflict) {
+            return false;
+        }
+    }
+    if !conflicts
+        .iter()
+        .all(|conflict| conflict_matches_source(draft, source, conflict))
+    {
+        return false;
+    }
+    super::WorkspaceIntegrity::validate(draft).is_ok()
+}
+
+fn fields_entity_id(field: &str) -> &str {
+    field.strip_suffix(":deleted").unwrap_or(field)
+}
+
+fn sync_entity<T: Clone + PartialEq>(
+    target: &mut Vec<T>,
+    source: &[T],
+    key: &str,
+    id: impl Fn(&T) -> &str,
+) {
+    let existing = target.iter().position(|item| id(item) == key);
+    if let Some(source_item) = source.iter().find(|item| id(item) == key) {
+        if let Some(index) = existing {
+            target[index] = source_item.clone();
+        } else {
+            target.push(source_item.clone());
+        }
+    } else if let Some(index) = existing {
+        target.remove(index);
+    }
+}
+
+fn entity_matches<T: Clone + PartialEq>(
+    target: &[T],
+    source: &[T],
+    key: &str,
+    id: impl Fn(&T) -> &str,
+) -> bool {
+    let target_item = target.iter().find(|item| id(item) == key);
+    let source_item = source.iter().find(|item| id(item) == key);
+    target_item == source_item
+}
+
+fn find_block<'a>(blocks: &'a [super::Block], id: &str) -> Option<&'a super::Block> {
+    for block in blocks {
+        if block.id == id {
+            return Some(block);
+        }
+        if let Some(found) = find_block(&block.children, id) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn replace_block(blocks: &mut [super::Block], replacement: &super::Block) -> bool {
+    for block in blocks {
+        if block.id == replacement.id {
+            *block = replacement.clone();
+            return true;
+        }
+        if replace_block(&mut block.children, replacement) {
+            return true;
+        }
+    }
+    false
+}
+
+fn remove_block(blocks: &mut Vec<super::Block>, id: &str) -> bool {
+    if let Some(index) = blocks.iter().position(|block| block.id == id) {
+        blocks.remove(index);
+        return true;
+    }
+    for block in blocks {
+        if remove_block(&mut block.children, id) {
+            return true;
+        }
+    }
+    false
+}
+
+fn insert_block(target: &mut Vec<super::Block>, source: &[super::Block], block_id: &str) -> bool {
+    if let Some(source_block) = find_block(source, block_id) {
+        if replace_block(target, source_block) {
+            return true;
+        }
+        // Insert into the matching source container preserving sibling order.
+        if let Some(index) = source.iter().position(|block| block.id == block_id) {
+            let position = index.min(target.len());
+            target.insert(position, source_block.clone());
+            return true;
+        }
+        for parent in source {
+            if let Some(target_parent) = find_block_mut(target, &parent.id) {
+                if insert_block(&mut target_parent.children, &parent.children, block_id) {
+                    return true;
+                }
+            }
+        }
+        target.push(source_block.clone());
+        return true;
+    }
+    false
+}
+
+fn find_block_mut<'a>(blocks: &'a mut [super::Block], id: &str) -> Option<&'a mut super::Block> {
+    for block in blocks {
+        if block.id == id {
+            return Some(block);
+        }
+        if let Some(found) = find_block_mut(&mut block.children, id) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn apply_block_conflict(
+    draft_page: &mut super::Page,
+    source_page: &super::Page,
+    block_id: &str,
+) -> bool {
+    let source_block = find_block(&source_page.blocks, block_id).cloned();
+    let target_block = find_block(&draft_page.blocks, block_id).cloned();
+    match (source_block, target_block) {
+        (Some(source_block), Some(target_block)) => {
+            if target_block == source_block {
+                true
+            } else {
+                replace_block(&mut draft_page.blocks, &source_block)
+            }
+        }
+        (Some(_), None) => insert_block(&mut draft_page.blocks, &source_page.blocks, block_id),
+        (None, Some(_)) => remove_block(&mut draft_page.blocks, block_id),
+        (None, None) => true,
+    }
+}
+
+fn block_conflict_matches(page: &super::Page, source: &super::Page, block_id: &str) -> bool {
+    find_block(&page.blocks, block_id) == find_block(&source.blocks, block_id)
+}
+
+fn apply_page_field(target: &mut super::Page, source: &super::Page, field: &str) -> bool {
+    match field {
+        "title" => target.title = source.title.clone(),
+        "icon" => target.icon = source.icon.clone(),
+        "favorite" => target.favorite = source.favorite,
+        "locked" => target.locked = source.locked,
+        "available_offline" => target.available_offline = source.available_offline,
+        "show_toc" => target.show_toc = source.show_toc,
+        "appearance" => target.appearance = source.appearance.clone(),
+        "discussions" => target.discussions = source.discussions,
+        "inline_comments" => target.inline_comments = source.inline_comments,
+        "archived" => target.archived = source.archived,
+        "trashed" => target.trashed = source.trashed,
+        "cover" => target.cover = source.cover.clone(),
+        "cover_design" => target.cover_design = source.cover_design.clone(),
+        "cover_focus" => target.cover_focus = source.cover_focus,
+        "data_source_id" => target.data_source_id = source.data_source_id.clone(),
+        "created_by" => target.created_by = source.created_by.clone(),
+        "updated_at" => target.updated_at = source.updated_at.clone(),
+        _ => return false,
+    }
+    true
+}
+
+fn page_field_matches(page: &super::Page, source: &super::Page, field: &str) -> bool {
+    match field {
+        "title" => page.title == source.title,
+        "icon" => page.icon == source.icon,
+        "favorite" => page.favorite == source.favorite,
+        "locked" => page.locked == source.locked,
+        "available_offline" => page.available_offline == source.available_offline,
+        "show_toc" => page.show_toc == source.show_toc,
+        "appearance" => page.appearance == source.appearance,
+        "discussions" => page.discussions == source.discussions,
+        "inline_comments" => page.inline_comments == source.inline_comments,
+        "archived" => page.archived == source.archived,
+        "trashed" => page.trashed == source.trashed,
+        "cover" => page.cover == source.cover,
+        "cover_design" => page.cover_design == source.cover_design,
+        "cover_focus" => page.cover_focus == source.cover_focus,
+        "data_source_id" => page.data_source_id == source.data_source_id,
+        "created_by" => page.created_by == source.created_by,
+        "updated_at" => page.updated_at == source.updated_at,
+        "parent" => page.parent == source.parent,
+        _ => false,
+    }
+}
+
+fn apply_conflict_source(
+    draft: &mut Workspace,
+    source: &Workspace,
+    conflict: &WorkspaceConflict,
+) -> bool {
+    if conflict.resource == "workspace" {
+        return match conflict.field.as_str() {
+            "name" => {
+                draft.name = source.name.clone();
+                true
+            }
+            "settings" => {
+                draft.settings = source.settings.clone();
+                true
+            }
+            _ => false,
+        };
+    }
+    if conflict.resource == "workspace.pages" && conflict.field == "order" {
+        let mut remaining: HashMap<String, super::Page> = draft
+            .pages
+            .iter()
+            .cloned()
+            .map(|page| (page.id.clone(), page))
+            .collect();
+        let mut ordered = Vec::with_capacity(draft.pages.len());
+        for page in &source.pages {
+            if let Some(current) = remaining.remove(&page.id) {
+                ordered.push(current);
+            }
+        }
+        for page in &draft.pages {
+            if let Some(current) = remaining.remove(&page.id) {
+                ordered.push(current);
+            }
+        }
+        draft.replace_pages(ordered);
+        return true;
+    }
+    if let Some(id) = conflict.resource.strip_prefix("page.") {
+        if conflict.field == "deleted" || conflict.field == "created" {
+            if let Some(source_page) = source.page(id) {
+                if let Some(slot) = draft.page_mut(id) {
+                    *slot = source_page.clone();
+                } else {
+                    return draft.add_page(source_page.clone()).is_ok();
+                }
+            } else if draft.page(id).is_some() {
+                return draft.remove_page(id).is_ok();
+            }
+            return true;
+        }
+        let Some(source_page) = source.page(id).cloned() else {
+            return false;
+        };
+        if draft.page(id).is_none() {
+            return draft.add_page(source_page).is_ok();
+        }
+        if conflict.field == "parent" {
+            let parent = source_page.parent.clone();
+            return draft.move_page(id, parent.as_deref());
+        }
+        let Some(draft_page) = draft.page_mut(id) else {
+            return false;
+        };
+        if apply_page_field(draft_page, &source_page, &conflict.field) {
+            return true;
+        }
+        if let Some(block_id) = conflict.field.strip_prefix("block.") {
+            let block_id = fields_entity_id(block_id);
+            return apply_block_conflict(draft_page, &source_page, block_id);
+        }
+        let key = fields_entity_id(&conflict.field);
+        if source_page.comments.iter().any(|item| item.id == key)
+            || draft_page.comments.iter().any(|item| item.id == key)
+        {
+            sync_entity(
+                &mut draft_page.comments,
+                &source_page.comments,
+                key,
+                |item| item.id.as_str(),
+            );
+            return true;
+        }
+        if source_page.rows.iter().any(|item| item.id == key)
+            || draft_page.rows.iter().any(|item| item.id == key)
+        {
+            sync_entity(&mut draft_page.rows, &source_page.rows, key, |item| {
+                item.id.as_str()
+            });
+            return true;
+        }
+        if let Some(property) = conflict.field.strip_prefix("properties.") {
+            let value = source_page.properties.get(property).cloned();
+            match value {
+                Some(value) => {
+                    draft_page.properties.insert(property.to_string(), value);
+                }
+                None => {
+                    draft_page.properties.remove(property);
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+    let key = fields_entity_id(&conflict.field);
+    match conflict.resource.as_str() {
+        "workspace.comments" => {
+            sync_entity(&mut draft.comments, &source.comments, key, |item| {
+                item.id.as_str()
+            });
+            true
+        }
+        "workspace.databases" => {
+            sync_entity(&mut draft.databases, &source.databases, key, |item| {
+                item.id.as_str()
+            });
+            true
+        }
+        "workspace.data_sources" => {
+            sync_entity(&mut draft.data_sources, &source.data_sources, key, |item| {
+                item.id.as_str()
+            });
+            true
+        }
+        "workspace.views" => {
+            sync_entity(&mut draft.views, &source.views, key, |item| {
+                item.id.as_str()
+            });
+            true
+        }
+        "workspace.file_uploads" => {
+            sync_entity(&mut draft.file_uploads, &source.file_uploads, key, |item| {
+                item.id.as_str()
+            });
+            true
+        }
+        "workspace.assets" => {
+            sync_entity(&mut draft.assets, &source.assets, key, |item| {
+                item.id.as_str()
+            });
+            true
+        }
+        _ => false,
+    }
+}
+
+fn conflict_matches_source(
+    draft: &Workspace,
+    source: &Workspace,
+    conflict: &WorkspaceConflict,
+) -> bool {
+    if conflict.resource == "workspace" {
+        return match conflict.field.as_str() {
+            "name" => draft.name == source.name,
+            "settings" => draft.settings == source.settings,
+            _ => false,
+        };
+    }
+    if conflict.resource == "workspace.pages" && conflict.field == "order" {
+        let source_order: Vec<&str> = source.pages.iter().map(|page| page.id.as_str()).collect();
+        let draft_order: Vec<&str> = draft
+            .pages
+            .iter()
+            .map(|page| page.id.as_str())
+            .filter(|id| source_order.contains(id))
+            .collect();
+        return draft_order == source_order;
+    }
+    if let Some(id) = conflict.resource.strip_prefix("page.") {
+        if conflict.field == "deleted" || conflict.field == "created" {
+            return draft.page(id).is_some() == source.page(id).is_some();
+        }
+        let Some(page) = draft.page(id) else {
+            return false;
+        };
+        let Some(source_page) = source.page(id) else {
+            return false;
+        };
+        if conflict.field.starts_with("block.") {
+            return block_conflict_matches(
+                page,
+                source_page,
+                fields_entity_id(&conflict.field["block.".len()..]),
+            );
+        }
+        let key = fields_entity_id(&conflict.field);
+        if source_page.comments.iter().any(|item| item.id == key)
+            || page.comments.iter().any(|item| item.id == key)
+        {
+            return entity_matches(&page.comments, &source_page.comments, key, |item| {
+                item.id.as_str()
+            });
+        }
+        if source_page.rows.iter().any(|item| item.id == key)
+            || page.rows.iter().any(|item| item.id == key)
+        {
+            return entity_matches(&page.rows, &source_page.rows, key, |item| item.id.as_str());
+        }
+        if let Some(property) = conflict.field.strip_prefix("properties.") {
+            return page.properties.get(property) == source_page.properties.get(property);
+        }
+        return page_field_matches(page, source_page, &conflict.field);
+    }
+    let key = fields_entity_id(&conflict.field);
+    match conflict.resource.as_str() {
+        "workspace.comments" => entity_matches(&draft.comments, &source.comments, key, |item| {
+            item.id.as_str()
+        }),
+        "workspace.databases" => entity_matches(&draft.databases, &source.databases, key, |item| {
+            item.id.as_str()
+        }),
+        "workspace.data_sources" => {
+            entity_matches(&draft.data_sources, &source.data_sources, key, |item| {
+                item.id.as_str()
+            })
+        }
+        "workspace.views" => {
+            entity_matches(&draft.views, &source.views, key, |item| item.id.as_str())
+        }
+        "workspace.file_uploads" => {
+            entity_matches(&draft.file_uploads, &source.file_uploads, key, |item| {
+                item.id.as_str()
+            })
+        }
+        "workspace.assets" => {
+            entity_matches(&draft.assets, &source.assets, key, |item| item.id.as_str())
+        }
+        _ => false,
+    }
 }

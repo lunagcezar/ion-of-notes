@@ -7775,6 +7775,145 @@ fn repeated_workspace_confirmation_keeps_unresolved_conflict() {
 }
 
 #[test]
+fn keep_remote_resolution_removes_remotely_deleted_page() {
+    use egui::{Event, Key, Modifiers};
+    use ion_of_notes::app::DesktopApi;
+
+    let mut base = Workspace::seed("remote deletion conflict");
+    base.settings.landing_page = Some("p-home".into());
+    base.page_mut("p-home").unwrap().title = "Deleted home".into();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        base.clone(),
+    ))));
+    let (_, mut render, app) =
+        desktop_test_frame(base.clone(), egui::vec2(1320.0, 930.0), None, client, false);
+    render(vec![]);
+    let initial = render(vec![]);
+    click_preview(&mut render, preview_page_title(&initial, "Deleted home"));
+    let _ = render(vec![
+        Event::Key {
+            key: Key::End,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+        Event::Text(" local".into()),
+    ]);
+    let mut confirmed = base.clone();
+    confirmed.remove_page("p-home").expect("remote deletion");
+    confirmed.bump_version();
+    app.borrow_mut().apply_workspace_confirmation(confirmed);
+    assert!(
+        app.borrow()
+            .workspace_conflicts()
+            .iter()
+            .any(|conflict| conflict.resource == "page.p-home" && conflict.field == "deleted")
+    );
+    assert!(app.borrow_mut().resolve_workspace_conflicts_keep_remote());
+    assert!(
+        app.borrow().active_workspace().page("p-home").is_none(),
+        "choosing the remote version must remove the remotely deleted page"
+    );
+    assert!(app.borrow().workspace_conflicts().is_empty());
+}
+
+#[test]
+fn save_conflict_copy_reidentifies_internal_block_references() {
+    use egui::{Event, Key, Modifiers};
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::model::ConflictResolution;
+
+    let mut base = Workspace::seed("conflict copy identity");
+    base.settings.landing_page = Some("p-home".into());
+    let mut original = base.page("p-home").unwrap().clone();
+    original.title = "Copy source".into();
+    original.blocks[1]
+        .children
+        .push(ion_of_notes::model::Block::new(
+            "nested-child",
+            ion_of_notes::model::BlockKind::Paragraph,
+            "nested",
+        ));
+    *base.page_mut("p-home").unwrap() = original;
+    let original_block_ids: Vec<String> = base
+        .page("p-home")
+        .unwrap()
+        .blocks
+        .iter()
+        .flat_map(|block| {
+            std::iter::once(block.id.clone())
+                .chain(block.children.iter().map(|child| child.id.clone()))
+        })
+        .collect();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        base.clone(),
+    ))));
+    let (_, mut render, app) =
+        desktop_test_frame(base.clone(), egui::vec2(1320.0, 930.0), None, client, false);
+    render(vec![]);
+    let initial = render(vec![]);
+    click_preview(&mut render, preview_page_title(&initial, "Copy source"));
+    let _ = render(vec![
+        Event::Key {
+            key: Key::End,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+        Event::Text(" local".into()),
+    ]);
+    let mut confirmed = base.clone();
+    confirmed.page_mut("p-home").unwrap().title = "Remote source".into();
+    confirmed.bump_version();
+    app.borrow_mut().apply_workspace_confirmation(confirmed);
+    assert!(
+        app.borrow_mut()
+            .resolve_workspace_conflicts(ConflictResolution::SaveAsCopy)
+    );
+    let app_ref = app.borrow();
+    let workspace = app_ref.active_workspace();
+    assert_eq!(
+        workspace.page("p-home").unwrap().title,
+        "Remote source",
+        "save-as-copy resolves conflicted page to remote"
+    );
+    let copy = workspace
+        .pages
+        .iter()
+        .find(|page| page.title == "Copy source local (conflict copy)")
+        .expect("conflict copy");
+    assert_ne!(copy.id, "p-home");
+    assert!(copy.parent.is_none());
+    let mut fresh_ids = std::collections::HashSet::new();
+    let mut parent_refs = Vec::new();
+    for block in &copy.blocks {
+        assert!(
+            !original_block_ids.contains(&block.id),
+            "copy block ids must be fresh"
+        );
+        assert!(fresh_ids.insert(block.id.clone()));
+        if let Some(parent) = &block.parent_block {
+            parent_refs.push(parent.clone());
+        }
+        for child in &block.children {
+            assert!(!original_block_ids.contains(&child.id));
+            assert!(fresh_ids.insert(child.id.clone()));
+            if let Some(parent) = &child.parent_block {
+                parent_refs.push(parent.clone());
+            }
+        }
+    }
+    for parent in parent_refs {
+        assert!(
+            fresh_ids.contains(&parent),
+            "parent_block references must point to fresh copy blocks"
+        );
+    }
+}
+
+#[test]
 fn uncertain_submission_stays_protected_when_retry_cannot_be_queued() {
     use ion_of_notes::model::{CommentInput, ParentDto, RichText};
     use ion_of_notes::ui::CommentSubmissionRegistry;
