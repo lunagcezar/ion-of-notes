@@ -799,9 +799,45 @@ fn sqlite_backup_restore_preserves_workspace_accounts_and_history() {
 }
 
 #[test]
+fn backup_rejects_semantically_inconsistent_workspace_before_publication() {
+    use ion_of_notes::collab::CollabState;
+    use ion_of_notes::store::SnapshotStore;
+
+    let root = common::temp_dir("backup-semantic-integrity");
+    let source = root.join("source");
+    let uploads = source.join("uploads");
+    std::fs::create_dir_all(&uploads).unwrap();
+    let database = source.join("database.sqlite3");
+    let bundle = root.join("rejected-bundle");
+    let mut workspace = Workspace::seed("semantic backup");
+    workspace.ensure_data_sources();
+    workspace.ensure_views();
+    // p-tasks is an active child of p-projects.
+    workspace.page_mut("p-projects").unwrap().trashed = true;
+    workspace.sync_revision_digest();
+    SqliteStore::open(&database)
+        .unwrap()
+        .persist_snapshots(&workspace, &CollabState::new())
+        .unwrap();
+    let error = backup_workspace(&database, &uploads, &bundle).unwrap_err();
+    assert_eq!(error.ops_kind(), OpsErrorKind::IntegrityMismatch);
+    assert_eq!(error.phase(), OpsPhase::Verification);
+    assert!(
+        error.to_string().contains("trashed parent"),
+        "backup should report the structural inconsistency before publishing: {error}"
+    );
+    assert!(
+        !bundle.exists(),
+        "semantically inconsistent backup must not be published"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn restore_rejects_semantically_inconsistent_workspace_bundle() {
     use ion_of_notes::collab::CollabState;
     use ion_of_notes::store::SnapshotStore;
+    use sha2::{Digest, Sha256};
 
     let root = common::temp_dir("restore-semantic-integrity");
     let source = root.join("source");
@@ -818,7 +854,9 @@ fn restore_rejects_semantically_inconsistent_workspace_bundle() {
         .unwrap()
         .persist_snapshots(&workspace, &CollabState::new())
         .unwrap();
-    let admin = rusqlite::Connection::open(&database).unwrap();
+    backup_workspace(&database, &uploads, &bundle).expect("valid workspace backs up");
+    let bundled_database = bundle.join("database.sqlite3");
+    let admin = rusqlite::Connection::open(&bundled_database).unwrap();
     admin
         .execute(
             "UPDATE workspace_meta SET json = json_set(json, '$.revision_digest', 'corrupted') WHERE id = 1",
@@ -826,7 +864,18 @@ fn restore_rejects_semantically_inconsistent_workspace_bundle() {
         )
         .unwrap();
     drop(admin);
-    backup_workspace(&database, &uploads, &bundle).expect("backup copies raw database");
+    let bytes = std::fs::read(&bundled_database).unwrap();
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let manifest_path = bundle.join("manifest.json");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&manifest_path).unwrap()).unwrap();
+    manifest["database"]["bytes"] = serde_json::json!(bytes.len() as u64);
+    manifest["database"]["sha256"] = serde_json::json!(digest);
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_vec_pretty(&manifest).unwrap(),
+    )
+    .unwrap();
     let error = restore_workspace(&bundle, &destination).unwrap_err();
     assert_eq!(error.ops_kind(), OpsErrorKind::IntegrityMismatch);
     assert_eq!(error.phase(), OpsPhase::Verification);

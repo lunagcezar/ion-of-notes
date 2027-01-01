@@ -1588,3 +1588,4 @@ versions from the same read transaction.
 - Spec 821. Make page edit revisions server-owned and monotonic across workspace replacement, preserving unchanged tokens and advancing modified pages from the persisted baseline regardless of incoming values (R32-02).
 - Spec 822. Restore required trashed ancestors when restoring a descendant page, preserving trashed sibling subtrees and recomposing parent markers so backups stay restorable (R32-03).
 - Spec 823. Add one shared workspace structural integrity validator for page IDs, parent references, cycles, trash coherence and subpage markers, used by replacement, import, snapshot submission and restore verification (R32 integrity).
+- Spec 824. Run shared digest and structural integrity verification on staged backup databases before publishing bundles, while retaining restore validation for tampered bundles (R32-03).

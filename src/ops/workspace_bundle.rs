@@ -88,6 +88,19 @@ pub fn backup_workspace(
             )
         })?;
     let snapshot = verify_backup_inner(&staged_database, operation, OpsPhase::Verification)?;
+    let (backup_workspace, _) = crate::store::sqlite::SqliteStore::load_snapshot_read_only(
+        &staged_database,
+    )
+    .map_err(|error| {
+        OpsError::new(
+            operation,
+            OpsPhase::Verification,
+            OpsErrorKind::InvalidDatabase,
+            error.kind(),
+            format!("load workspace for semantic backup verification: {error}"),
+        )
+    })?;
+    verify_workspace_entity_semantics(&backup_workspace, operation)?;
     let staged_uploads = stage.path.join(UPLOADS);
     fs::create_dir(&staged_uploads).map_err(|error| {
         error_for(
@@ -359,6 +372,31 @@ pub fn restore_workspace(bundle: &Path, destination: &Path) -> Result<(), OpsErr
         })
 }
 
+fn verify_workspace_entity_semantics(
+    workspace: &crate::model::Workspace,
+    operation: OperationKind,
+) -> Result<(), OpsError> {
+    let integrity_error = |message: &str| {
+        OpsError::new(
+            operation,
+            OpsPhase::Verification,
+            OpsErrorKind::IntegrityMismatch,
+            io::ErrorKind::InvalidData,
+            message,
+        )
+    };
+    if !workspace.revision_digest.is_empty()
+        && workspace.compute_revision_digest() != workspace.revision_digest
+    {
+        return Err(integrity_error(
+            "workspace content does not match its revision digest",
+        ));
+    }
+    crate::model::WorkspaceIntegrity::validate(workspace)
+        .map_err(|error| integrity_error(&format!("workspace is inconsistent: {error}")))?;
+    Ok(())
+}
+
 fn verify_restored_workspace_semantics(
     database: &Path,
     uploads: &Path,
@@ -384,16 +422,7 @@ fn verify_restored_workspace_semantics(
             message,
         )
     };
-    if !workspace.revision_digest.is_empty()
-        && workspace.compute_revision_digest() != workspace.revision_digest
-    {
-        return Err(integrity_error(
-            "restored workspace content does not match its revision digest",
-        ));
-    }
-    crate::model::WorkspaceIntegrity::validate(&workspace).map_err(|error| {
-        integrity_error(&format!("restored workspace is inconsistent: {error}"))
-    })?;
+    verify_workspace_entity_semantics(&workspace, operation)?;
     let upload_ids: HashSet<&str> = workspace
         .file_uploads
         .iter()
