@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0793. Verify R30 cross-node PostgreSQL/Redis and real Restic smoke regressions; propagate PATCH edit tokens in the external matrix fixture.
+
 - Spec 0792. Record full release E2EE/AccessKit/MLS and 10k incremental mutation results plus corrected revision/traffic/receipt measurements.
 
 - Spec 0791. Add release incremental mutation benchmark for 10,000-page durable workspaces.

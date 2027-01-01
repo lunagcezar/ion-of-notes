@@ -1159,11 +1159,13 @@ fn postgres_cross_node_matrix_preserves_state_across_unrelated_writes_and_restar
             200
         );
     }
-    let unrelated_page = |title: &str| {
+    let unrelated_page = |title: &str, edit_revision: u64| {
         let mut page = initial_page.clone();
         page.title = title.into();
+        page.edit_revision = edit_revision;
         page
     };
+    let mut edit_revision = 0u64;
 
     // Membership on B, unrelated write on stale A.
     let invited = node_b.handle(&v2(
@@ -1180,18 +1182,16 @@ fn postgres_cross_node_matrix_preserves_state_across_unrelated_writes_and_restar
         ),
     ));
     assert_eq!(invited.status, 201, "{}", invited.body);
-    let page = unrelated_page("After membership");
-    assert_eq!(
-        node_a
-            .handle(&v1(
-                &token,
-                Method::Patch,
-                "/api/pages/p-home",
-                Some(serde_json::to_string(&page).unwrap()),
-            ))
-            .status,
-        200
-    );
+    let page = unrelated_page("After membership", edit_revision);
+    let response = node_a.handle(&v1(
+        &token,
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let updated: Page = response_data(&response);
+    edit_revision = updated.edit_revision;
     assert!(
         store_a
             .load_collab()
@@ -1216,18 +1216,16 @@ fn postgres_cross_node_matrix_preserves_state_across_unrelated_writes_and_restar
         Some(serde_json::to_string(&share).unwrap()),
     ));
     assert_eq!(shared.status, 200, "{}", shared.body);
-    let page = unrelated_page("After share");
-    assert_eq!(
-        node_b
-            .handle(&v1(
-                &token,
-                Method::Patch,
-                "/api/pages/p-home",
-                Some(serde_json::to_string(&page).unwrap()),
-            ))
-            .status,
-        200
-    );
+    let page = unrelated_page("After share", edit_revision);
+    let response = node_b.handle(&v1(
+        &token,
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let updated: Page = response_data(&response);
+    edit_revision = updated.edit_revision;
     assert!(
         store_b
             .load_collab()
@@ -1246,18 +1244,16 @@ fn postgres_cross_node_matrix_preserves_state_across_unrelated_writes_and_restar
         Some(serde_json::json!({ "name": "Cross Node Owner" }).to_string()),
     ));
     assert_eq!(profile.status, 200, "{}", profile.body);
-    let page = unrelated_page("After account");
-    assert_eq!(
-        node_a
-            .handle(&v1(
-                &token,
-                Method::Patch,
-                "/api/pages/p-home",
-                Some(serde_json::to_string(&page).unwrap()),
-            ))
-            .status,
-        200
-    );
+    let page = unrelated_page("After account", edit_revision);
+    let response = node_a.handle(&v1(
+        &token,
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let updated: Page = response_data(&response);
+    edit_revision = updated.edit_revision;
     assert!(
         store_a
             .load_collab()
@@ -1287,18 +1283,16 @@ fn postgres_cross_node_matrix_preserves_state_across_unrelated_writes_and_restar
         Some(serde_json::to_string(&comment).unwrap()),
     ));
     assert_eq!(created.status, 201, "{}", created.body);
-    let page = unrelated_page("After comment");
-    assert_eq!(
-        node_a
-            .handle(&v1(
-                &token,
-                Method::Patch,
-                "/api/pages/p-home",
-                Some(serde_json::to_string(&page).unwrap()),
-            ))
-            .status,
-        200
-    );
+    let page = unrelated_page("After comment", edit_revision);
+    let response = node_a.handle(&v1(
+        &token,
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let updated: Page = response_data(&response);
+    edit_revision = updated.edit_revision;
     assert!(
         store_a
             .load_workspace()
@@ -1322,18 +1316,15 @@ fn postgres_cross_node_matrix_preserves_state_across_unrelated_writes_and_restar
         Some(serde_json::to_string(&replaced).unwrap()),
     ));
     assert_eq!(response.status, 200, "{}", response.body);
-    let page = unrelated_page("After workspace");
-    assert_eq!(
-        node_a
-            .handle(&v1(
-                &token,
-                Method::Patch,
-                "/api/pages/p-home",
-                Some(serde_json::to_string(&page).unwrap()),
-            ))
-            .status,
-        200
-    );
+    let page = unrelated_page("After workspace", edit_revision);
+    let response = node_a.handle(&v1(
+        &token,
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(response.status, 200, "{}", response.body);
+    let _updated: Page = response_data(&response);
     let stored_workspace = store_a.load_workspace().unwrap().unwrap();
     assert_eq!(stored_workspace.name, "Cross-node workspace");
     assert_eq!(
