@@ -8,7 +8,7 @@ See [current open findings](#current-open-findings) for the current status. Earl
 
 ## Current open findings
 
-The eight R28 findings are tracked in the [R28 disposition](#r28-disposition); earlier rounds remain in their dated dispositions below.
+The eight R29 findings are tracked in the [R29 disposition](#r29-disposition); earlier rounds remain in their dated dispositions below.
 **E2EE production status (spec 0670, clarified by spec 0691):** E2EE is
 supported for production use by project decision with the README production
 disclaimer and no absolute security guarantee; independent third-party
@@ -833,3 +833,17 @@ specs are implemented sequentially with one local commit per spec.
 | R28-06 desktop/worker bypass composite comment submissions | [0759](../spec/spec-0759-desktop-comment-submission-ownership.md) | Fixed | Intent-keyed `CommentSubmission` state is retained by the application; local and worker flows execute `submit_comment_submission`, return updated state on errors and deduplicate uploads; architecture guard forbids direct UI helper calls |
 | R28-07 retry rereads changed file and strands send intent | [0758](../spec/spec-0758-upload-stage-identity-and-file-change.md) | Fixed | Submission stores the original send fingerprint and attachment digest; regression changes the local file after an accepted send at capacity 1 and reconciles to zero pending entries with one upload/comment |
 | R28-08 visual matrix date and locale poison cascade | [0754](../spec/spec-0754-visual-matrix-determinism.md) | Fixed | Canonical media name asserted by prefix/eight-digit date/extension; poison-recovering visual locale lock; all 20 visual matrix scenarios pass |
+
+## R29 disposition (specs 0761–0775)
+
+| Finding | Spec | Status | Evidence |
+| --- | --- | --- | --- |
+| R29-01 revision propagation can erase concurrent edits | [0761](../spec/spec-0761-content-bound-revisions-and-reconciliation.md) | Fixed | `Workspace.revision_digest` binds revision to content across JSON/SQLite/PostgreSQL; stale content replacements rejected without mutation; peer confirmation reconciliation preserves peer pages and local drafts through SQLite restart |
+| R29-02 desktop snapshot and idempotency receipt are not atomic | [0762](../spec/spec-0762-atomic-snapshot-outcome.md) | Fixed | Snapshot submission uses the transactional mutation-outcome path; injected page-write and outcome-insert failures roll back together and retry persists once after SQLite reopen |
+| R29-03 upload recovery associates old bytes with new content | [0763](../spec/spec-0763-attachment-content-identity.md) | Fixed | Submission retains original cache key/digest/length; regression proves original upload keeps A bytes and changed file B creates a distinct upload with B bytes |
+| R29-04 failed projection refresh allows repeating reaction/state | [0764](../spec/spec-0764-projection-pending-recovery.md) | Fixed | Replayed receipt keeps pending identity until refresh succeeds; refresh outage returns error, retry refetches current `read=false`/reaction projection and completes with zero residual entries |
+| R29-05 comment creation returns historical projection on refresh failure | [0764](../spec/spec-0764-projection-pending-recovery.md) | Fixed | Historical fallback removed for automatic and composite comment creation; resolve-after-lost-create regression returns error during refresh outage and resolved comment on retry |
+| R29-06 second remote structural save uses old revision | [0765](../spec/spec-0765-centralized-desktop-confirmations.md) | Fixed | Remote replace/save confirmation updates active/committed revision+digest and reconciles fetched workspace; local duplicate uses incremental command; remote confirmation tests retained |
+| R29-07 local comment creation leaves next snapshot stale | [0765](../spec/spec-0765-centralized-desktop-confirmations.md) | Fixed | `apply_confirmed_local_revision` propagates local server revision+digest after comment/upload/page mutations and incremental commits; local comment/page regression matrix passes |
+| R29-08 UI submission registry unbounded and unscoped | [0766](../spec/spec-0766-bounded-comment-submission-registry.md) | Fixed | `CommentSubmissionRegistry` uses scoped digest keys, 64-entry/512-KiB/24-h bounds, in-flight protection, settled eviction, expiry, permanent-error discard, cancellation and content-free stats |
+| R29 roadmap hardening | [0767](../spec/spec-0767-incremental-duplicate-move-reorder.md), [0768](../spec/spec-0768-incremental-delete-restore-structure.md), [0769](../spec/spec-0769-shared-transactional-conformance.md), [0770](../spec/spec-0770-persistence-coordinator-modules.md), [0771](../spec/spec-0771-consecutive-failure-matrix.md), [0772](../spec/spec-0772-revision-receipt-traffic-benchmark.md), [0773](../spec/spec-0773-release-e2ee-accesskit-mls-benchmark.md), [0774](../spec/spec-0774-operational-validation.md) | Implemented / measured with recorded gaps | Incremental page commands, shared transactional conformance, persistence module split, failure matrix, revision/receipt/traffic and release benchmarks, Restic/Docker operational checks and honest unrun external/release entries |
