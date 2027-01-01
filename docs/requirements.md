@@ -1577,3 +1577,4 @@ versions from the same read transaction.
 - Spec 810. Share autosave-blocking and explicit conflict-resolution policy (keep-local/keep-remote/save-as-copy) across conventional and encrypted editors (R31 collaboration).
 - Spec 811. Record ADR-033 replacing legacy commercial-plan semantics with deployment-configured operational capacity and remove commercial upgrade wording from capacity errors (R31 product decision).
 - Spec 812. Add a release benchmark for the complete remote save path using real idempotent client PATCH plus incremental confirmation bytes/latency and cursor reuse (R31 performance).
+- Spec 813. Add an opt-in concurrent SQLite incremental V2 write contention benchmark with throughput, p50/p95/max and reopen integrity checks (R31 performance).
