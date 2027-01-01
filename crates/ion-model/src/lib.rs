@@ -46,9 +46,9 @@ pub use database::{
 };
 pub use decimal::Decimal;
 pub use diff::{
-    ConfirmationController, ConfirmationOutcome, PageDiff, ReconciliationResult, WorkspaceChanges,
-    WorkspaceConflict, WorkspaceMutationPlan, reconcile_workspace_confirmation,
-    reconcile_workspace_confirmation_result,
+    ConfirmationController, ConfirmationOutcome, ConflictPolicy, ConflictResolution, PageDiff,
+    ReconciliationResult, WorkspaceChanges, WorkspaceConflict, WorkspaceMutationPlan,
+    reconcile_workspace_confirmation, reconcile_workspace_confirmation_result,
 };
 pub use dto::{
     AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentAnchor,

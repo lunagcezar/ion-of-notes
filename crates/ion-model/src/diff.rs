@@ -160,6 +160,44 @@ impl Workspace {
     }
 }
 
+/// Explicit user choice for a detected edit conflict, shared by conventional
+/// and encrypted editors (spec 0810).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConflictResolution {
+    /// Keep the local draft (copying it to a new page where in-place
+    /// overwrite is not allowed).
+    KeepLocal,
+    /// Keep the confirmed remote version and discard only conflicted local
+    /// values.
+    KeepRemote,
+    /// Preserve the local draft as an independent new page/record.
+    SaveAsCopy,
+}
+
+/// Shared conflict policy consumed by conventional and E2EE editors.
+pub struct ConflictPolicy;
+
+impl ConflictPolicy {
+    pub fn autosave_allowed(conflicts: &[WorkspaceConflict]) -> bool {
+        conflicts.is_empty()
+    }
+
+    pub fn requires_explicit_choice(conflicts: &[WorkspaceConflict]) -> bool {
+        !Self::autosave_allowed(conflicts)
+    }
+
+    pub fn resolution_preserves_local_draft(resolution: ConflictResolution) -> bool {
+        matches!(
+            resolution,
+            ConflictResolution::KeepLocal | ConflictResolution::SaveAsCopy
+        )
+    }
+
+    pub fn resolution_overwrites_remote_in_place(resolution: ConflictResolution) -> bool {
+        matches!(resolution, ConflictResolution::KeepLocal)
+    }
+}
+
 /// Shared entity-change plan derived once from copy-on-write workspace
 /// snapshots and consumed by revision bumping, persistence scoping and cache
 /// invalidation (spec 0805).

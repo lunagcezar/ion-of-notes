@@ -1574,3 +1574,4 @@ versions from the same read transaction.
 - Spec 807. Extend the failure matrix with heterogeneous intermediate operation chains and verify final durable state/digest across reopen (R31 test strategy).
 - Spec 808. Add deterministic property tests for reconciliation identity/local preservation and generated API mutation persistence equality across SQLite reopen (R31 test strategy).
 - Spec 809. Add incremental workspace save confirmation (metadata, page order, changed pages, sync cursor, reset fallback) and use it in remote save confirmation instead of full workspace GETs (R31 performance).
+- Spec 810. Share autosave-blocking and explicit conflict-resolution policy (keep-local/keep-remote/save-as-copy) across conventional and encrypted editors (R31 collaboration).

@@ -1324,3 +1324,47 @@ fn config_allow_mutation(seed: &mut u64) -> bool {
     *seed ^= *seed << 17;
     *seed & 1 == 0
 }
+
+#[test]
+fn shared_conflict_policy_governs_autosave_and_resolution_choices() {
+    use ion_of_notes::model::{
+        ConfirmationController, ConflictPolicy, ConflictResolution, WorkspaceConflict,
+    };
+
+    let conflicts = vec![WorkspaceConflict {
+        resource: "page.p-home".into(),
+        field: "title".into(),
+    }];
+    assert!(!ConflictPolicy::autosave_allowed(&conflicts));
+    assert!(ConflictPolicy::requires_explicit_choice(&conflicts));
+    assert!(ConflictPolicy::autosave_allowed(&[]));
+    assert!(ConflictPolicy::resolution_preserves_local_draft(
+        ConflictResolution::KeepLocal
+    ));
+    assert!(ConflictPolicy::resolution_preserves_local_draft(
+        ConflictResolution::SaveAsCopy
+    ));
+    assert!(!ConflictPolicy::resolution_preserves_local_draft(
+        ConflictResolution::KeepRemote
+    ));
+    assert!(ConflictPolicy::resolution_overwrites_remote_in_place(
+        ConflictResolution::KeepLocal
+    ));
+    assert!(!ConflictPolicy::resolution_overwrites_remote_in_place(
+        ConflictResolution::KeepRemote
+    ));
+
+    let mut base = Workspace::seed("policy");
+    base.bump_version();
+    let mut local = base.clone();
+    local.page_mut("p-home").unwrap().title = "local draft".into();
+    let mut remote = base.clone();
+    remote.page_mut("p-home").unwrap().title = "remote".into();
+    remote.bump_version();
+    let mut controller = ConfirmationController::new();
+    let outcome = controller.confirm(&base, &local, &remote);
+    assert!(!ConflictPolicy::autosave_allowed(&outcome.conflicts));
+    assert!(ConflictPolicy::requires_explicit_choice(
+        controller.conflicts()
+    ));
+}

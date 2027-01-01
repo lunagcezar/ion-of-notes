@@ -143,7 +143,7 @@ impl IonOfNotesApp {
             .confirm(&self.last_committed, &self.workspace, &confirmed);
         self.last_committed = confirmed;
         self.workspace = outcome.workspace;
-        if !outcome.conflicts.is_empty() {
+        if !crate::model::ConflictPolicy::autosave_allowed(&outcome.conflicts) {
             self.pending_edits.force();
             self.page_status = Some(
                 "Some local changes conflict with the server. Review and resolve them before saving."
@@ -191,21 +191,55 @@ impl IonOfNotesApp {
     /// Explicit conflict resolution: keep the local draft and allow the next
     /// autosave to submit it against the confirmed page edit token.
     pub fn resolve_workspace_conflicts_keep_local(&mut self) -> bool {
-        if !self.confirmation.has_conflicts() {
-            return false;
-        }
-        self.confirmation.clear_conflicts();
-        self.pending_edits.force();
-        self.page_status = None;
-        true
+        self.resolve_workspace_conflicts(crate::model::ConflictResolution::KeepLocal)
     }
 
     /// Explicit conflict resolution: keep the confirmed remote resources for
     /// every conflicted field/page/collection and discard only those local
     /// conflict values, preserving independent non-conflicted local changes.
     pub fn resolve_workspace_conflicts_keep_remote(&mut self) -> bool {
-        if !self.confirmation.has_conflicts() {
+        self.resolve_workspace_conflicts(crate::model::ConflictResolution::KeepRemote)
+    }
+
+    /// Shared explicit conflict-resolution entry point for conventional
+    /// editors (spec 0810).
+    pub fn resolve_workspace_conflicts(
+        &mut self,
+        resolution: crate::model::ConflictResolution,
+    ) -> bool {
+        use crate::model::ConflictResolution;
+        if !crate::model::ConflictPolicy::requires_explicit_choice(self.confirmation.conflicts()) {
             return false;
+        }
+        if resolution == ConflictResolution::KeepLocal {
+            self.confirmation.clear_conflicts();
+            self.pending_edits.force();
+            self.page_status = None;
+            return true;
+        }
+        let mut local_copies = Vec::new();
+        if resolution == ConflictResolution::SaveAsCopy {
+            let conflicts = self.confirmation.conflicts().to_vec();
+            let mut copied = std::collections::BTreeSet::new();
+            for conflict in conflicts {
+                if let Some(id) = conflict.resource.strip_prefix("page.")
+                    && copied.insert(id.to_string())
+                    && let Some(local_page) = self.workspace.page(id).cloned()
+                {
+                    let mut copy = local_page;
+                    copy.id = uuid::Uuid::new_v4().to_string();
+                    copy.title = format!("{} (conflict copy)", copy.title);
+                    copy.parent = None;
+                    fn reidentify(blocks: &mut [crate::model::Block]) {
+                        for block in blocks {
+                            block.id = uuid::Uuid::new_v4().to_string();
+                            reidentify(&mut block.children);
+                        }
+                    }
+                    reidentify(&mut copy.blocks);
+                    local_copies.push(copy);
+                }
+            }
         }
         let conflicts = self.confirmation.conflicts().to_vec();
         let confirmed = self.last_committed.clone();
@@ -257,6 +291,9 @@ impl IonOfNotesApp {
                 }
                 _ => {}
             }
+        }
+        for copy in local_copies {
+            let _ = self.workspace.add_page(copy);
         }
         self.confirmation.clear_conflicts();
         self.pending_edits.force();

@@ -693,6 +693,30 @@ impl Editor {
         true
     }
 
+    /// Shared conflict-policy entry point for the encrypted editor: preserve
+    /// the draft as a new encrypted page or reload the remote version through
+    /// explicit confirmation (spec 0810).
+    pub(in crate::ui) fn apply_conflict_resolution(
+        &mut self,
+        resolution: crate::model::ConflictResolution,
+        now: f64,
+        unlocked: bool,
+    ) -> bool {
+        match resolution {
+            crate::model::ConflictResolution::SaveAsCopy
+            | crate::model::ConflictResolution::KeepLocal => {
+                self.save_conflict_draft_as_new_page(now, unlocked)
+            }
+            crate::model::ConflictResolution::KeepRemote => {
+                if self.confirm_reload {
+                    self.confirm_reload_conflict_remote_version()
+                } else {
+                    self.request_reload_conflict_remote_version()
+                }
+            }
+        }
+    }
+
     pub(in crate::ui) fn cancel_reload_conflict_remote_version(&mut self) -> bool {
         if !self.confirm_reload {
             return false;
