@@ -796,3 +796,17 @@ fn device_protocol_has_dedicated_adapters() {
     assert!(!shared.contains("DeviceEnrollmentInput"));
     assert!(!include_str!("../src/e2ee.rs").contains("pub fn start_device_verification"));
 }
+
+#[test]
+fn desktop_comment_flows_use_composite_submissions() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    check_sources(&root.join("src/ui"), &|path, source| {
+        for forbidden in ["upload_comment_attachment(", "create_comment_v2("] {
+            assert!(
+                !source.contains(forbidden),
+                "{} must use CommentSubmission instead of {forbidden}",
+                path.display()
+            );
+        }
+    });
+}

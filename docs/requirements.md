@@ -1523,3 +1523,4 @@ versions from the same read transaction.
 - Spec 756. Reject stale V1/V2 workspace replacements for the active workspace, require coherent snapshot revisions and operation-id deduplication/conflict checks, and propagate authoritative remote save revisions (R28-02/03).
 - Spec 757. Distinguish replayed mutation receipts from current projections and refetch current comment state after replay instead of returning historical DTOs (R28-04).
 - Spec 758. Persist stable upload create/complete operation ids and original send fingerprint/attachment digest in composite submissions so reconstructed retries do not duplicate uploads or strand pending intents after file changes (R28-05/07).
+- Spec 759. Retain intent-keyed `CommentSubmission` state in the desktop and remote worker and execute local/remote comment creation through the composite submission API across retries and client replacement (R28-06).

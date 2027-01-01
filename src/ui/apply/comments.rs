@@ -6,12 +6,13 @@
 //! Every helper here keeps `last_committed.comments` in step so the debounced
 //! workspace diff cannot race the comment request.
 
+use crate::client::CommentSubmission;
 use crate::model::{
     CommentDisplayNameDto, CommentDto, CommentInput, CommentReactionToggle, CommentStateInput,
     RichText, UserRef, now_iso,
 };
 use crate::ui::remote_worker::{RemoteCommand, RemoteResult};
-use std::path::Path;
+use std::path::PathBuf;
 use uuid::Uuid;
 
 use super::super::app::IonOfNotesApp;
@@ -108,32 +109,50 @@ impl IonOfNotesApp {
         );
     }
 
-    /// Create a comment. In remote mode the row is inserted immediately with a
-    /// pending id, uploaded and confirmed by the worker; local mode runs the
-    /// in-process store synchronously (spec-182).
+    /// Create a comment. Both transports own a durable `CommentSubmission`
+    /// keyed by the user's intent so a lost response or rebuilt transport
+    /// resumes the same upload/comment operation (spec 0759).
     pub(super) fn submit_comment(
         &mut self,
         input: CommentInput,
         attachment_path: Option<String>,
         page_id: &str,
     ) -> bool {
+        let operation_key = comment_submission_key(
+            &self.workspace.settings.id,
+            page_id,
+            &input,
+            attachment_path.as_deref(),
+        );
+        let mut submission = self
+            .comment_submissions
+            .remove(&operation_key)
+            .unwrap_or_else(|| {
+                CommentSubmission::new(input.clone(), attachment_path.clone().map(PathBuf::from))
+            });
         if self.remote.worker.is_some() {
             let temp_id = format!("pending-{}", Uuid::new_v4());
-            let pending = self.pending_comment(&temp_id, &input, attachment_path.is_some());
+            let pending = self.pending_comment(
+                &temp_id,
+                &submission.input,
+                submission.attachment_path.is_some(),
+            );
             self.workspace.comments.push(pending);
             self.sync_committed_comments();
             self.comments.borrow_mut().invalidate();
             let sent = self.remote.worker.as_ref().is_some_and(|worker| {
                 worker.send(RemoteCommand::CreateComment {
                     temp_id: temp_id.clone(),
-                    page_id: page_id.to_string(),
-                    input: input.clone(),
-                    attachment_path: attachment_path.clone(),
+                    operation_key: operation_key.clone(),
+                    submission: Box::new(submission.clone()),
                 })
             });
             if sent {
+                self.comment_submissions
+                    .insert(operation_key, submission);
                 return true;
             }
+            self.comment_submissions.insert(operation_key, submission);
             self.workspace
                 .comments
                 .retain(|comment| comment.id != temp_id);
@@ -143,33 +162,43 @@ impl IonOfNotesApp {
             return false;
         }
 
-        let mut input = input;
-        if let Some(path) = attachment_path {
-            match crate::client::upload_comment_attachment(
-                self.session.client_mut(),
-                Path::new(&path),
-                Some(page_id),
-            ) {
-                Ok((attachment, upload)) => {
-                    input.attachments.push(attachment);
-                    self.workspace.file_uploads.push(upload.clone());
-                    self.last_committed.file_uploads.push(upload);
+        match self
+            .session
+            .client_mut()
+            .submit_comment_submission(&mut submission)
+        {
+            Ok((comment, upload)) => {
+                if let Some(upload) = upload {
+                    self.remember_upload(upload);
                 }
-                Err(error) => {
-                    self.inline_comment_status = Some(error.to_string());
-                    return false;
-                }
-            }
-        }
-        match self.session.client_mut().create_comment_v2(&input) {
-            Ok(comment) => {
                 self.insert_comment(comment);
                 true
             }
             Err(error) => {
+                self.comment_submissions
+                    .insert(operation_key, submission);
                 self.inline_comment_status = Some(error.to_string());
                 false
             }
+        }
+    }
+
+    fn remember_upload(&mut self, upload: crate::model::FileUpload) {
+        if !self
+            .workspace
+            .file_uploads
+            .iter()
+            .any(|existing| existing.id == upload.id)
+        {
+            self.workspace.file_uploads.push(upload.clone());
+        }
+        if !self
+            .last_committed
+            .file_uploads
+            .iter()
+            .any(|existing| existing.id == upload.id)
+        {
+            self.last_committed.file_uploads.push(upload);
         }
     }
 
@@ -266,18 +295,60 @@ impl IonOfNotesApp {
     /// Apply a worker result that targets the comment collection.
     pub(super) fn apply_comment_result(&mut self, result: RemoteResult) {
         match result {
-            RemoteResult::CommentCreated { temp_id, result } => match result {
+            RemoteResult::CommentCreated {
+                temp_id,
+                operation_key,
+                submission,
+                result,
+            } => match result {
                 Ok((comment, upload)) => {
+                    self.comment_submissions.remove(&operation_key);
                     self.remove_pending_comment(&temp_id);
                     if let Some(upload) = upload {
-                        self.workspace.file_uploads.push(upload.clone());
-                        self.last_committed.file_uploads.push(upload);
+                        self.remember_upload(upload);
                     }
                     self.insert_comment(comment);
                     self.inline_comment_status = Some(crate::i18n::t("comment_added"));
                     self.page_status = Some(crate::i18n::t("comment_added"));
                 }
                 Err(error) => {
+                    let submission = *submission;
+                    let text = submission
+                        .input
+                        .rich_text
+                        .iter()
+                        .map(RichText::plain_text)
+                        .collect::<Vec<_>>()
+                        .join("");
+                    let attachment = submission
+                        .attachment_path
+                        .as_ref()
+                        .map(|path| path.display().to_string());
+                    match &submission.input.parent {
+                        crate::model::ParentDto::Page { .. } => {
+                            if self.comment_input.trim().is_empty() {
+                                self.comment_input = text;
+                            }
+                            if let Some(attachment) = attachment
+                                && self.inline_comment_attachment.trim().is_empty()
+                            {
+                                self.inline_comment_attachment = attachment;
+                            }
+                        }
+                        crate::model::ParentDto::Block { .. } => {
+                            if self.inline_comment_input.trim().is_empty() {
+                                self.inline_comment_input = text;
+                            }
+                            if let Some(attachment) = attachment
+                                && self.inline_comment_attachment.trim().is_empty()
+                            {
+                                self.inline_comment_attachment = attachment;
+                            }
+                        }
+                        _ => {}
+                    }
+                    self.comment_submissions
+                        .insert(operation_key, submission);
                     self.remove_pending_comment(&temp_id);
                     self.inline_comment_status = Some(error);
                 }
@@ -410,6 +481,19 @@ impl IonOfNotesApp {
             reactions: Vec::new(),
         }
     }
+}
+
+fn comment_submission_key(
+    workspace_id: &str,
+    page_id: &str,
+    input: &CommentInput,
+    attachment_path: Option<&str>,
+) -> String {
+    format!(
+        "{workspace_id}\0{page_id}\0{}\0{}",
+        attachment_path.unwrap_or_default(),
+        serde_json::to_string(input).unwrap_or_default()
+    )
 }
 
 fn apply_dto_state(comment: &mut CommentDto, input: &CommentStateInput, member: &str) {

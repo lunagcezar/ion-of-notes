@@ -9,7 +9,7 @@ use crate::app::DesktopApi;
 use crate::client::Client;
 use crate::collab::{Member, MemberDraft, Share};
 use crate::model::{
-    CommentDto, CommentInput, CommentStateInput, FileUpload, Page, PageDraft, SearchResult,
+    CommentDto, CommentStateInput, FileUpload, Page, PageDraft, SearchResult,
     Workspace,
 };
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
@@ -54,9 +54,8 @@ pub(super) enum RemoteCommand {
     },
     CreateComment {
         temp_id: String,
-        page_id: String,
-        input: CommentInput,
-        attachment_path: Option<String>,
+        operation_key: String,
+        submission: Box<crate::client::CommentSubmission>,
     },
     FetchComment {
         id: String,
@@ -121,6 +120,8 @@ pub(super) enum RemoteResult {
     },
     CommentCreated {
         temp_id: String,
+        operation_key: String,
+        submission: Box<crate::client::CommentSubmission>,
         result: Result<(CommentDto, Option<FileUpload>), String>,
     },
     CommentReceived(Result<CommentDto, String>),
@@ -262,33 +263,19 @@ fn run(
             }
             RemoteCommand::CreateComment {
                 temp_id,
-                page_id,
-                mut input,
-                attachment_path,
+                operation_key,
+                submission,
             } => {
-                let mut upload = None;
-                let mut failure = None;
-                if let Some(path) = attachment_path {
-                    match crate::client::upload_comment_attachment(
-                        &mut client,
-                        std::path::Path::new(&path),
-                        Some(&page_id),
-                    ) {
-                        Ok((attachment, file)) => {
-                            input.attachments.push(attachment);
-                            upload = Some(file);
-                        }
-                        Err(error) => failure = Some(error.to_string()),
-                    }
+                let mut submission = *submission;
+                let result = client
+                    .submit_comment_submission(&mut submission)
+                    .map_err(|error| error.to_string());
+                RemoteResult::CommentCreated {
+                    temp_id,
+                    operation_key,
+                    submission: Box::new(submission),
+                    result,
                 }
-                let result = match failure {
-                    Some(error) => Err(error),
-                    None => client
-                        .create_comment_v2(&input)
-                        .map(|comment| (comment, upload))
-                        .map_err(|error| error.to_string()),
-                };
-                RemoteResult::CommentCreated { temp_id, result }
             }
             RemoteCommand::UpdateCommentState {
                 id,

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0759. Make desktop local and remote worker comment flows own intent-keyed `CommentSubmission` state across retries and client replacement instead of calling upload/add helpers directly (R28-06).
+
 - Spec 0758. Give upload create/complete stages stable operation ids and retain send fingerprint plus attachment digest so reconstructed clients replay creation and reconcile accepted bytes after local file changes (R28-05/07).
 
 - Spec 0757. Detect replayed keyed mutation receipts and refresh current comment projections instead of overwriting newer state with historical DTOs (R28-04).

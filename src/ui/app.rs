@@ -338,6 +338,10 @@ pub struct IonOfNotesApp {
     pub(super) inline_selection: Option<(String, usize, usize)>,
     pub(super) inline_comment_attachment: String,
     pub(super) inline_comment_status: Option<String>,
+    /// Composite comment submissions retained across failed/uncertain retries
+    /// keyed by workspace/page/input/attachment intent (spec 0759).
+    pub(super) comment_submissions:
+        std::collections::BTreeMap<String, crate::client::CommentSubmission>,
     pub(super) inline_comment_mention_open: bool,
     /// Preview hook: select this block's text on the first frame.
     pub(super) demo_text_selection: Option<String>,
@@ -1246,6 +1250,7 @@ impl IonOfNotesApp {
             inline_selection: None,
             inline_comment_attachment: String::new(),
             inline_comment_status: None,
+            comment_submissions: Default::default(),
             inline_comment_mention_open: false,
             demo_text_selection,
         };
