@@ -2275,3 +2275,94 @@ fn rejected_reorder_preserves_complete_workspace_after_write_and_restart() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[cfg(feature = "desktop")]
+#[test]
+fn rejected_snapshot_recovers_on_same_instance_before_retry_or_full_write() {
+    use ion_of_notes::app::{DesktopApi, desktop_session::DesktopSession};
+    use ion_of_notes::server::WorkspaceSnapshotSubmission;
+
+    for after_failure_action in ["persist", "retry"] {
+        let case = format!("snapshot-same-instance-{after_failure_action}");
+        let dir = common::temp_dir(&case);
+        let db = dir.join("shared.sqlite");
+        let initial = Workspace::seed(&case);
+        let collab = CollabState::new();
+        SqliteStore::open(&db)
+            .expect("seed store")
+            .persist_snapshots(&initial, &collab)
+            .expect("seed");
+        let store = SqliteStore::open(&db).expect("store");
+        let workspace = store.load_workspace().unwrap().unwrap();
+        let collab = store.load_collab().unwrap().unwrap();
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server.enable_async_persistence();
+        let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+        let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+        admin
+            .execute_batch(
+                "CREATE TRIGGER fail_snapshot BEFORE UPDATE ON workspace_meta
+                 BEGIN SELECT RAISE(ABORT, 'snapshot write failed'); END;",
+            )
+            .expect("install failure");
+        let mut changed = initial.clone();
+        changed.name = "Atomic changed".into();
+        let submission = WorkspaceSnapshotSubmission {
+            workspace_id: changed.settings.id.clone(),
+            expected_revision: 0,
+            operation_id: format!("{case}-operation"),
+            workspace: changed,
+        };
+        let accepted =
+            DesktopSession::submit_workspace_snapshot_submission(&mut client, submission.clone())
+                .expect("accepted into async writer");
+        assert_eq!(accepted.version, 1);
+        {
+            let DesktopApi::Local(server) = client.api_mut() else {
+                unreachable!()
+            };
+            assert!(server.flush_persistence().is_err());
+        }
+        admin
+            .execute_batch("DROP TRIGGER fail_snapshot;")
+            .expect("drop trigger");
+        if after_failure_action == "persist" {
+            let DesktopApi::Local(server) = client.api_mut() else {
+                unreachable!()
+            };
+            assert!(
+                server.persist().is_err(),
+                "full persist must fail closed while the rejected snapshot baseline is unrecovered"
+            );
+            let disk = SqliteStore::open(&db)
+                .expect("reopen")
+                .load_workspace()
+                .unwrap()
+                .unwrap();
+            assert_eq!(disk.name, case);
+            assert_eq!(disk.version, 0);
+        }
+        let retry = DesktopSession::submit_workspace_snapshot_submission(&mut client, submission)
+            .expect("same-instance retry recovers the baseline and applies once");
+        assert_eq!(retry.name, "Atomic changed");
+        assert_eq!(retry.version, 1);
+        {
+            let DesktopApi::Local(server) = client.api_mut() else {
+                unreachable!()
+            };
+            let durable = server.flush_persistence().expect("flush retry").unwrap();
+            assert_eq!(durable.workspace_version, 1);
+        }
+        drop(client);
+        let persisted = SqliteStore::open(&db)
+            .expect("reopen")
+            .load_workspace()
+            .unwrap()
+            .unwrap();
+        assert_eq!(persisted.name, "Atomic changed");
+        assert_eq!(persisted.version, 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

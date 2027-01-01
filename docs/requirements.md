@@ -1542,3 +1542,4 @@ versions from the same read transaction.
 - Spec 775. Record the R29 disposition ledger, four durable guarantees and ion-storage re-evaluation through spec 0775 (R29 traceability).
 - Spec 776. Validate complete page-order permutations before mutating any collection so rejected reorders preserve pages, blocks, comments, index, revision and digest across later writes and restart (R30-01).
 - Spec 777. Reconcile authoritative confirmations with three-way page/field/block/entity merging and report same-field conflicts explicitly (R30-02).
+- Spec 778. Recover rejected async desktop snapshots on the same instance before retry or full persistence, preserving baseline and atomic outcome (R30-03).

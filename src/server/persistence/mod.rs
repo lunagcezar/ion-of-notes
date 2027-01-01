@@ -228,6 +228,12 @@ impl Drop for AsyncPersist {
 impl WorkspaceServer {
     /// Persist both documents.
     pub fn persist(&self) -> std::io::Result<()> {
+        if self.has_unrecovered_snapshot_failure() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "a rejected snapshot must be recovered before another full write",
+            ));
+        }
         self.ensure_persistence_write_admitted()?;
         if let Some(writer) = &self.persistence.async_writer {
             let (ack, wait) = mpsc::sync_channel(1);
@@ -366,9 +372,45 @@ impl WorkspaceServer {
     /// Fail closed while a previous failure awaits a coherent durable reload.
     pub(super) fn ensure_persistence_ready(&mut self) -> io::Result<()> {
         if self.persistence_health() == PersistenceHealth::Healthy {
+            let worker_failed = self
+                .persistence
+                .async_writer
+                .as_ref()
+                .is_some_and(|writer| writer.failed.load(Ordering::SeqCst));
+            if worker_failed && self.runtime.persistence_recovery.is_some() {
+                self.recover_failed_async_mutation()?;
+            }
             return Ok(());
         }
         self.recover_failed_async_mutation()
+    }
+
+    fn has_unrecovered_snapshot_failure(&self) -> bool {
+        self.runtime.persistence_recovery.is_some()
+            && self
+                .persistence
+                .async_writer
+                .as_ref()
+                .is_some_and(|writer| writer.failed.load(Ordering::SeqCst))
+    }
+
+    /// Recover a rejected snapshot before a retry, or fail closed while its
+    /// durable baseline has not been restored (spec 0778).
+    #[cfg(any(feature = "desktop", feature = "android"))]
+    pub(super) fn prepare_snapshot_mutation(&mut self) -> io::Result<()> {
+        self.ensure_persistence_ready()?;
+        if self.has_unrecovered_snapshot_failure() {
+            self.recover_failed_async_mutation()?;
+        }
+        let worker_failed = self
+            .persistence
+            .async_writer
+            .as_ref()
+            .is_some_and(|writer| writer.failed.load(Ordering::SeqCst));
+        if !worker_failed {
+            self.runtime.persistence_recovery = None;
+        }
+        self.ensure_persistence_write_admitted()
     }
 
     /// Confirm prior writes and clear a previous background failure only from
@@ -1189,6 +1231,12 @@ impl WorkspaceServer {
     /// Persist only the collaboration document, advancing its authoritative
     /// generation even for direct callers that mutated fields in place.
     pub fn persist_collab(&mut self) -> std::io::Result<()> {
+        if self.has_unrecovered_snapshot_failure() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "a rejected snapshot must be recovered before another full write",
+            ));
+        }
         self.ensure_persistence_write_admitted()?;
         let current = self.collab.version;
         Self::advance_collab_generation(current, &mut self.collab);

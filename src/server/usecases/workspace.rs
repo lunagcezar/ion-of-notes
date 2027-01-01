@@ -101,7 +101,7 @@ impl WorkspaceServer {
     ) -> std::io::Result<Workspace> {
         use crate::cluster::ClusterMutationIdentity;
 
-        self.ensure_persistence_write_admitted()?;
+        self.prepare_snapshot_mutation()?;
         let operation_id = submission.operation_id.trim();
         if operation_id.is_empty() {
             return Err(std::io::Error::new(
@@ -176,6 +176,8 @@ impl WorkspaceServer {
         let mut workspace = submission.workspace;
         validate_editor_snapshot(&self.workspace, &workspace).map_err(std::io::Error::other)?;
         workspace.version = self.workspace.version;
+        let baseline_workspace_version = self.workspace.version;
+        let baseline_collab_version = self.collab.version;
         let created_at = crate::server::unix_seconds();
         let (result, _) =
             self.with_cluster_mutation(Some(identity.clone()), created_at, |server| {
@@ -194,6 +196,12 @@ impl WorkspaceServer {
                 Ok(())
             });
         result?;
+        self.begin_pending_recovery(
+            &identity,
+            baseline_workspace_version,
+            baseline_collab_version,
+            Vec::new(),
+        );
         if self.persistence.snapshot_store.is_none() && !self.has_cluster() {
             self.remember_memory_snapshot_outcome(&identity, created_at);
         }
