@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0819. Record per-mutation confirmation scopes so incremental confirmations include all structural descendants, markers and moved pages.
+
 - Spec 0818. Consolidate R31 traceability, update ADR-031 and study guide, fix final-gate replacement/edit-revision regressions and record the complete final gate matrix.
 - Spec 0817. Publish traceable Android artifact manifest/archive bound to source commit and physically tested APK hash.
 

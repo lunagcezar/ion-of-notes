@@ -1583,3 +1583,4 @@ versions from the same read transaction.
 - Spec 816. Build and physically validate the current Android client APK on the SM-X230 tablet; record Windows native installation as external/unrun (R31 platform validation).
 - Spec 817. Republish the physically validated Android artifact with a verified manifest binding clean source commit and tested APK hash (R31 artifact traceability).
 - Spec 818. Consolidate the R31 ledger, update ADR-031/study guide/current open findings, correct final-gate regressions in full-replacement persistence and desktop snapshot edit revisions, and run the complete final gate matrix (R31 traceability).
+- Spec 819. Drive incremental confirmation deltas from the canonical workspace mutation plan so structural changes include every edited/removed descendant and marker page, with fail-closed reset when scope metadata is absent (R32-01).

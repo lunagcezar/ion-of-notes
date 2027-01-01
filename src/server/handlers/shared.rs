@@ -332,31 +332,28 @@ impl WorkspaceServer {
                     .and_then(|value| value.parse::<u64>().ok())
                     .unwrap_or(0);
                 let projected = self.project_workspace(connection);
-                let batch = self.collab.changes_since(since);
-                let cursor = batch.cursor;
-                let mut reset_required = batch.reset_required || since > cursor;
-                let mut changed_ids = Vec::new();
-                for change in &batch.changes {
-                    if change.page_id.starts_with("__")
-                        || matches!(change.op, crate::collab::ChangeOp::Delete)
-                    {
-                        reset_required = true;
-                    } else if !changed_ids.contains(&change.page_id) {
-                        changed_ids.push(change.page_id.clone());
-                    }
-                }
+                let (cursor, mut reset_required, changed_ids, mut removed_pages) =
+                    self.collab.confirmation_delta_since(since);
                 let mut pages = Vec::new();
                 if !reset_required {
                     for id in &changed_ids {
-                        let Some(page) = projected.page(id) else {
+                        if let Some(page) = projected.page(id) {
+                            pages.push(page.clone());
+                        } else if self.workspace.page(id).is_none() {
+                            if !removed_pages.contains(id) {
+                                removed_pages.push(id.clone());
+                            }
+                        } else {
+                            // The page exists but is hidden from this principal;
+                            // request a coherent full projection instead.
                             reset_required = true;
                             break;
-                        };
-                        pages.push(page.clone());
+                        }
                     }
                 }
                 if reset_required {
                     pages.clear();
+                    removed_pages.clear();
                 }
                 let page_order = if reset_required {
                     Vec::new()
@@ -375,7 +372,7 @@ impl WorkspaceServer {
                         metadata,
                         page_order,
                         pages,
-                        removed_pages: Vec::new(),
+                        removed_pages,
                     }),
                 ))
             }

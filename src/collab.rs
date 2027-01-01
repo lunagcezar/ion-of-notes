@@ -175,6 +175,22 @@ pub struct Change {
     pub occurred_at: Option<i64>,
 }
 
+/// Exact page scope of one committed mutation used by incremental remote
+/// confirmation (spec 0819). Recorded from the shared workspace mutation plan
+/// so descendants, parent markers and removed pages travel with the change.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmationScope {
+    pub seq: u64,
+    #[serde(default)]
+    pub changed_pages: Vec<String>,
+    #[serde(default)]
+    pub removed_pages: Vec<String>,
+    #[serde(default)]
+    pub order_changed: bool,
+    #[serde(default)]
+    pub metadata_changed: bool,
+}
+
 /// A page of the sync log: all changes after a cursor plus the new cursor.
 ///
 /// `reset_required` means the cursor is older than the retained window, so the
@@ -305,6 +321,8 @@ pub struct CollabState {
     pub members: Vec<Member>,
     pub shares: Vec<Share>,
     pub changes: std::collections::VecDeque<Change>,
+    #[serde(default, skip_serializing_if = "std::collections::VecDeque::is_empty")]
+    pub(crate) confirmation_scopes: std::collections::VecDeque<ConfirmationScope>,
     pub next_seq: u64,
     /// Bumped by every recorded change; keys the read snapshot cache
     /// (spec-150).
@@ -562,6 +580,7 @@ impl CollabState {
                 access: Access::Full,
             }],
             changes: std::collections::VecDeque::new(),
+            confirmation_scopes: std::collections::VecDeque::new(),
             next_seq: 1,
             version: 0,
             versions: Vec::new(),
@@ -718,7 +737,86 @@ impl CollabState {
             let excess = self.changes.len() - MAX_CHANGES;
             self.changes.drain(0..excess);
         }
+        let oldest_seq = self
+            .changes
+            .front()
+            .map(|entry| entry.seq)
+            .unwrap_or(self.next_seq);
+        while self
+            .confirmation_scopes
+            .front()
+            .is_some_and(|scope| scope.seq < oldest_seq)
+        {
+            self.confirmation_scopes.pop_front();
+        }
         change
+    }
+
+    /// Record the canonical page scope for one committed change (spec 0819).
+    pub(crate) fn record_confirmation_scope(
+        &mut self,
+        seq: u64,
+        plan: &crate::model::WorkspaceMutationPlan,
+    ) {
+        if self
+            .confirmation_scopes
+            .iter()
+            .any(|scope| scope.seq == seq)
+        {
+            return;
+        }
+        self.confirmation_scopes.push_back(ConfirmationScope {
+            seq,
+            changed_pages: plan.changed_pages.clone(),
+            removed_pages: plan.removed_pages.clone(),
+            order_changed: plan.order_changed,
+            metadata_changed: plan.metadata_changed,
+        });
+        while self.confirmation_scopes.len() > MAX_CHANGES {
+            self.confirmation_scopes.pop_front();
+        }
+    }
+
+    /// Return the union of exact changed/removed page ids since one cursor.
+    /// Missing scope metadata fails closed and requests a full snapshot.
+    pub(crate) fn confirmation_delta_since(
+        &self,
+        since: u64,
+    ) -> (u64, bool, Vec<String>, Vec<String>) {
+        let batch = self.changes_since(since);
+        let cursor = batch.cursor;
+        let mut reset_required = batch.reset_required || since > cursor;
+        let mut changed = Vec::new();
+        let mut removed = Vec::new();
+        for change in &batch.changes {
+            if change.page_id.starts_with("__") || matches!(change.op, ChangeOp::Delete) {
+                reset_required = true;
+                continue;
+            }
+            let Some(scope) = self
+                .confirmation_scopes
+                .iter()
+                .find(|scope| scope.seq == change.seq)
+            else {
+                reset_required = true;
+                continue;
+            };
+            for id in &scope.changed_pages {
+                if !changed.contains(id) {
+                    changed.push(id.clone());
+                }
+            }
+            for id in &scope.removed_pages {
+                if !removed.contains(id) {
+                    removed.push(id.clone());
+                }
+            }
+        }
+        if reset_required {
+            changed.clear();
+            removed.clear();
+        }
+        (cursor, reset_required, changed, removed)
     }
 
     /// Store a page snapshot in version history.

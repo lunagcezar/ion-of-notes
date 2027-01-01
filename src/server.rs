@@ -2047,11 +2047,16 @@ impl WorkspaceServer {
         force_full: bool,
     ) -> std::io::Result<()> {
         self.ensure_persistence_write_admitted()?;
+        let revision_baseline = self.runtime.edit_revision_baseline.lock_or_log().clone();
+        let mutation_plan =
+            crate::model::WorkspaceMutationPlan::between(&revision_baseline, &self.workspace);
         self.bump_changed_page_revisions();
         self.workspace.bump_version();
         let actor = self.current_actor();
         let full_snapshot = matches!(op, ChangeOp::Replace) || force_full;
         let change = self.collab.record(op, page_id, &actor);
+        self.collab
+            .record_confirmation_scope(change.seq, &mutation_plan);
         if self.has_cluster() {
             let hydrated = if full_snapshot {
                 self.hydrate_cluster_crdt_documents()
@@ -2206,6 +2211,7 @@ impl WorkspaceServer {
                 return Err("CRDT generation changed; resynchronize the page".to_string());
             }
         }
+        let revision_baseline = self.runtime.edit_revision_baseline.lock_or_log().clone();
         let previous = self.workspace.page(page_id).cloned();
         let merged = self.crdt.apply_update(&self.workspace, page_id, update)?;
         self.crdt.project(&mut self.workspace, page_id)?;
@@ -2234,9 +2240,13 @@ impl WorkspaceServer {
         let broadcast_update = checkpoint
             .as_ref()
             .map_or_else(|| merged.clone(), |prepared| prepared.update.clone());
+        let mutation_plan =
+            crate::model::WorkspaceMutationPlan::between(&revision_baseline, &self.workspace);
         let base_revision_digest = self.workspace.revision_digest.clone();
         self.workspace.bump_version();
-        self.collab.record(ChangeOp::Update, page_id, actor);
+        let change = self.collab.record(ChangeOp::Update, page_id, actor);
+        self.collab
+            .record_confirmation_scope(change.seq, &mutation_plan);
         let persisted = if let Some(cluster) = &self.cluster {
             use base64::Engine as _;
             let mut crdt_changes = ClusterCrdtChanges::default();

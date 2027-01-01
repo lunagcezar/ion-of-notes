@@ -836,6 +836,118 @@ fn parent_lifecycle_confirmation_supersedes_descendant_lost_ack_intent() {
 }
 
 #[test]
+fn incremental_confirmation_includes_every_page_changed_by_structural_mutations() {
+    let workspace = Workspace::seed("incremental structural confirmation");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let base = client.workspace_v2().expect("base workspace");
+    let initial = client
+        .workspace_confirmation_v2(0)
+        .expect("initial confirmation");
+    let cursor = initial.collaboration_cursor;
+
+    let affected = client
+        .trash_page_v2("p-projects")
+        .expect("trash parent subtree");
+    assert!(affected.contains(&"p-projects".to_string()));
+    assert!(affected.contains(&"p-tasks".to_string()));
+    let mut start = client.get_page_v2("p-start").expect("start page");
+    start.title = "Independent edit".into();
+    client.update_page_v2(&start).expect("independent patch");
+
+    let confirmation = client
+        .workspace_confirmation_v2(cursor)
+        .expect("incremental confirmation");
+    assert!(
+        !confirmation.reset_required,
+        "structural plan covers affected pages without a full reset"
+    );
+    assert!(
+        confirmation
+            .pages
+            .iter()
+            .any(|page| page.id == "p-tasks" && page.trashed),
+        "descendant trashed by the parent mutation must be in the delta: {:?}",
+        confirmation
+            .pages
+            .iter()
+            .map(|page| &page.id)
+            .collect::<Vec<_>>()
+    );
+    let reconstructed = confirmation
+        .apply_to(&base)
+        .expect("confirmation reconstructs workspace");
+    let full = client.workspace_v2().expect("full workspace");
+    assert_eq!(reconstructed, full);
+    assert_eq!(
+        reconstructed.compute_revision_digest(),
+        reconstructed.revision_digest
+    );
+    assert!(
+        reconstructed
+            .page("p-tasks")
+            .is_some_and(|page| page.trashed),
+        "reconstructed workspace keeps the trashed descendant"
+    );
+}
+
+#[test]
+fn incremental_confirmation_tracks_moves_restores_markers_and_duplicates() {
+    let workspace = Workspace::seed("incremental move confirmation");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let mut base = client.workspace_v2().expect("base workspace");
+    let mut cursor = client
+        .workspace_confirmation_v2(0)
+        .expect("initial confirmation")
+        .collaboration_cursor;
+
+    client
+        .trash_page_v2("p-projects")
+        .expect("trash projects subtree");
+    client
+        .restore_page_v2("p-projects")
+        .expect("restore subtree");
+    client
+        .move_page_v2("p-tasks", Some("p-home"))
+        .expect("move task between parents");
+    let copy = client.duplicate_page_v2("p-home").expect("duplicate home");
+    let confirmation = client
+        .workspace_confirmation_v2(cursor)
+        .expect("confirmation after structural batch");
+    assert!(!confirmation.reset_required);
+    let reconstructed = confirmation
+        .apply_to(&base)
+        .expect("base candidate may fail after delete-free batch");
+    let full = client.workspace_v2().expect("full workspace");
+    assert_eq!(reconstructed, full);
+    assert!(reconstructed.page(&copy.id).is_some());
+    let home = reconstructed.page("p-home").expect("home");
+    let has_task_marker = |page: &Page| {
+        page.blocks
+            .iter()
+            .any(|block| block.kind.is_child_page() && block.text == "p-tasks")
+    };
+    assert!(has_task_marker(home));
+    assert!(
+        !reconstructed
+            .page("p-projects")
+            .is_some_and(has_task_marker),
+        "old parent marker must be removed in reconstructed workspace"
+    );
+    assert_eq!(
+        reconstructed.compute_revision_digest(),
+        reconstructed.revision_digest
+    );
+
+    base = full;
+    cursor = confirmation.collaboration_cursor;
+    client
+        .restore_page_v2("p-tasks")
+        .expect("restore of active page stays coherent");
+    let _ = base;
+    let _ = cursor;
+}
+
+#[test]
 fn incremental_workspace_confirmation_reconstructs_saved_workspace() {
     let workspace = Workspace::seed("incremental confirmation");
     let mut client = Client::new(WorkspaceServer::new(workspace));
