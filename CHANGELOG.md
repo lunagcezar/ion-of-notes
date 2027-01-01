@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0781. Add logical slots for trash/restore/delete/move/reorder so trash -> restore -> trash executes fresh intent after lost acknowledgements (R30-06).
+
 - Spec 0780. Coordinate page duplication with pending saves so immediate Ctrl+D copies freshly typed source content after confirmation (R30-05).
 
 - Spec 0779. Add optimistic page edit tokens to PATCH updates and retry only workspace confirmation reads after failed post-PATCH fetches (R30-04).

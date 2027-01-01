@@ -642,3 +642,78 @@ fn incremental_page_commands_duplicate_trash_restore_and_reorder() {
     );
     assert_eq!(client.workspace().unwrap().version, version);
 }
+
+#[test]
+fn trash_restore_trash_executes_a_fresh_logical_intent_after_lost_ack() {
+    struct LoseFirstTrash {
+        inner: WorkspaceServer,
+        lose_next: bool,
+    }
+
+    impl RequestTransport for LoseFirstTrash {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            if self.lose_next && request.path == "/api/v2/pages/p-home/trash" {
+                self.lose_next = false;
+                let committed = self.inner.handle(request);
+                assert_eq!(committed.status, 200, "{}", committed.body);
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated lost trash response".into(),
+                    request_id: None,
+                };
+            }
+            self.inner.handle(request)
+        }
+    }
+
+    impl CollabTransport for LoseFirstTrash {
+        fn crdt_sync(
+            &mut self,
+            page_id: &str,
+            vector: Option<&[u8]>,
+        ) -> Result<(Vec<u8>, Vec<u8>), String> {
+            self.inner.crdt_sync(page_id, vector)
+        }
+        fn apply_crdt_update(
+            &mut self,
+            page_id: &str,
+            update: &[u8],
+            actor: &str,
+        ) -> Result<Vec<u8>, String> {
+            self.inner.apply_crdt_update(page_id, update, actor)
+        }
+        fn subscribe_realtime(
+            &self,
+        ) -> Option<tokio::sync::broadcast::Receiver<ion_of_notes::server::realtime::ServerMessage>>
+        {
+            None
+        }
+        fn publish_awareness(
+            &mut self,
+            awareness: ion_of_notes::server::realtime::Awareness,
+        ) -> Result<(), String> {
+            self.inner.publish_awareness(awareness)
+        }
+    }
+
+    let mut client = Client::new(LoseFirstTrash {
+        inner: WorkspaceServer::new(Workspace::seed("logical slots")),
+        lose_next: true,
+    });
+    assert!(matches!(
+        client.trash_page_v2("p-home"),
+        Err(ClientError::Http(503, _))
+    ));
+    assert_eq!(client.pending_mutation_stats().entries, 1);
+    client
+        .restore_page_v2("p-home")
+        .expect("restore succeeds and supersedes the old trash intent");
+    client
+        .trash_page_v2("p-home")
+        .expect("a new trash after restore executes fresh");
+    let page = client.get_page_v2("p-home").expect("page");
+    assert!(
+        page.trashed,
+        "trash -> restore -> trash must leave the page trashed instead of replaying the old trash receipt"
+    );
+}

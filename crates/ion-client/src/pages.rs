@@ -124,8 +124,13 @@ impl<A: RequestTransport> Client<A> {
 
     pub fn move_page_v2(&mut self, id: &str, parent: Option<&str>) -> Result<Page, ClientError> {
         let body = serde_json::json!({ "parent": parent }).to_string();
-        let request =
-            self.v2_request(Method::Post, format!("/api/v2/pages/{id}/move"), Some(body))?;
+        let slots = [format!("page-parent:{id}")];
+        let request = self.v2_request_with_slots(
+            Method::Post,
+            format!("/api/v2/pages/{id}/move"),
+            Some(body),
+            &slots,
+        )?;
         self.call_v2(request)
     }
 
@@ -136,23 +141,43 @@ impl<A: RequestTransport> Client<A> {
     }
 
     pub fn trash_page_v2(&mut self, id: &str) -> Result<Vec<String>, ClientError> {
-        let request = self.v2_request(Method::Post, format!("/api/v2/pages/{id}/trash"), None)?;
+        let slots = [format!("page-lifecycle:{id}")];
+        let request = self.v2_request_with_slots(
+            Method::Post,
+            format!("/api/v2/pages/{id}/trash"),
+            None,
+            &slots,
+        )?;
         self.call_v2(request)
     }
 
     pub fn restore_page_v2(&mut self, id: &str) -> Result<Vec<String>, ClientError> {
-        let request = self.v2_request(Method::Post, format!("/api/v2/pages/{id}/restore"), None)?;
+        let slots = [format!("page-lifecycle:{id}")];
+        let request = self.v2_request_with_slots(
+            Method::Post,
+            format!("/api/v2/pages/{id}/restore"),
+            None,
+            &slots,
+        )?;
         self.call_v2(request)
     }
 
     pub fn reorder_pages_v2(&mut self, ids: &[String]) -> Result<Vec<String>, ClientError> {
         let body = serde_json::json!({ "ids": ids }).to_string();
-        let request = self.v2_request(Method::Post, "/api/v2/pages/reorder", Some(body))?;
+        let slots = ["page-order".to_string()];
+        let request =
+            self.v2_request_with_slots(Method::Post, "/api/v2/pages/reorder", Some(body), &slots)?;
         self.call_v2(request)
     }
 
     pub fn delete_page_v2(&mut self, id: &str) -> Result<Vec<String>, ClientError> {
-        let request = self.v2_request(Method::Delete, format!("/api/v2/pages/{id}"), None)?;
+        let slots = [format!("page-lifecycle:{id}")];
+        let request = self.v2_request_with_slots(
+            Method::Delete,
+            format!("/api/v2/pages/{id}"),
+            None,
+            &slots,
+        )?;
         self.call_v2(request)
     }
 
