@@ -208,3 +208,84 @@ where
         Some(outcome)
     );
 }
+
+/// Exercise structural multi-page mutations through the server against a
+/// durable adapter and verify reopened workspace order, subtree state, parent
+/// markers and digest coherence (spec 0806).
+pub fn assert_structural_mutation_contract(
+    initial: &Workspace,
+    mut open: impl FnMut() -> ion_of_notes::server::WorkspaceServer,
+) {
+    use ion_of_notes::model::BlockKind;
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport};
+
+    let v2 = |method: Method, path: &str, body: Option<String>| {
+        ApiRequest::new(method, path, body)
+            .with_header("ion-of-notes-version", API_VERSION)
+            .with_header("authorization", "Bearer owner-token")
+    };
+    let markers = |workspace: &Workspace, parent: &str, child: &str| {
+        workspace
+            .page(parent)
+            .unwrap()
+            .blocks
+            .iter()
+            .filter(|block| block.kind == BlockKind::ChildPage && block.text == child)
+            .count()
+    };
+    let initial_ids: Vec<String> = initial.pages.iter().map(|page| page.id.clone()).collect();
+    let reversed: Vec<String> = initial_ids.iter().rev().cloned().collect();
+
+    let mut server = open();
+    let response = server.handle(&v2(
+        Method::Post,
+        "/api/v2/pages/reorder",
+        Some(serde_json::json!({ "ids": reversed }).to_string()),
+    ));
+    assert_eq!(response.status, 200, "reorder: {}", response.body);
+    drop(server);
+    let reopened = open();
+    let persisted = &reopened.workspace;
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .map(|page| page.id.clone())
+            .collect::<Vec<_>>(),
+        reversed,
+        "reorder must survive durable reopen on this adapter"
+    );
+    assert_eq!(
+        persisted.compute_revision_digest(),
+        persisted.revision_digest
+    );
+
+    let mut server = open();
+    let response = server.handle(&v2(Method::Post, "/api/v2/pages/child/trash", None));
+    assert_eq!(response.status, 200, "trash: {}", response.body);
+    drop(server);
+    let reopened = open();
+    let persisted = &reopened.workspace;
+    assert!(persisted.page("child").unwrap().trashed);
+    assert!(persisted.page("grand").unwrap().trashed);
+    assert_eq!(markers(persisted, "p-home", "child"), 0);
+    assert_eq!(
+        persisted.compute_revision_digest(),
+        persisted.revision_digest
+    );
+
+    let mut server = open();
+    let response = server.handle(&v2(Method::Post, "/api/v2/pages/child/restore", None));
+    assert_eq!(response.status, 200, "restore: {}", response.body);
+    drop(server);
+    let reopened = open();
+    let persisted = &reopened.workspace;
+    assert!(!persisted.page("child").unwrap().trashed);
+    assert!(!persisted.page("grand").unwrap().trashed);
+    assert_eq!(markers(persisted, "p-home", "child"), 1);
+    assert_eq!(markers(persisted, "child", "grand"), 1);
+    assert_eq!(
+        persisted.compute_revision_digest(),
+        persisted.revision_digest
+    );
+}

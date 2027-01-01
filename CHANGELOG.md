@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0806. Add shared structural mutation conformance across SQLite and PostgreSQL adapters.
+
 - Spec 0805. Add shared `WorkspaceMutationPlan` consumed by revision bumping and clustered write scopes.
 
 - Spec 0804. Allow V2 title/favourite/text/removal edits above the Free block cap while retaining creation limits (R31-10).

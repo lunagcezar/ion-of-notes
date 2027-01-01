@@ -865,3 +865,36 @@ fn sqlite_obeys_transactional_snapshot_outcome_contract() {
     drop(store);
     common::remove(&path);
 }
+
+#[test]
+fn sqlite_obeys_structural_mutation_contract() {
+    use ion_of_notes::model::Page;
+
+    let path = common::temp_path("sqlite-structural-contract", "sqlite3");
+    let mut initial = Workspace::seed("sqlite structural contract");
+    let mut child = Page::new("child", "Child", "");
+    child.parent = Some("p-home".into());
+    initial.add_page(child).unwrap();
+    let mut grand = Page::new("grand", "Grand", "");
+    grand.parent = Some("child".into());
+    initial.add_page(grand).unwrap();
+    initial.normalize_subpage_lists();
+    initial.ensure_data_sources();
+    initial.ensure_views();
+    initial.sync_revision_digest();
+    let collab = CollabState::new();
+    let seed = SqliteStore::open(&path).unwrap();
+    seed.persist_snapshots(&initial, &collab).unwrap();
+    drop(seed);
+    let open = || {
+        let store = SqliteStore::open(&path).unwrap();
+        let workspace = store.load_workspace().unwrap().unwrap();
+        let collab = store.load_collab().unwrap().unwrap();
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server
+    };
+    common::transactional::assert_structural_mutation_contract(&initial, open);
+    common::remove(&path);
+}

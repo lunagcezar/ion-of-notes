@@ -1570,3 +1570,4 @@ versions from the same read transaction.
 - Spec 803. Classify local pre-request comment failures separately so they do not become permanent protected unknown entries or block registry capacity, while preserving earlier uncertainty (R31-09).
 - Spec 804. Enforce the V2 block creation limit only when a mutation actually adds blocks, keeping non-creating edits working above the threshold (R31-10).
 - Spec 805. Derive one shared entity-change plan (changed/removed pages, order, metadata) for revision bumping, persistence scoping and future publication/invalidation (R31 architecture).
+- Spec 806. Exercise reorder, subtree trash/restore, marker and digest persistence through one shared structural conformance contract on SQLite and PostgreSQL (R31-03 external).

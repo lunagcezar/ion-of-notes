@@ -235,3 +235,45 @@ fn postgres_obeys_transactional_snapshot_outcome_contract_when_configured() {
     drop(client);
     common::transactional::assert_snapshot_outcome_contract(&store);
 }
+
+#[test]
+fn postgres_obeys_structural_mutation_contract_when_configured() {
+    use ion_of_notes::model::Page;
+
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    let store = PostgresStore::open(&url).expect("open");
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
+    client
+        .batch_execute(
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, cluster_event_sequences, cluster_events, cluster_event_publications, cluster_content_objects",
+        )
+        .expect("truncate");
+    drop(client);
+    let mut initial = Workspace::seed("postgres structural contract");
+    let mut child = Page::new("child", "Child", "");
+    child.parent = Some("p-home".into());
+    initial.add_page(child).unwrap();
+    let mut grand = Page::new("grand", "Grand", "");
+    grand.parent = Some("child".into());
+    initial.add_page(grand).unwrap();
+    initial.normalize_subpage_lists();
+    initial.ensure_data_sources();
+    initial.ensure_views();
+    initial.sync_revision_digest();
+    store
+        .persist_snapshots(&initial, &CollabState::new())
+        .unwrap();
+    drop(store);
+    let open = || {
+        let store = PostgresStore::open(&url).expect("reopen");
+        let workspace = store.load_workspace().unwrap().unwrap();
+        let collab = store.load_collab().unwrap().unwrap();
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server
+    };
+    common::transactional::assert_structural_mutation_contract(&initial, open);
+}
