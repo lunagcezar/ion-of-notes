@@ -6,7 +6,7 @@ use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Page, Workspace, reconcile_workspace_confirmation};
 use ion_of_notes::server::WorkspaceServer;
 use ion_of_notes::server::{
-    API_VERSION, ApiRequest, ApiResponse, Envelope, Method, RequestTransport,
+    API_VERSION, ApiRequest, ApiResponse, CollabTransport, Envelope, Method, RequestTransport,
 };
 use ion_of_notes::store::SnapshotStore;
 use ion_of_notes::store::sqlite::SqliteStore;
@@ -281,4 +281,282 @@ fn shared_confirmation_controller_tracks_conflicts_and_clears_on_merge() {
     let clean = controller.confirm(&base, &local, &confirmed);
     assert!(clean.conflicts.is_empty());
     assert!(!controller.has_conflicts());
+}
+
+#[derive(Clone, Copy, Debug)]
+enum MatrixOperation {
+    CreatePage,
+    PatchPage,
+    CreateComment,
+    CreateUpload,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum MatrixFault {
+    BeforeCommit,
+    LostCommit,
+    TruncatedSuccess,
+    RestartAfterLostCommit,
+}
+
+struct MatrixTransport {
+    inner: WorkspaceServer,
+    fault: MatrixFault,
+    fired: bool,
+}
+
+impl RequestTransport for MatrixTransport {
+    fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+        if !self.fired {
+            self.fired = true;
+            match self.fault {
+                MatrixFault::BeforeCommit => {
+                    return ApiResponse {
+                        status: 503,
+                        body: "simulated pre-commit outage".into(),
+                        request_id: None,
+                    };
+                }
+                MatrixFault::LostCommit | MatrixFault::RestartAfterLostCommit => {
+                    let committed = self.inner.handle(request);
+                    assert!(
+                        (200..300).contains(&committed.status),
+                        "lost-ack fault must commit first: {}",
+                        committed.body
+                    );
+                    return ApiResponse {
+                        status: 503,
+                        body: "simulated lost response after commit".into(),
+                        request_id: None,
+                    };
+                }
+                MatrixFault::TruncatedSuccess => {
+                    let mut committed = self.inner.handle(request);
+                    assert!(
+                        (200..300).contains(&committed.status),
+                        "truncated-response fault must commit first: {}",
+                        committed.body
+                    );
+                    committed.body = "{\"data\":".into();
+                    return committed;
+                }
+            }
+        }
+        self.inner.handle(request)
+    }
+}
+
+impl CollabTransport for MatrixTransport {
+    fn crdt_sync(
+        &mut self,
+        page_id: &str,
+        vector: Option<&[u8]>,
+    ) -> Result<(Vec<u8>, Vec<u8>), String> {
+        self.inner.crdt_sync(page_id, vector)
+    }
+    fn apply_crdt_update(
+        &mut self,
+        page_id: &str,
+        update: &[u8],
+        actor: &str,
+    ) -> Result<Vec<u8>, String> {
+        self.inner.apply_crdt_update(page_id, update, actor)
+    }
+    fn subscribe_realtime(
+        &self,
+    ) -> Option<tokio::sync::broadcast::Receiver<ion_of_notes::server::realtime::ServerMessage>>
+    {
+        None
+    }
+    fn publish_awareness(
+        &mut self,
+        awareness: ion_of_notes::server::realtime::Awareness,
+    ) -> Result<(), String> {
+        self.inner.publish_awareness(awareness)
+    }
+}
+
+#[test]
+fn parametrized_operation_failure_matrix_preserves_single_effect() {
+    use ion_of_notes::model::{CommentInput, ParentDto, RichText};
+    use ion_of_notes::server::{ApiResponse, Method, RequestTransport};
+
+    let operations = [
+        MatrixOperation::CreatePage,
+        MatrixOperation::PatchPage,
+        MatrixOperation::CreateComment,
+        MatrixOperation::CreateUpload,
+    ];
+    let faults = [
+        MatrixFault::BeforeCommit,
+        MatrixFault::LostCommit,
+        MatrixFault::TruncatedSuccess,
+        MatrixFault::RestartAfterLostCommit,
+    ];
+    for (operation_index, operation) in operations.into_iter().enumerate() {
+        for (fault_index, fault) in faults.into_iter().enumerate() {
+            let case = format!("matrix-{operation:?}-{fault:?}");
+            let directory = common::temp_dir(&case);
+            let db = directory.join("shared.sqlite");
+            let mut initial = Workspace::seed(&case);
+            initial.ensure_data_sources();
+            initial.ensure_views();
+            initial.sync_revision_digest();
+            let collab = CollabState::new();
+            SqliteStore::open(&db)
+                .expect("seed store")
+                .persist_snapshots(&initial, &collab)
+                .expect("seed");
+            let open = || {
+                let store = SqliteStore::open(&db).expect("store");
+                let workspace = store.load_workspace().unwrap().unwrap();
+                let collab = store.load_collab().unwrap().unwrap();
+                let mut server =
+                    WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+                server.use_snapshot_store(store);
+                server
+            };
+            let expected = format!("matrix-{operation:?}-{fault:?}-{case}");
+            let request = match operation {
+                MatrixOperation::CreatePage => v2(
+                    Method::Post,
+                    "/api/v2/pages",
+                    Some(serde_json::json!({"title": expected, "icon": ""}).to_string()),
+                ),
+                MatrixOperation::PatchPage => {
+                    let mut page = initial.page("p-home").unwrap().clone();
+                    page.title = expected.clone();
+                    v2(
+                        Method::Patch,
+                        "/api/v2/pages/p-home",
+                        Some(serde_json::to_string(&page).unwrap()),
+                    )
+                }
+                MatrixOperation::CreateComment => v2(
+                    Method::Post,
+                    "/api/v2/comments",
+                    Some(
+                        serde_json::to_string(&CommentInput {
+                            parent: ParentDto::Page {
+                                page_id: "p-home".into(),
+                            },
+                            discussion_id: None,
+                            property_id: None,
+                            anchor: None,
+                            rich_text: vec![RichText::text(&expected)],
+                            attachments: Vec::new(),
+                            display_name: None,
+                        })
+                        .unwrap(),
+                    ),
+                ),
+                MatrixOperation::CreateUpload => v2(
+                    Method::Post,
+                    "/api/v2/file_uploads",
+                    Some(
+                        serde_json::json!({
+                            "filename": format!("{expected}.txt"),
+                            "content_type": "text/plain",
+                            "content_length": 4,
+                            "page_id": "p-home"
+                        })
+                        .to_string(),
+                    ),
+                ),
+            }
+            .with_header(
+                "Idempotency-Key",
+                format!("00000000-0000-4000-8000-{operation_index:06}{fault_index:06}"),
+            );
+            let mut transport = MatrixTransport {
+                inner: open(),
+                fault,
+                fired: false,
+            };
+            let first = transport.handle(&request);
+            match fault {
+                MatrixFault::TruncatedSuccess => {
+                    assert!((200..300).contains(&first.status));
+                    assert!(serde_json::from_str::<serde_json::Value>(&first.body).is_err());
+                }
+                _ => assert_eq!(first.status, 503, "unexpected first status: {}", first.body),
+            }
+            let server: WorkspaceServer = if matches!(fault, MatrixFault::RestartAfterLostCommit) {
+                drop(transport);
+                let mut restarted = open();
+                let second = restarted.handle(&request);
+                assert!(
+                    (200..300).contains(&second.status),
+                    "restart retry failed for {operation:?}/{fault:?}: {}",
+                    second.body
+                );
+                // Reopen again to assert durable single effect rather than only memory.
+                open()
+            } else {
+                let second: ApiResponse = transport.handle(&request);
+                assert!(
+                    (200..300).contains(&second.status),
+                    "retry failed for {operation:?}/{fault:?}: {}",
+                    second.body
+                );
+                transport.inner
+            };
+            match operation {
+                MatrixOperation::CreatePage => {
+                    assert_eq!(
+                        server
+                            .workspace
+                            .pages
+                            .iter()
+                            .filter(|page| page.title == expected)
+                            .count(),
+                        1,
+                        "{case}"
+                    );
+                }
+                MatrixOperation::PatchPage => {
+                    let page = server.workspace.page("p-home").unwrap();
+                    assert_eq!(page.title, expected, "{case}");
+                    assert_eq!(
+                        page.edit_revision, 1,
+                        "replay must not reapply PATCH {case}"
+                    );
+                }
+                MatrixOperation::CreateComment => {
+                    assert_eq!(
+                        server
+                            .workspace
+                            .comments
+                            .iter()
+                            .filter(|comment| comment
+                                .rich_text
+                                .iter()
+                                .any(|text| text.plain_text() == expected))
+                            .count(),
+                        1,
+                        "{case}"
+                    );
+                }
+                MatrixOperation::CreateUpload => {
+                    assert_eq!(
+                        server
+                            .workspace
+                            .file_uploads
+                            .iter()
+                            .filter(|upload| upload.filename.as_deref()
+                                == Some(format!("{expected}.txt").as_str()))
+                            .count(),
+                        1,
+                        "{case}"
+                    );
+                }
+            }
+            assert_eq!(
+                server.workspace.compute_revision_digest(),
+                server.workspace.revision_digest,
+                "{case}"
+            );
+            let _ = std::fs::remove_dir_all(directory);
+        }
+    }
 }

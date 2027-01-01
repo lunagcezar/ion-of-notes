@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0789. Add parametrized operation/failure-state matrix across page/comment/upload mutations and restart/ack fault states.
+
 - Spec 0788. Expand shared transactional adapter conformance to scoped page/block writes, collaboration state and preserved mutation outcomes.
 
 - Spec 0787. Split persistence coordination into admission, worker and recovery modules with an architecture guard.
