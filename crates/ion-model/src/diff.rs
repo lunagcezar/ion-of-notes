@@ -273,12 +273,26 @@ pub struct ConfirmationOutcome {
     pub conflicts: Vec<WorkspaceConflict>,
 }
 
+/// Snapshot context preserved while an unresolved confirmation conflict waits
+/// for an explicit user decision (spec 0825).
+#[derive(Debug, Clone)]
+pub struct ConfirmationConflictContext {
+    pub base: Workspace,
+    pub local: Workspace,
+    pub remote: Workspace,
+    pub remote_revision: u64,
+}
+
 /// Shared three-way confirmation controller. It is the single path for merging
 /// an authoritative server snapshot with pending local edits and records the
 /// latest conflicts for diagnostics, UI and benchmarks (spec 0785).
+///
+/// Conflicts are persistent edit state: repeated confirmations update the
+/// remote version but never clear an unresolved conflict implicitly (spec 0825).
 #[derive(Debug, Clone, Default)]
 pub struct ConfirmationController {
     conflicts: Vec<WorkspaceConflict>,
+    context: Option<ConfirmationConflictContext>,
 }
 
 impl ConfirmationController {
@@ -294,17 +308,43 @@ impl ConfirmationController {
     ) -> ConfirmationOutcome {
         match reconcile_workspace_confirmation_result(base, local, confirmed) {
             ReconciliationResult::Merged(workspace) => {
-                self.conflicts.clear();
-                ConfirmationOutcome {
-                    workspace,
-                    conflicts: Vec::new(),
+                if let Some(context) = &mut self.context {
+                    context.local = workspace.clone();
+                    context.remote = confirmed.clone();
+                    context.remote_revision = confirmed.version;
+                    ConfirmationOutcome {
+                        workspace,
+                        conflicts: self.conflicts.clone(),
+                    }
+                } else {
+                    self.conflicts.clear();
+                    ConfirmationOutcome {
+                        workspace,
+                        conflicts: Vec::new(),
+                    }
                 }
             }
             ReconciliationResult::Conflict { draft, conflicts } => {
-                self.conflicts = conflicts.clone();
+                for conflict in &conflicts {
+                    if !self.conflicts.contains(conflict) {
+                        self.conflicts.push(conflict.clone());
+                    }
+                }
+                if let Some(context) = &mut self.context {
+                    context.local = draft.clone();
+                    context.remote = confirmed.clone();
+                    context.remote_revision = confirmed.version;
+                } else {
+                    self.context = Some(ConfirmationConflictContext {
+                        base: base.clone(),
+                        local: draft.clone(),
+                        remote: confirmed.clone(),
+                        remote_revision: confirmed.version,
+                    });
+                }
                 ConfirmationOutcome {
                     workspace: draft,
-                    conflicts,
+                    conflicts: self.conflicts.clone(),
                 }
             }
         }
@@ -314,14 +354,19 @@ impl ConfirmationController {
         &self.conflicts
     }
 
+    pub fn conflict_context(&self) -> Option<&ConfirmationConflictContext> {
+        self.context.as_ref()
+    }
+
     pub fn has_conflicts(&self) -> bool {
         !self.conflicts.is_empty()
     }
 
     /// Clear the explicit conflict state after the user chooses how to resolve
-    /// it, allowing the now-explicit save to proceed (spec 0799).
+    /// it, allowing the now-explicit save to proceed (spec 0799/0825).
     pub fn clear_conflicts(&mut self) {
         self.conflicts.clear();
+        self.context = None;
     }
 }
 

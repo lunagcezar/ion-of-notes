@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0825. Preserve unresolved confirmation conflicts across repeated confirmations with explicit resolution only.
+
 - Spec 0824. Verify backup semantic integrity before publication and factor shared bundle entity checks.
 
 - Spec 0823. Add shared workspace structural integrity validation across replacement, import, snapshot and restore paths.

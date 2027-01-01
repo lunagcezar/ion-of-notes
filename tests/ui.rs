@@ -7716,6 +7716,65 @@ fn workspace_conflicts_suspend_autosave_until_explicit_resolution() {
 }
 
 #[test]
+fn repeated_workspace_confirmation_keeps_unresolved_conflict() {
+    use egui::{Event, Key, Modifiers};
+    use ion_of_notes::app::DesktopApi;
+
+    let mut base = Workspace::seed("repeat conflict");
+    base.settings.landing_page = Some("p-home".into());
+    base.page_mut("p-home").unwrap().title = "Conflict home".into();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        base.clone(),
+    ))));
+    let (_, mut render, app) =
+        desktop_test_frame(base.clone(), egui::vec2(1320.0, 930.0), None, client, false);
+    render(vec![]);
+    let initial = render(vec![]);
+    click_preview(&mut render, preview_page_title(&initial, "Conflict home"));
+    let _ = render(vec![
+        Event::Key {
+            key: Key::End,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+        Event::Text(" local draft".into()),
+    ]);
+    let mut confirmed = base.clone();
+    confirmed.page_mut("p-home").unwrap().title = "Remote peer".into();
+    confirmed.bump_version();
+    app.borrow_mut()
+        .apply_workspace_confirmation(confirmed.clone());
+    assert_eq!(
+        app.borrow().editor_save_state(),
+        ion_of_notes::ui::EditorSaveState::Conflicted
+    );
+    app.borrow_mut().apply_workspace_confirmation(confirmed);
+    assert_eq!(
+        app.borrow().editor_save_state(),
+        ion_of_notes::ui::EditorSaveState::Conflicted,
+        "reapplying a confirmation must not clear an unresolved conflict"
+    );
+    assert!(
+        app.borrow()
+            .workspace_conflicts()
+            .iter()
+            .any(|conflict| conflict.resource == "page.p-home" && conflict.field == "title")
+    );
+    let _ = render(vec![]);
+    assert_eq!(
+        app.borrow()
+            .active_workspace()
+            .page("p-home")
+            .unwrap()
+            .title,
+        "Conflict home local draft",
+        "local draft survives repeated confirmations"
+    );
+}
+
+#[test]
 fn uncertain_submission_stays_protected_when_retry_cannot_be_queued() {
     use ion_of_notes::model::{CommentInput, ParentDto, RichText};
     use ion_of_notes::ui::CommentSubmissionRegistry;

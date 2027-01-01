@@ -269,6 +269,17 @@ fn shared_confirmation_controller_tracks_conflicts_and_clears_on_merge() {
     );
     assert!(controller.has_conflicts());
     assert_eq!(controller.conflicts(), conflict.conflicts.as_slice());
+    let context = controller
+        .conflict_context()
+        .expect("conflict preserves base/local/remote context");
+    assert_eq!(
+        context.base.page("p-home").unwrap().title,
+        "Home",
+        "conflict context keeps the base value"
+    );
+    assert_eq!(context.local.page("p-home").unwrap().title, "Local title");
+    assert_eq!(context.remote.page("p-home").unwrap().title, "Remote title");
+    assert_eq!(context.remote_revision, conflicting_confirmed.version);
     assert_eq!(
         conflict.workspace.page("p-home").unwrap().title,
         "Local title",
@@ -278,6 +289,12 @@ fn shared_confirmation_controller_tracks_conflicts_and_clears_on_merge() {
         ion_of_notes::model::reconcile_workspace_confirmation_result(&base, &local, &confirmed),
         ReconciliationResult::Merged(_)
     ));
+    let repeated = controller.confirm(&base, &local, &confirmed);
+    assert_eq!(
+        repeated.conflicts, conflict.conflicts,
+        "repeated confirmation must remain conflicted until explicit resolution"
+    );
+    controller.clear_conflicts();
     let clean = controller.confirm(&base, &local, &confirmed);
     assert!(clean.conflicts.is_empty());
     assert!(!controller.has_conflicts());
