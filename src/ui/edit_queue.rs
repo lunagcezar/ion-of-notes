@@ -103,7 +103,7 @@ pub fn execute_plan_report<A: WorkspaceApi>(
         CommitPlan::Replace => {
             outcome.failure =
                 client
-                    .replace_workspace(workspace)
+                    .replace_workspace_v2(workspace)
                     .err()
                     .map(|source| CommitFailure::Request {
                         page_id: None,
@@ -118,7 +118,7 @@ pub fn execute_plan_report<A: WorkspaceApi>(
                     });
                     break;
                 };
-                match client.update_page(page) {
+                match client.update_page_v2(page) {
                     Ok(saved) => {
                         outcome.committed.push(id.clone());
                         outcome.saved.push(saved);

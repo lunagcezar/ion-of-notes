@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0786. Move editor incremental/full-replace saves, remote worker writes and workspace reset to v2 endpoints, reducing legacy write paths.
+
 - Spec 0785. Add a shared three-way confirmation/conflict controller and route desktop local/remote confirmations through it.
 
 - Spec 0784. Preserve typed permanent/retryable comment-operation errors through the remote worker and cancel retained submissions on permanent failures (R30-10).

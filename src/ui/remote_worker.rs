@@ -189,7 +189,9 @@ fn run(
             },
             RemoteCommand::SavePage { page } => {
                 let page_id = page.id.clone();
-                let result = client.update_page(&page).map_err(|error| error.to_string());
+                let result = client
+                    .update_page_v2(&page)
+                    .map_err(|error| error.to_string());
                 let workspace = result
                     .is_ok()
                     .then(|| client.workspace().ok().map(Box::new))
@@ -209,7 +211,7 @@ fn run(
             RemoteCommand::ReplaceWorkspace { workspace } => RemoteResult::ReplaceWorkspace {
                 result: Box::new(
                     client
-                        .replace_workspace(&workspace)
+                        .replace_workspace_v2(&workspace)
                         .map_err(|error| error.to_string()),
                 ),
             },

@@ -12,7 +12,7 @@ impl IonOfNotesApp {
                 match self
                     .session
                     .client_mut()
-                    .replace_workspace(&Workspace::seed("ion-of-notes"))
+                    .replace_workspace_v2(&Workspace::seed("ion-of-notes"))
                 {
                     Ok(_) => self.pending_reload = true,
                     Err(error) => self.page_status = Some(error.to_string()),

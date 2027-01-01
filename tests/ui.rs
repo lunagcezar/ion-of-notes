@@ -2567,7 +2567,11 @@ fn execute_plan_uses_patch_for_one_page_and_put_for_replace() {
     let requests = api.requests.lock().unwrap().clone();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].method, Method::Patch);
-    assert_eq!(requests[0].path, format!("/api/pages/{}", page.id));
+    assert_eq!(requests[0].path, format!("/api/v2/pages/{}", page.id));
+    assert!(
+        requests[0].header("ion-of-notes-version").is_some(),
+        "editor writes must use the versioned v2 contract"
+    );
 
     let api = RecordingApi::default();
     let mut client = Client::new(api.clone());
@@ -2575,7 +2579,8 @@ fn execute_plan_uses_patch_for_one_page_and_put_for_replace() {
     let requests = api.requests.lock().unwrap().clone();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].method, Method::Put);
-    assert_eq!(requests[0].path, "/api/workspace");
+    assert_eq!(requests[0].path, "/api/v2/workspace");
+    assert!(requests[0].header("ion-of-notes-version").is_some());
 }
 
 #[test]
@@ -4867,7 +4872,7 @@ fn commit_report_preserves_acknowledged_pages_and_failed_request() {
 
     let rejected = workspace.pages[0].id.clone();
     let api = RecordingApi {
-        reject_path: Some(format!("/api/pages/{rejected}")),
+        reject_path: Some(format!("/api/v2/pages/{rejected}")),
         ..RecordingApi::default()
     };
     let outcome = execute_plan_report(
