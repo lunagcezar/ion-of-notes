@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0828. Add AccessKit/Accessibility and keyboard control for conventional conflict comparison and resolution.
+
 - Spec 0827. Add conventional workspace conflict comparison/resolution panel with confirmation and translations.
 
 - Spec 0826. Implement field/block/order/deletion-oriented conflict resolution with postcondition checks and safe save-as-copy identities.

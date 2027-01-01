@@ -84,6 +84,12 @@ enum Target {
     EncryptedConflictReload,
     EncryptedConflictConfirmReload,
     EncryptedConflictCancelReload,
+    WorkspaceConflictCompare,
+    WorkspaceConflictKeepLocal,
+    WorkspaceConflictSaveCopy,
+    WorkspaceConflictRemoteRequest,
+    WorkspaceConflictRemoteConfirm,
+    WorkspaceConflictRemoteCancel,
     EncryptedRecoverDevice { page_id: String, device_id: String },
 }
 
@@ -617,6 +623,31 @@ impl IonOfNotesApp {
                 }
                 return changed;
             }
+            (Action::Click, Target::WorkspaceConflictCompare) => {
+                commands.push(Command::ToggleWorkspaceConflictCompare);
+            }
+            (Action::Click, Target::WorkspaceConflictKeepLocal) => {
+                commands.push(Command::ResolveWorkspaceConflict(
+                    crate::model::ConflictResolution::KeepLocal,
+                ));
+            }
+            (Action::Click, Target::WorkspaceConflictSaveCopy) => {
+                commands.push(Command::ResolveWorkspaceConflict(
+                    crate::model::ConflictResolution::SaveAsCopy,
+                ));
+            }
+            (Action::Click, Target::WorkspaceConflictRemoteRequest) => {
+                if self.conflict_confirm_remote {
+                    return false;
+                }
+                commands.push(Command::RequestRemoteWorkspaceConflict);
+            }
+            (Action::Click, Target::WorkspaceConflictRemoteConfirm) => {
+                commands.push(Command::ConfirmRemoteWorkspaceConflict);
+            }
+            (Action::Click, Target::WorkspaceConflictRemoteCancel) => {
+                commands.push(Command::CancelRemoteWorkspaceConflict);
+            }
             (Action::Click, Target::EncryptedRecoverDevice { page_id, device_id }) => {
                 self.apply_encrypted_editor_intent(
                     EncryptedIntent::RecoverDevice { page_id, device_id },
@@ -1093,6 +1124,136 @@ impl IonOfNotesApp {
         }
         children.push(status_id);
         let mut y = rect.top() + 136.0;
+        if self.confirmation.has_conflicts()
+            && let Some(context) = self.confirmation.conflict_context()
+        {
+            let label = crate::i18n::t("ui_workspace_conflict_heading");
+            children.push(tree.node(
+                "main.conflict.heading",
+                Role::Heading,
+                Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 28.0)),
+                Some(&label),
+                None,
+                Some(&crate::i18n::t("ui_workspace_conflict_summary")),
+            ));
+            y += 32.0;
+            let button_width = 190.0;
+            let button = |index: usize| {
+                Rect::from_min_size(
+                    Pos2::new(
+                        column_left + (index % 2) as f32 * (button_width + SPACE_8),
+                        y + (index / 2) as f32 * (ROW_HEIGHT + SPACE_8),
+                    ),
+                    egui::vec2(button_width, ROW_HEIGHT),
+                )
+            };
+            children.push(tree.action(
+                "main.conflict.compare",
+                Role::Button,
+                button(0),
+                &crate::i18n::t("ui_workspace_conflict_compare"),
+                None,
+                Target::WorkspaceConflictCompare,
+            ));
+            children.push(tree.action(
+                "main.conflict.keep_local",
+                Role::Button,
+                button(1),
+                &crate::i18n::t("ui_workspace_conflict_keep_local"),
+                None,
+                Target::WorkspaceConflictKeepLocal,
+            ));
+            children.push(tree.action(
+                "main.conflict.save_copy",
+                Role::Button,
+                button(2),
+                &crate::i18n::t("ui_workspace_conflict_save_copy"),
+                None,
+                Target::WorkspaceConflictSaveCopy,
+            ));
+            if self.conflict_confirm_remote {
+                let id = tree.node(
+                    "main.conflict.use_remote",
+                    Role::Button,
+                    button(3),
+                    Some(&crate::i18n::t("ui_workspace_conflict_keep_remote")),
+                    None,
+                    None,
+                );
+                if let Some((_, node)) = tree
+                    .nodes
+                    .iter_mut()
+                    .find(|(candidate, _)| *candidate == id)
+                {
+                    node.set_disabled();
+                }
+                children.push(id);
+            } else {
+                children.push(tree.action(
+                    "main.conflict.use_remote",
+                    Role::Button,
+                    button(3),
+                    &crate::i18n::t("ui_workspace_conflict_keep_remote"),
+                    None,
+                    Target::WorkspaceConflictRemoteRequest,
+                ));
+            }
+            y += ROW_HEIGHT * 2.0 + SPACE_8 * 2.0;
+            if self.conflict_confirm_remote {
+                children.push(tree.node(
+                    "main.conflict.remote_prompt",
+                    Role::Label,
+                    Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(column_width, 28.0)),
+                    Some(&crate::i18n::t("ui_workspace_conflict_remote_confirm")),
+                    None,
+                    None,
+                ));
+                y += 32.0;
+                children.push(tree.action(
+                    "main.conflict.confirm_remote",
+                    Role::Button,
+                    Rect::from_min_size(Pos2::new(column_left, y), egui::vec2(240.0, ROW_HEIGHT)),
+                    &crate::i18n::t("ui_workspace_conflict_confirm_remote"),
+                    None,
+                    Target::WorkspaceConflictRemoteConfirm,
+                ));
+                children.push(tree.action(
+                    "main.conflict.cancel_remote",
+                    Role::Button,
+                    Rect::from_min_size(
+                        Pos2::new(column_left + 248.0, y),
+                        egui::vec2(140.0, ROW_HEIGHT),
+                    ),
+                    &crate::i18n::t("ui_workspace_conflict_cancel"),
+                    None,
+                    Target::WorkspaceConflictRemoteCancel,
+                ));
+                y += ROW_HEIGHT + SPACE_8;
+            }
+            if self.conflict_compare {
+                for (index, conflict) in self.confirmation.conflicts().iter().enumerate() {
+                    let (label, local, remote) = super::conflict_view::conflict_values(
+                        conflict,
+                        &self.workspace,
+                        &context.local,
+                        &context.remote,
+                    );
+                    children.push(tree.node(
+                        &format!("main.conflict.preview.{index}"),
+                        Role::Label,
+                        Rect::from_min_size(
+                            Pos2::new(column_left, y),
+                            egui::vec2(column_width, 28.0),
+                        ),
+                        Some(&format!("{label}: {local} -> {remote}")),
+                        None,
+                        Some(&crate::i18n::t("ui_workspace_conflict_compare")),
+                    ));
+                    y += 32.0;
+                }
+            }
+            y += SPACE_8;
+        }
         if let Some(page) = page {
             let page_editable = page.editable();
             let mut blocks = Vec::new();

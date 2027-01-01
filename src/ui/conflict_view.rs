@@ -92,7 +92,7 @@ pub(in crate::ui) fn render_workspace_conflicts(
         });
 }
 
-fn conflict_values(
+pub(in crate::ui) fn conflict_values(
     conflict: &WorkspaceConflict,
     draft: &Workspace,
     local: &Workspace,

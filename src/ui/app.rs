@@ -1536,6 +1536,7 @@ impl eframe::App for IonOfNotesApp {
             .map(|a| self.command_for_action(*a))
             .collect();
         self.poll_image_drops(&mut commands);
+        self.collect_workspace_conflict_shortcuts(&ctx, &mut commands);
 
         if !self.settings.open && !ctx.memory(|memory| memory.top_modal_layer().is_some()) {
             ctx.input(|input| {

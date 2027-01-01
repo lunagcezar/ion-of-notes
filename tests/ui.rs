@@ -7992,6 +7992,73 @@ fn conventional_conflict_panel_compares_and_confirms_remote_resolution() {
 }
 
 #[test]
+fn conflict_panel_keyboard_shortcuts_control_resolution() {
+    use egui::{Event, Key, Modifiers};
+    use ion_of_notes::app::DesktopApi;
+
+    let mut base = Workspace::seed("conflict keyboard");
+    base.settings.landing_page = Some("p-home".into());
+    base.page_mut("p-home").unwrap().title = "Keyboard base".into();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        base.clone(),
+    ))));
+    let (_, mut render, app) =
+        desktop_test_frame(base.clone(), egui::vec2(1320.0, 930.0), None, client, false);
+    render(vec![]);
+    let initial = render(vec![]);
+    click_preview(&mut render, preview_page_title(&initial, "Keyboard base"));
+    let _ = render(vec![
+        Event::Key {
+            key: Key::End,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+        Event::Text(" local".into()),
+    ]);
+    let mut confirmed = base.clone();
+    confirmed.page_mut("p-home").unwrap().title = "Keyboard remote".into();
+    confirmed.bump_version();
+    app.borrow_mut().apply_workspace_confirmation(confirmed);
+    let panel = render(vec![]);
+    click_preview(&mut render, preview_text(&panel, "Use remote version"));
+    render(vec![]);
+    assert!(app.borrow().workspace_conflicts().len() > 0);
+    render(vec![Event::Key {
+        key: Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    assert!(app.borrow().workspace_conflicts().len() > 0);
+    let panel = render(vec![]);
+    click_preview(&mut render, preview_text(&panel, "Use remote version"));
+    render(vec![Event::Key {
+        key: Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers {
+            ctrl: true,
+            shift: true,
+            ..Modifiers::NONE
+        },
+    }]);
+    assert!(app.borrow().workspace_conflicts().is_empty());
+    assert_eq!(
+        app.borrow()
+            .active_workspace()
+            .page("p-home")
+            .unwrap()
+            .title,
+        "Keyboard remote"
+    );
+    let _ = render(vec![]);
+}
+
+#[test]
 fn uncertain_submission_stays_protected_when_retry_cannot_be_queued() {
     use ion_of_notes::model::{CommentInput, ParentDto, RichText};
     use ion_of_notes::ui::CommentSubmissionRegistry;

@@ -292,6 +292,49 @@ impl IonOfNotesApp {
         true
     }
 
+    /// Keyboard access for the conventional conflict panel (spec 0828).
+    pub(in crate::ui) fn collect_workspace_conflict_shortcuts(
+        &self,
+        ctx: &egui::Context,
+        commands: &mut Vec<Command>,
+    ) {
+        if !self.confirmation.has_conflicts() {
+            return;
+        }
+        let mut pending = Vec::new();
+        ctx.input(|input| {
+            for event in &input.events {
+                let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    continue;
+                };
+                if modifiers.ctrl && modifiers.shift {
+                    match key {
+                        egui::Key::L => pending.push(Command::ResolveWorkspaceConflict(
+                            crate::model::ConflictResolution::KeepLocal,
+                        )),
+                        egui::Key::R => pending.push(Command::RequestRemoteWorkspaceConflict),
+                        egui::Key::S => pending.push(Command::ResolveWorkspaceConflict(
+                            crate::model::ConflictResolution::SaveAsCopy,
+                        )),
+                        egui::Key::Enter if self.conflict_confirm_remote => {
+                            pending.push(Command::ConfirmRemoteWorkspaceConflict)
+                        }
+                        _ => {}
+                    }
+                } else if self.conflict_confirm_remote && *key == egui::Key::Escape {
+                    pending.push(Command::CancelRemoteWorkspaceConflict);
+                }
+            }
+        });
+        commands.extend(pending);
+    }
+
     /// Read-only access to the active workspace draft for diagnostics/tests.
     pub fn active_workspace(&self) -> &Workspace {
         &self.workspace

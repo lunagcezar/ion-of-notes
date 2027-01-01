@@ -567,3 +567,113 @@ fn accessibility_represents_encrypted_editor_projection_and_actions() {
         &ctx
     ));
 }
+
+#[test]
+fn accessibility_conflict_flow_compares_and_confirms_remote_resolution() {
+    let (ctx, mut app) = test_app();
+    let mut base = app.active_workspace().clone();
+    let initial = tree(&app);
+    let getting_started = find_label(&initial, Role::Link, "Getting Started").0;
+    assert!(app.apply_accessibility_action(&click(getting_started), CONTENT, 1.0, &ctx));
+    let selected = tree(&app);
+    let block = find_value(&selected, Role::MultilineTextInput, "Things to try");
+    assert!(app.apply_accessibility_action(&click(block), CONTENT, 1.0, &ctx));
+    assert!(app.apply_accessibility_action(
+        &set_value(block, "Local accessible edit"),
+        CONTENT,
+        1.0,
+        &ctx
+    ));
+    let mut confirmed = base.clone();
+    for page in &mut confirmed.pages {
+        for candidate in &mut page.blocks {
+            if candidate.text == "Things to try" {
+                candidate.text = "Remote accessible edit".into();
+            }
+        }
+    }
+    confirmed.page_mut("p-start").unwrap().title = "Getting Started".into();
+    confirmed.bump_version();
+    app.apply_workspace_confirmation(confirmed);
+    let conflicted = tree(&app);
+    assert_interactive_nodes_named(&conflicted);
+    find_label(&conflicted, Role::Heading, "Conflicting changes");
+    find_label(&conflicted, Role::Button, "Compare versions");
+    find_label(&conflicted, Role::Button, "Keep my version");
+    find_label(&conflicted, Role::Button, "Save as copy");
+    let use_remote = find_label(&conflicted, Role::Button, "Use remote version").0;
+    assert!(app.apply_accessibility_action(&click(use_remote), CONTENT, 1.0, &ctx));
+    let confirming = tree(&app);
+    assert_interactive_nodes_named(&confirming);
+    find_label(
+        &confirming,
+        Role::Label,
+        "Discard local drafts and use the remote version?",
+    );
+    let compare = find_label(&confirming, Role::Button, "Compare versions").0;
+    assert!(app.apply_accessibility_action(&click(compare), CONTENT, 1.0, &ctx));
+    let compared = tree(&app);
+    assert!(
+        compared.nodes.iter().any(|(_, node)| {
+            node.role() == Role::Label
+                && node.label().is_some_and(|label| {
+                    label.contains("Local accessible edit")
+                        && label.contains("Remote accessible edit")
+                })
+        }),
+        "accessible comparison must expose local and remote values"
+    );
+    let confirm = find_label(&compared, Role::Button, "Confirm use remote version").0;
+    assert!(app.apply_accessibility_action(&click(confirm), CONTENT, 1.0, &ctx));
+    assert!(app.workspace_conflicts().is_empty());
+    assert!(
+        app.active_workspace()
+            .pages
+            .iter()
+            .flat_map(|page| &page.blocks)
+            .any(|block| block.text == "Remote accessible edit")
+    );
+    let _ = &mut base;
+}
+
+#[test]
+fn accessibility_conflict_cancel_preserves_draft() {
+    let (ctx, mut app) = test_app();
+    let base = app.active_workspace().clone();
+    let initial = tree(&app);
+    let getting_started = find_label(&initial, Role::Link, "Getting Started").0;
+    assert!(app.apply_accessibility_action(&click(getting_started), CONTENT, 1.0, &ctx));
+    let selected = tree(&app);
+    let block = find_value(&selected, Role::MultilineTextInput, "Things to try");
+    assert!(app.apply_accessibility_action(&click(block), CONTENT, 1.0, &ctx));
+    assert!(app.apply_accessibility_action(
+        &set_value(block, "Draft preserved"),
+        CONTENT,
+        1.0,
+        &ctx
+    ));
+    let mut confirmed = base;
+    for page in &mut confirmed.pages {
+        for candidate in &mut page.blocks {
+            if candidate.text == "Things to try" {
+                candidate.text = "Remote changed".into();
+            }
+        }
+    }
+    confirmed.bump_version();
+    app.apply_workspace_confirmation(confirmed);
+    let conflicted = tree(&app);
+    let use_remote = find_label(&conflicted, Role::Button, "Use remote version").0;
+    assert!(app.apply_accessibility_action(&click(use_remote), CONTENT, 1.0, &ctx));
+    let confirming = tree(&app);
+    let cancel = find_label(&confirming, Role::Button, "Cancel").0;
+    assert!(app.apply_accessibility_action(&click(cancel), CONTENT, 1.0, &ctx));
+    assert!(!app.workspace_conflicts().is_empty());
+    assert!(
+        app.active_workspace()
+            .pages
+            .iter()
+            .flat_map(|page| &page.blocks)
+            .any(|block| block.text == "Draft preserved")
+    );
+}
