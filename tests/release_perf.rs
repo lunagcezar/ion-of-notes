@@ -4,7 +4,11 @@
 //! ION_OF_NOTES_RELEASE_PERF=1 cargo test --release --features desktop --test release_perf -- --nocapture
 //! ```
 //! Optional: `ION_OF_NOTES_RELEASE_PERF_BLOCKS=100,1000,5000`,
-//! `ION_OF_NOTES_RELEASE_PERF_GROUPS=50,200,1000`.
+//! `ION_OF_NOTES_RELEASE_PERF_GROUPS=50,200,1000`,
+//! `ION_OF_NOTES_RELEASE_PERF_MUTATION_PAGES=10000`,
+//! `ION_OF_NOTES_RELEASE_PERF_MUTATIONS=20`.
+
+mod common;
 
 use ion_of_notes::model::EncryptedE2eePage;
 use ion_of_notes::model::{
@@ -28,6 +32,20 @@ fn numbers(name: &str, default: &[usize]) -> Vec<usize> {
         })
         .filter(|items: &Vec<usize>| !items.is_empty())
         .unwrap_or_else(|| default.to_vec())
+}
+
+fn env_usize(name: &str, default: usize) -> usize {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(default)
+}
+
+fn percentile_ms(samples: &mut [std::time::Duration], percent: usize) -> f64 {
+    samples.sort_unstable();
+    let index = (samples.len() - 1) * percent / 100;
+    samples[index].as_secs_f64() * 1000.0
 }
 
 fn conflict_page(blocks: usize, salt: &str) -> Page {
@@ -142,6 +160,85 @@ fn release_e2ee_conflict_and_mls_matrix() {
             start.elapsed().as_secs_f64() * 1000.0
         );
     }
+}
+
+#[test]
+fn release_incremental_mutation_10k_page_benchmark() {
+    use ion_of_notes::collab::CollabState;
+    use ion_of_notes::server::{
+        API_VERSION, ApiRequest, Envelope, Method, Plan, RequestTransport, WorkspaceServer,
+    };
+    use ion_of_notes::store::{SnapshotStore, SqliteStore};
+
+    if !enabled() {
+        return;
+    }
+    let pages = env_usize("ION_OF_NOTES_RELEASE_PERF_MUTATION_PAGES", 10_000);
+    let mutations = env_usize("ION_OF_NOTES_RELEASE_PERF_MUTATIONS", 20);
+    let mut workspace = ion_of_notes::model::Workspace::new("release-incremental");
+    let pages: Vec<Page> = (0..pages)
+        .map(|index| {
+            let id = format!("mutation-page-{index}");
+            let mut page = Page::new(&id, format!("Page {index}"), "");
+            page.blocks = vec![Block::new(
+                format!("{id}-b0"),
+                BlockKind::Paragraph,
+                format!("persistent body for page {index}"),
+            )];
+            page
+        })
+        .collect();
+    workspace.replace_pages(pages);
+    workspace.bump_version();
+    let db = common::temp_path("release-incremental-mutation", "sqlite");
+    let seed = SqliteStore::open(&db).expect("open benchmark store");
+    seed.persist_snapshots(&workspace, &CollabState::new())
+        .expect("seed benchmark store");
+    let store = SqliteStore::open(&db).expect("reopen benchmark store");
+    let loaded = store.load_workspace().expect("load").expect("workspace");
+    let collab = store.load_collab().expect("load collab").expect("collab");
+    let mut server =
+        WorkspaceServer::with_stores(loaded.clone(), collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    server.set_plan(Plan::Business);
+    let mut page = loaded.page("mutation-page-0").unwrap().clone();
+    let mut samples = Vec::with_capacity(mutations);
+    let mut last_request_bytes = 0usize;
+    for edit in 0..mutations {
+        page.title = format!("Incremental edit {edit}");
+        let body = serde_json::to_string(&page).unwrap();
+        last_request_bytes = body.len();
+        let request = ApiRequest::new(Method::Patch, "/api/v2/pages/mutation-page-0", Some(body))
+            .with_header("ion-of-notes-version", API_VERSION)
+            .with_header("authorization", "Bearer owner-token");
+        let start = Instant::now();
+        let response = server.handle(&request);
+        samples.push(start.elapsed());
+        assert_eq!(response.status, 200, "{}", response.body);
+        let envelope: Envelope<Page> =
+            serde_json::from_str(&response.body).expect("decode updated page");
+        page = envelope.data.expect("updated page");
+        assert_eq!(page.title, format!("Incremental edit {edit}"));
+    }
+    assert_eq!(server.workspace.pages.len(), loaded.pages.len());
+    assert_eq!(page.edit_revision, mutations as u64);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen after mutations")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(
+        persisted.page("mutation-page-0").unwrap().title,
+        format!("Incremental edit {}", mutations - 1)
+    );
+    assert_eq!(persisted.pages.len(), loaded.pages.len());
+    println!(
+        "release incremental mutation pages={} mutations={mutations} request_bytes={last_request_bytes} p50_ms={:.3} p95_ms={:.3}",
+        loaded.pages.len(),
+        percentile_ms(&mut samples, 50),
+        percentile_ms(&mut samples, 95),
+    );
+    let _ = std::fs::remove_file(&db);
 }
 
 #[cfg(feature = "desktop")]

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0791. Add release incremental mutation benchmark for 10,000-page durable workspaces.
+
 - Spec 0790. Fix benchmark fixtures and methodology: real receipt bytes/store, Axum traffic, controller conflicts and AccessKit cardinality.
 
 - Spec 0789. Add parametrized operation/failure-state matrix across page/comment/upload mutations and restart/ack fault states.
