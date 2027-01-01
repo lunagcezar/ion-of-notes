@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0808. Add deterministic property tests for reconciliation and persistence invariants.
+
 - Spec 0807. Add heterogeneous intermediate-operation failure matrix chains across reorder, CRDT, trash/restore and replacement.
 
 - Spec 0806. Add shared structural mutation conformance across SQLite and PostgreSQL adapters.

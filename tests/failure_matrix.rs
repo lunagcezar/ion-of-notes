@@ -1111,3 +1111,216 @@ fn heterogeneous_intermediate_operation_matrix_preserves_final_state() {
     // suspension (spec 0799), and comment registry capacity/recovery (0801-0803).
     let _ = Client::new(WorkspaceServer::new(Workspace::seed("matrix control")));
 }
+
+#[test]
+fn deterministic_property_invariants_hold_for_generated_workspaces() {
+    use ion_of_notes::model::{
+        Block, BlockKind, Page, ReconciliationResult, reconcile_workspace_confirmation,
+        reconcile_workspace_confirmation_result,
+    };
+    use ion_of_notes::store::SnapshotStore;
+    use ion_of_notes::store::sqlite::SqliteStore;
+
+    fn next(seed: &mut u64) -> u64 {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 7;
+        *seed ^= *seed << 17;
+        *seed
+    }
+    fn list(seed: &mut u64, len: usize) -> Vec<String> {
+        let mut ids: Vec<String> = (0..len).map(|index| format!("p{index}")).collect();
+        for index in (1..ids.len()).rev() {
+            let swap = (next(seed) as usize) % (index + 1);
+            ids.swap(index, swap);
+        }
+        ids
+    }
+
+    // Reconciliation identity and deterministic merged outputs.
+    let mut seed = 0x51f15e_u64;
+    for _ in 0..40 {
+        let mut base = Workspace::new("property base");
+        let count = 2 + (next(&mut seed) as usize % 4);
+        for index in 0..count {
+            let id = format!("p{index}");
+            let mut page = Page::new(&id, format!("Page {index}"), "");
+            page.blocks = vec![Block::new(
+                format!("{id}-b0"),
+                BlockKind::Paragraph,
+                format!("body {index}"),
+            )];
+            base.add_page(page).unwrap();
+        }
+        base.bump_version();
+
+        let mut confirmed = base.clone();
+        let ids = list(&mut seed, count);
+        confirmed.replace_pages(
+            ids.iter()
+                .map(|id| confirmed.page(id).unwrap().clone())
+                .collect(),
+        );
+        let target = format!("p{}", next(&mut seed) as usize % count);
+        if config_allow_mutation(&mut seed) {
+            confirmed.page_mut(&target).unwrap().title =
+                format!("Confirmed {}", next(&mut seed) % 100);
+        }
+        confirmed.bump_version();
+        assert_eq!(
+            reconcile_workspace_confirmation(&base, &base, &confirmed),
+            confirmed,
+            "reconcile(base, base, confirmed) must preserve confirmed state"
+        );
+
+        let mut local = base.clone();
+        if config_allow_mutation(&mut seed) {
+            let local_target = format!("p{}", next(&mut seed) as usize % count);
+            local.page_mut(&local_target).unwrap().favorite =
+                !local.page_mut(&local_target).unwrap().favorite;
+        }
+        assert_eq!(
+            reconcile_workspace_confirmation(&base, &local, &base),
+            local,
+            "reconcile(base, local, base) must preserve local draft"
+        );
+        match reconcile_workspace_confirmation_result(&base, &local, &confirmed) {
+            ReconciliationResult::Merged(merged) => {
+                for id in ids.iter() {
+                    assert!(merged.page(id).is_some(), "merged page set lost {id}");
+                }
+                let merged_ids: Vec<String> = merged.pages.iter().map(|p| p.id.clone()).collect();
+                assert_eq!(
+                    merged_ids
+                        .iter()
+                        .cloned()
+                        .collect::<std::collections::BTreeSet<_>>(),
+                    ids.iter()
+                        .cloned()
+                        .collect::<std::collections::BTreeSet<_>>(),
+                    "merge must preserve the page set"
+                );
+            }
+            ReconciliationResult::Conflict { draft, conflicts } => {
+                assert!(!conflicts.is_empty());
+                assert_eq!(
+                    draft
+                        .pages
+                        .iter()
+                        .map(|page| page.id.clone())
+                        .collect::<std::collections::BTreeSet<_>>(),
+                    ids.iter()
+                        .cloned()
+                        .collect::<std::collections::BTreeSet<_>>()
+                );
+            }
+        }
+    }
+
+    // Persistence property: random API mutations leave in-memory and reopened
+    // SQLite state identical with coherent digest and preserved order/content.
+    let directory = common::temp_dir("property-persistence");
+    let db = directory.join("shared.sqlite");
+    let mut initial = Workspace::seed("property persistence");
+    let mut child = Page::new("child", "Child", "");
+    child.parent = Some("p-home".into());
+    initial.add_page(child).unwrap();
+    initial.normalize_subpage_lists();
+    initial.ensure_data_sources();
+    initial.ensure_views();
+    initial.sync_revision_digest();
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&initial, &collab)
+        .expect("seed");
+    let open = || {
+        let store = SqliteStore::open(&db).expect("store");
+        let workspace = store.load_workspace().unwrap().unwrap();
+        let collab = store.load_collab().unwrap().unwrap();
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server
+    };
+    let mut server = open();
+    for step in 0..24 {
+        let action = next(&mut seed) % 4;
+        let response = match action {
+            0 => {
+                let ids: Vec<String> = server
+                    .workspace
+                    .pages
+                    .iter()
+                    .map(|page| page.id.clone())
+                    .collect();
+                let mut perm = ids.clone();
+                let swap = (next(&mut seed) as usize) % perm.len().max(1);
+                if !perm.is_empty() {
+                    perm.swap(0, swap);
+                }
+                server.handle(&v2(
+                    Method::Post,
+                    "/api/v2/pages/reorder",
+                    Some(serde_json::json!({ "ids": perm }).to_string()),
+                ))
+            }
+            1 => {
+                let index = (next(&mut seed) as usize) % server.workspace.pages.len();
+                let mut page = server.workspace.pages[index].clone();
+                page.title = format!("Property title {step}");
+                server.handle(&v2(
+                    Method::Patch,
+                    &format!("/api/v2/pages/{}", page.id),
+                    Some(serde_json::to_string(&page).unwrap()),
+                ))
+            }
+            2 => {
+                let ids: Vec<String> = server
+                    .workspace
+                    .pages
+                    .iter()
+                    .map(|page| page.id.clone())
+                    .collect();
+                let id = ids[(next(&mut seed) as usize) % ids.len()].clone();
+                let path = if server.workspace.page(&id).unwrap().trashed {
+                    format!("/api/v2/pages/{id}/restore")
+                } else {
+                    format!("/api/v2/pages/{id}/trash")
+                };
+                server.handle(&v2(Method::Post, &path, None))
+            }
+            _ => server.handle(&v2(
+                Method::Post,
+                "/api/v2/pages",
+                Some(
+                    serde_json::json!({"title": format!("Generated {step}"), "icon": ""})
+                        .to_string(),
+                ),
+            )),
+        };
+        assert!(
+            (200..300).contains(&response.status),
+            "property step {step} action {action}: {}",
+            response.body
+        );
+        assert_eq!(
+            server.workspace.compute_revision_digest(),
+            server.workspace.revision_digest,
+            "step {step} digest"
+        );
+        let reopened = open();
+        assert_eq!(
+            reopened.workspace, server.workspace,
+            "persistence property mismatch at step {step} action {action}"
+        );
+        server = reopened;
+    }
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+fn config_allow_mutation(seed: &mut u64) -> bool {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 7;
+    *seed ^= *seed << 17;
+    *seed & 1 == 0
+}
