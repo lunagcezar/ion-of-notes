@@ -905,3 +905,25 @@ fn confirmation_reconciliation_preserves_remote_order_and_insertions() {
         ReconciliationResult::Merged(_) => panic!("incompatible order must conflict"),
     }
 }
+
+#[test]
+fn shared_workspace_mutation_plan_reports_entity_changes_once() {
+    use ion_of_notes::model::{Page, WorkspaceMutationPlan};
+
+    let mut before = Workspace::seed("mutation plan");
+    before.bump_version();
+    let mut after = before.clone();
+    after.page_mut("p-home").unwrap().title = "changed".into();
+    after.add_page(Page::new("added", "Added", "")).unwrap();
+    after.remove_page("p-notes").unwrap();
+    after.pages.swap(0, 1);
+    after.name = "metadata changed".into();
+    let plan = WorkspaceMutationPlan::between(&before, &after);
+    assert!(plan.changed_pages.contains(&"p-home".to_string()));
+    assert!(plan.changed_pages.contains(&"added".to_string()));
+    assert_eq!(plan.removed_pages, vec!["p-notes".to_string()]);
+    assert!(plan.order_changed || plan.is_structural());
+    assert!(plan.metadata_changed);
+    assert!(plan.is_structural());
+    assert!(WorkspaceMutationPlan::between(&before, &before).is_empty());
+}

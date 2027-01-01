@@ -2019,8 +2019,8 @@ impl WorkspaceServer {
     /// page handles make unchanged pages cheap to detect.
     fn bump_changed_page_revisions(&mut self) {
         let baseline = self.runtime.edit_revision_baseline.lock_or_log().clone();
-        let changes = baseline.changes_since(&self.workspace);
-        for id in changes.changed_pages {
+        let plan = crate::model::WorkspaceMutationPlan::between(&baseline, &self.workspace);
+        for id in plan.changed_pages {
             let Some(old_revision) = baseline.page(&id).map(|page| page.edit_revision) else {
                 continue;
             };

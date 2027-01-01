@@ -160,6 +160,57 @@ impl Workspace {
     }
 }
 
+/// Shared entity-change plan derived once from copy-on-write workspace
+/// snapshots and consumed by revision bumping, persistence scoping and cache
+/// invalidation (spec 0805).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkspaceMutationPlan {
+    pub changed_pages: Vec<String>,
+    pub removed_pages: Vec<String>,
+    pub order_changed: bool,
+    pub metadata_changed: bool,
+}
+
+impl WorkspaceMutationPlan {
+    /// Compare one committed baseline with the current workspace. Unchanged
+    /// pages share their copy-on-write handles and are detected without
+    /// comparing their full content.
+    pub fn between(before: &Workspace, after: &Workspace) -> Self {
+        let changes = before.changes_since(after);
+        let order_changed = before.pages.len() == after.pages.len()
+            && before
+                .pages
+                .iter()
+                .map(|page| page.id.as_str())
+                .ne(after.pages.iter().map(|page| page.id.as_str()));
+        let metadata_changed = before.name != after.name
+            || before.settings != after.settings
+            || before.comments != after.comments
+            || before.databases != after.databases
+            || before.data_sources != after.data_sources
+            || before.views != after.views
+            || before.file_uploads != after.file_uploads
+            || before.assets != after.assets;
+        Self {
+            changed_pages: changes.changed_pages,
+            removed_pages: changes.removed_pages,
+            order_changed,
+            metadata_changed,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.changed_pages.is_empty()
+            && self.removed_pages.is_empty()
+            && !self.order_changed
+            && !self.metadata_changed
+    }
+
+    pub fn is_structural(&self) -> bool {
+        !self.removed_pages.is_empty() || self.order_changed || self.changed_pages.len() > 1
+    }
+}
+
 /// One field or entity where local and confirmed edits changed differently.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceConflict {

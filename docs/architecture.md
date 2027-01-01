@@ -896,3 +896,7 @@ Device enrollment and verification use server/handlers/devices.rs. The e2ee faca
 ## Persistence coordination split (spec 0787)
 
 `src/server/persistence/` separates write admission/barriers (`admission.rs`), background worker queue (`worker.rs`), failure recovery/reload (`recovery.rs`), snapshot helpers and mutation outcomes; `mod.rs` remains the persistence facade and cluster-write coordinator.
+
+## Shared mutation plan (spec 0805)
+
+`ion-model::WorkspaceMutationPlan::between` compares copy-on-write baseline/current workspaces once for changed/removed pages, order and metadata. Server revision advancement and clustered persistence scope resolution consume this plan.

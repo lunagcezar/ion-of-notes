@@ -326,13 +326,13 @@ impl WorkspaceServer {
         let Some(baseline) = guard.as_ref() else {
             return ClusterWriteScope::Full;
         };
-        let changes = baseline.changes_since(workspace);
-        if changes.is_empty() {
+        let plan = crate::model::WorkspaceMutationPlan::between(baseline, workspace);
+        if plan.is_empty() {
             ClusterWriteScope::MetadataOnly
         } else {
             ClusterWriteScope::Pages {
-                changed: changes.changed_pages,
-                removed: changes.removed_pages,
+                changed: plan.changed_pages,
+                removed: plan.removed_pages,
             }
         }
     }
