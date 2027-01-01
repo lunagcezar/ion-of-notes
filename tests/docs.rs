@@ -698,6 +698,10 @@ fn scripts_are_grouped_by_language_with_bilingual_counterparts() {
         "linux-offline-android-serves",
         "LINUX + ANDROID MULTI-NODE SMOKE PASSED",
         "summary.json",
+        "assert_logs_have_no_panics",
+        "panic detected in preserved node log",
+        "linux_runs",
+        "android_runs",
     ] {
         assert!(
             android_node.contains(required),

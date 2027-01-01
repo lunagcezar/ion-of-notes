@@ -196,6 +196,11 @@ def main() -> int:
     linux_data = Path(tempfile.mkdtemp(prefix="ion-linux-node-data-"))
     linux_log = output / "linux-node.log"
     android_log = output / "android-node.log"
+    linux_logs: list[Path] = []
+    android_logs: list[Path] = []
+    linux_start_count = 0
+    android_start_count = 0
+    remote_log = "/data/local/tmp/ion-of-notes-server-node.log"
     linux_proc: subprocess.Popen | None = None
     android_launcher: subprocess.Popen | None = None
     android_pid = ""
@@ -247,10 +252,14 @@ def main() -> int:
         "ION_OF_NOTES_POSTGRES_URL": f"postgres://postgres:{password}@127.0.0.1:{pg_port}/{database}",
         "ION_OF_NOTES_REDIS_URL": f"redis://127.0.0.1:{redis_port}",
         "ION_OF_NOTES_DATA_DIR": str(linux_data),
+        "RUST_BACKTRACE": "1",
     })
 
     def start_linux_node():
-        nonlocal linux_proc
+        nonlocal linux_proc, linux_log, linux_start_count
+        linux_start_count += 1
+        linux_log = output / f"linux-node-{linux_start_count}.log"
+        linux_logs.append(linux_log)
         log = open(linux_log, "wb")
         linux_proc = subprocess.Popen(
             [str(linux_binary), "--serve", f"127.0.0.1:{linux_port}"],
@@ -286,7 +295,9 @@ def main() -> int:
                 time.sleep(0.2)
 
     def start_android_node() -> str:
-        nonlocal android_launcher
+        nonlocal android_launcher, remote_log, android_start_count
+        android_start_count += 1
+        remote_log = f"/data/local/tmp/ion-of-notes-server-node-{android_start_count}.log"
         kill_stale_android_servers()
         advertiser(f"tcp:{pg_port}", f"tcp:{pg_port}")
         advertiser(f"tcp:{redis_port}", f"tcp:{redis_port}")
@@ -361,6 +372,32 @@ def main() -> int:
             except Exception:
                 android_launcher.kill()
             android_launcher = None
+
+    def pull_android_logs():
+        nonlocal android_log
+        for index in range(1, android_start_count + 1):
+            path = output / f"android-node-{index}.log"
+            try:
+                path.write_bytes(adb_shell(
+                    "cat", f"/data/local/tmp/ion-of-notes-server-node-{index}.log").stdout)
+                if path not in android_logs:
+                    android_logs.append(path)
+            except Exception:
+                pass
+        if android_logs:
+            android_log = android_logs[-1]
+            try:
+                (output / "android-node.log").write_bytes(android_log.read_bytes())
+            except Exception:
+                pass
+
+    def assert_logs_have_no_panics():
+        for path in [*linux_logs, *android_logs]:
+            if not path.exists():
+                continue
+            text = path.read_text(errors="replace")
+            if "panicked at" in text or "Cannot start a runtime from within a runtime" in text:
+                fail(f"panic detected in preserved node log {path}")
 
     def login(base: str) -> str:
         status, raw, parsed = invoke_json("POST", f"{base}/api/v2/auth/login",
@@ -532,10 +569,8 @@ def main() -> int:
              "both endpoints share workspace/session/media/CRDT; with one node offline only the surviving endpoint answers, "
              "matching the client failover pool behavior tested in tests/remote.rs")
 
-        try:
-            android_log.write_bytes(adb_shell("cat", remote_log).stdout)
-        except Exception:
-            pass
+        pull_android_logs()
+        assert_logs_have_no_panics()
         summary = {
             "status": "passed",
             "recorded_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -551,9 +586,15 @@ def main() -> int:
             "media_id": upload_id,
             "media_sha256": video_hash,
             "linux_binary": str(linux_binary),
+            "linux_binary_sha256": hashlib.sha256(linux_binary.read_bytes()).hexdigest(),
             "android_binary": str(android_binary),
             "android_binary_sha256": hashlib.sha256(android_binary.read_bytes()).hexdigest(),
-            "logs": {"linux": str(linux_log), "android": str(android_log)},
+            "logs": {
+                "linux": str(linux_log),
+                "android": str(android_log),
+                "linux_runs": [str(path) for path in linux_logs],
+                "android_runs": [str(path) for path in android_logs],
+            },
             "scenarios": scenarios,
         }
         (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
@@ -562,11 +603,13 @@ def main() -> int:
     except Failure as error:
         print(f"LINUX + ANDROID MULTI-NODE SMOKE FAILED: {error}", file=sys.stderr)
         try:
-            if linux_log.exists():
-                print("--- linux node log ---\n" + linux_log.read_text(errors="replace")[-4000:], file=sys.stderr)
-            remote = adb_shell("cat", remote_log).stdout.decode(errors="replace")
-            if remote:
-                print("--- android node log ---\n" + remote[-4000:], file=sys.stderr)
+            for path in linux_logs:
+                if path.exists():
+                    print(f"--- linux node log {path} ---\n" + path.read_text(errors="replace")[-4000:], file=sys.stderr)
+            pull_android_logs()
+            for path in android_logs:
+                if path.exists():
+                    print(f"--- android node log {path} ---\n" + path.read_text(errors="replace")[-4000:], file=sys.stderr)
         except Exception:
             pass
         return 1

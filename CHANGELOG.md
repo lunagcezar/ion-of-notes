@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0832. Preserve per-start node logs, record run logs/binary hashes and fail smoke on panics.
+
 - Spec 0831. Fix PostgreSQL/Tokio runtime-drop panic with deferred connection disposal and weak webhook worker ownership.
 
 - Spec 0830. Add shared editing/recovery cycle controller and wire conventional/E2EE editors to it.

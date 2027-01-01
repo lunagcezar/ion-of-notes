@@ -1596,3 +1596,4 @@ versions from the same read transaction.
 - Spec 829. Persist unresolved E2EE conflict drafts as ciphertext-only private blobs, restore them after restart/suspension and delete them after explicit resolution (R32 E2EE durability).
 - Spec 830. Share one recovery/edit lifecycle controller across conventional and encrypted editors with absorbing conflict/recovery states and explicit resolution transitions (R32 lifecycle).
 - Spec 831. Fix synchronous PostgreSQL client drop inside Tokio runtime using deferred pool disposal and weak webhook server ownership, with reproducible regression coverage (R32-07).
+- Spec 832. Preserve Linux and Android node logs per startup and fail the multi-node smoke on any detected panic, recording all log paths and binary hashes (R32-07).
