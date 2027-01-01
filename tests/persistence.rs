@@ -1801,3 +1801,160 @@ fn interrupted_workspace_transition_preserves_the_latest_departing_workspace() {
         "Latest departing edit"
     );
 }
+
+#[test]
+fn workspace_replacements_require_the_current_source_revision() {
+    use ion_of_notes::model::Page;
+    use ion_of_notes::server::{API_VERSION, Envelope};
+
+    fn data<T: serde::de::DeserializeOwned>(
+        response: ion_of_notes::server::ApiResponse,
+    ) -> T {
+        let envelope: Envelope<T> = serde_json::from_str(&response.body).unwrap();
+        envelope.data.unwrap()
+    }
+
+    let initial = Workspace::seed("revision-guard");
+    let mut server = WorkspaceServer::new(initial.clone());
+    let mut page: Page = data(server.handle(&ApiRequest::new(
+        Method::Get,
+        "/api/pages/p-home",
+        None,
+    )));
+    page.title = "Advanced revision".into();
+    let patch = server.handle(&ApiRequest::new(
+        Method::Patch,
+        "/api/pages/p-home",
+        Some(serde_json::to_string(&page).unwrap()),
+    ));
+    assert_eq!(patch.status, 200, "{}", patch.body);
+    assert_eq!(server.workspace.version, 1);
+
+    let mut stale = initial.clone();
+    stale.name = "Stale replacement".into();
+    assert_eq!(stale.version, 0);
+    for request in [
+        ApiRequest::new(
+            Method::Put,
+            "/api/workspace",
+            Some(serde_json::to_string(&stale).unwrap()),
+        ),
+        ApiRequest::new(
+            Method::Put,
+            "/api/v2/workspace",
+            Some(serde_json::to_string(&stale).unwrap()),
+        )
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token"),
+    ] {
+        let response = server.handle(&request);
+        assert_eq!(response.status, 400, "{}", response.body);
+        assert_eq!(server.workspace.version, 1);
+        assert_eq!(server.workspace.name, "revision-guard");
+        assert_eq!(
+            server.workspace.page("p-home").unwrap().title,
+            "Advanced revision"
+        );
+    }
+
+    let current = server.workspace.clone();
+    let mut fresh = current.clone();
+    fresh.name = "Current replacement".into();
+    let accepted = server.handle(
+        &ApiRequest::new(
+            Method::Put,
+            "/api/v2/workspace",
+            Some(serde_json::to_string(&fresh).unwrap()),
+        )
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token"),
+    );
+    assert_eq!(accepted.status, 200, "{}", accepted.body);
+    let envelope: Envelope<Workspace> = serde_json::from_str(&accepted.body).unwrap();
+    let accepted = envelope.data.unwrap();
+    assert_eq!(accepted.version, 2);
+    assert_eq!(accepted.name, "Current replacement");
+    assert_eq!(
+        accepted.page("p-home").unwrap().title,
+        "Advanced revision"
+    );
+
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+fn snapshot_submission_validates_coherence_and_operation_identity() {
+    use ion_of_notes::app::{DesktopApi, desktop_session::DesktopSession};
+    use ion_of_notes::server::WorkspaceSnapshotSubmission;
+
+    let initial = Workspace::seed("snapshot-operation");
+    let mut server = WorkspaceServer::new(initial.clone());
+    server.enable_async_persistence();
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+    let mut workspace = initial.clone();
+    workspace.name = "Applied once".into();
+    let submission = WorkspaceSnapshotSubmission {
+        workspace_id: workspace.settings.id.clone(),
+        expected_revision: 0,
+        operation_id: "snapshot-operation-1".into(),
+        workspace: workspace.clone(),
+    };
+    let accepted = DesktopSession::submit_workspace_snapshot_submission(
+        &mut client,
+        submission.clone(),
+    )
+    .expect("current coherent snapshot");
+    assert_eq!(accepted.version, 1);
+    assert_eq!(accepted.name, "Applied once");
+
+    let replay = DesktopSession::submit_workspace_snapshot_submission(
+        &mut client,
+        submission.clone(),
+    )
+    .expect("same operation identity replays without another write");
+    assert_eq!(replay.version, 1, "replay must not bump the workspace revision");
+    assert_eq!(replay.name, "Applied once");
+
+    let mut contradictory = submission.clone();
+    contradictory.operation_id = "snapshot-operation-2".into();
+    contradictory.expected_revision = 1;
+    contradictory.workspace.version = 0;
+    let error = DesktopSession::submit_workspace_snapshot_submission(
+        &mut client,
+        contradictory,
+    )
+    .expect_err("contradictory expected/workspace revisions must be rejected");
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    assert_eq!(client.workspace().unwrap().version, 1);
+
+    let mut mismatch = submission.clone();
+    mismatch.operation_id = "snapshot-operation-1".into();
+    mismatch.workspace.name = "Conflicting reuse".into();
+    let error = DesktopSession::submit_workspace_snapshot_submission(&mut client, mismatch)
+        .expect_err("operation id reuse with different content must be rejected");
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    let current = client.workspace().unwrap();
+    assert_eq!(current.version, 1);
+    assert_eq!(current.name, "Applied once");
+
+    let mut empty = submission.clone();
+    empty.operation_id = "  ".into();
+    let error = DesktopSession::submit_workspace_snapshot_submission(&mut client, empty)
+        .expect_err("empty operation id must be rejected");
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+
+    let mut stale = initial.clone();
+    stale.name = "Stale".into();
+    let error = DesktopSession::submit_workspace_snapshot_submission(
+        &mut client,
+        WorkspaceSnapshotSubmission {
+            workspace_id: stale.settings.id.clone(),
+            expected_revision: 0,
+            operation_id: "snapshot-operation-3".into(),
+            workspace: stale,
+        },
+    )
+    .expect_err("stale revision must still be rejected");
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    assert_eq!(client.workspace().unwrap().name, "Applied once");
+}

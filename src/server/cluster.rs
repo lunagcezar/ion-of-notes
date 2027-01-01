@@ -1207,6 +1207,7 @@ impl WorkspaceServer {
                     update: update.to_vec(),
                     generation: self.crdt.generation(page_id).unwrap_or(0),
                     reset_required: false,
+                    workspace_revision: self.workspace.version,
                 });
             }
             let before = self.workspace.version;

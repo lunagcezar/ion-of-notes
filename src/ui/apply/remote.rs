@@ -275,12 +275,20 @@ impl IonOfNotesApp {
             } => {
                 self.finish_search(&query, version, result, now);
             }
-            RemoteResult::SavePage { page_id, result } => {
+            RemoteResult::SavePage {
+                page_id,
+                result,
+                workspace_revision,
+            } => {
                 self.remote.saves_in_flight = self.remote.saves_in_flight.saturating_sub(1);
                 match *result {
                     Ok(saved) => {
                         if let Some(committed) = self.last_committed.page_mut(&page_id) {
                             *committed = saved;
+                        }
+                        if let Some(revision) = workspace_revision {
+                            self.workspace.version = revision;
+                            self.last_committed.version = revision;
                         }
                     }
                     Err(error) => self.report_save_error(&error),
@@ -378,6 +386,10 @@ impl IonOfNotesApp {
                 let structural = block_id.is_empty();
                 match result {
                     Ok(outcome) => {
+                        if outcome.workspace_revision > 0 {
+                            self.workspace.version = outcome.workspace_revision;
+                            self.last_committed.version = outcome.workspace_revision;
+                        }
                         if structural {
                             self.remote.crdt_commit_in_flight = false;
                             self.remote.crdt_commit_baseline = None;

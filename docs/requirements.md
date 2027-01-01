@@ -1520,3 +1520,4 @@ versions from the same read transaction.
 - Spec 753. Record the R27 disposition ledger for specs 0751-0752, align internal references and record final verification/deferred scope (R27 traceability).
 - Spec 754. Validate canonical media names by prefix/date shape/extension instead of a fixed year and recover poisoned locale locks in visual matrix tests (R28-08).
 - Spec 755. Propagate authoritative local workspace revisions after successful incremental page PATCH commits so subsequent structural desktop snapshots validate against the committed base (R28-01).
+- Spec 756. Reject stale V1/V2 workspace replacements for the active workspace, require coherent snapshot revisions and operation-id deduplication/conflict checks, and propagate authoritative remote save revisions (R28-02/03).

@@ -90,6 +90,7 @@ impl WorkspaceServer {
                         update: BASE64.encode(outcome.update),
                         generation: outcome.generation,
                         reset_required: outcome.reset_required,
+                        workspace_revision: outcome.workspace_revision,
                     }),
                 )),
                 Err(message) => fail(v2_error(

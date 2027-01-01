@@ -74,6 +74,7 @@ impl CollabTransport for RemoteRest {
                 .map_err(|error| error.to_string())?,
             generation: output.generation,
             reset_required: output.reset_required,
+            workspace_revision: output.workspace_revision,
         })
     }
 

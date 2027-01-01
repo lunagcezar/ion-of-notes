@@ -148,6 +148,8 @@ pub struct CrdtUpdateOutput {
     pub generation: u64,
     #[serde(default)]
     pub reset_required: bool,
+    #[serde(default)]
+    pub workspace_revision: u64,
 }
 
 /// Collaboration transport seam (CRDT, realtime, awareness).
@@ -199,6 +201,7 @@ pub trait CollabTransport {
             update,
             generation: generation.unwrap_or(0),
             reset_required: false,
+            workspace_revision: 0,
         })
     }
 
@@ -2200,12 +2203,14 @@ impl WorkspaceServer {
                 update,
                 generation,
                 reset_required: true,
+                workspace_revision: self.workspace.version,
             }
         } else {
             crdt::CrdtUpdateOutcome {
                 update: merged,
                 generation: self.crdt.generation(page_id).unwrap_or(0),
                 reset_required: false,
+                workspace_revision: self.workspace.version,
             }
         };
         self.publish_or_defer_snapshot(true);

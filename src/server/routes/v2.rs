@@ -451,7 +451,7 @@ impl WorkspaceServer {
         format!("{workspace_id}:{}:{}", identity.member_id, identity.id)
     }
 
-    fn load_idempotent_response(
+    pub(in crate::server) fn load_idempotent_response(
         &self,
         identity: &ClusterMutationIdentity,
     ) -> std::io::Result<Option<crate::store::StoredIdempotentResponse>> {
@@ -494,7 +494,7 @@ impl WorkspaceServer {
         super::super::mutation_receipt_expired(created_at, retention)
     }
 
-    fn remember_idempotent_response(
+    pub(in crate::server) fn remember_idempotent_response(
         &self,
         identity: &ClusterMutationIdentity,
         response: &ApiResponse,

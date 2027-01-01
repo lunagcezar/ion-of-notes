@@ -89,6 +89,7 @@ pub(super) enum RemoteResult {
     SavePage {
         page_id: String,
         result: Box<Result<Page, String>>,
+        workspace_revision: Option<u64>,
     },
     ReplaceWorkspace {
         result: Box<Result<Workspace, String>>,
@@ -178,9 +179,14 @@ fn run(
             RemoteCommand::SavePage { page } => {
                 let page_id = page.id.clone();
                 let result = client.update_page(&page).map_err(|error| error.to_string());
+                let workspace_revision = result
+                    .is_ok()
+                    .then(|| client.workspace().ok().map(|workspace| workspace.version))
+                    .flatten();
                 RemoteResult::SavePage {
                     page_id,
                     result: Box::new(result),
+                    workspace_revision,
                 }
             }
             RemoteCommand::ReplaceWorkspace { workspace } => RemoteResult::ReplaceWorkspace {

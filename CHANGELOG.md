@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0756. Require current source revisions for V1/V2 workspace replacements, validate snapshot submission revision coherence and use operation ids for replay/conflict handling, and propagate remote CRDT/page save revisions (R28-02/03).
+
 - Spec 0755. Propagate the authoritative local workspace revision after successful incremental desktop edits so following structural snapshots use the committed content base instead of stale revision zero (R28-01).
 
 - Spec 0754. Make visual matrix media filename assertions date-independent and recover locale lock poisoning so one scenario cannot cascade into unrelated failures (R28-08).
