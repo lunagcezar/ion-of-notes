@@ -327,8 +327,11 @@ impl<A: RequestTransport> Client<A> {
             &[],
             &references,
         )?;
-        let comment = match self.call_v2(request.clone()) {
-            Ok(comment) => comment,
+        let comment = match self.call_v2_with_replay::<CommentDto>(request.clone()) {
+            Ok((comment, false)) => comment,
+            Ok((historical, true)) => {
+                self.get_comment_v2(&historical.id).unwrap_or(historical)
+            }
             Err(ClientError::CommittedWithoutResponse {
                 resource_kind: Some(kind),
                 resource_id: Some(id),
@@ -415,8 +418,11 @@ impl<A: RequestTransport> Client<A> {
             Some(body),
             submission.operation_id.clone(),
         )?;
-        let comment = match self.call_v2(request) {
-            Ok(comment) => comment,
+        let comment = match self.call_v2_with_replay::<CommentDto>(request) {
+            Ok((comment, false)) => comment,
+            Ok((historical, true)) => self
+                .get_comment_v2(&historical.id)
+                .unwrap_or(historical),
             Err(ClientError::CommittedWithoutResponse {
                 resource_kind: Some(kind),
                 resource_id: Some(id),
@@ -448,7 +454,12 @@ impl<A: RequestTransport> Client<A> {
         let body = encode_body(input)?;
         let request =
             self.v2_request(Method::Patch, format!("/api/v2/comments/{id}"), Some(body))?;
-        self.call_v2(request)
+        let (comment, replayed) = self.call_v2_with_replay(request)?;
+        if replayed {
+            self.get_comment_v2(id)
+        } else {
+            Ok(comment)
+        }
     }
 
     /// Persist a state-only comment change (resolve, read, mute, reaction or
@@ -481,7 +492,14 @@ impl<A: RequestTransport> Client<A> {
             Some(body),
             &slots,
         )?;
-        self.call_v2(request)
+        let (comment, replayed) = self.call_v2_with_replay(request)?;
+        if replayed {
+            // A stored response is an old historical DTO; the resource may
+            // have advanced since the original commit (spec 0757).
+            self.get_comment_v2(id)
+        } else {
+            Ok(comment)
+        }
     }
 
     pub fn delete_comment_v2(&mut self, id: &str) -> Result<CommentDto, ClientError> {

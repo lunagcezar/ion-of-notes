@@ -2499,6 +2499,89 @@ fn multi_field_comment_state_retry_preserves_composite_intent() {
 }
 
 #[test]
+fn replayed_comment_state_returns_current_projection_after_newer_update() {
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct LoseFirstCompositeState {
+        inner: WorkspaceServer,
+        lose_next: bool,
+    }
+
+    impl RequestTransport for LoseFirstCompositeState {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let response = self.inner.handle(request);
+            if self.lose_next
+                && request.method == Method::Patch
+                && request.path.ends_with("/state")
+                && request.body.as_deref().is_some_and(|body| {
+                    body.contains("\"read\":true") && body.contains("thumbs_up")
+                })
+                && (200..300).contains(&response.status)
+            {
+                self.lose_next = false;
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated lost composite state response".into(),
+                    request_id: None,
+                };
+            }
+            response
+        }
+    }
+
+    let mut client = Client::new(LoseFirstCompositeState {
+        inner: WorkspaceServer::new(Workspace::seed("replayed-current-projection")),
+        lose_next: true,
+    });
+    let comment = client
+        .create_comment_v2(&CommentInput {
+            parent: ParentDto::Page {
+                page_id: "p-home".into(),
+            },
+            discussion_id: None,
+            property_id: None,
+            anchor: None,
+            rich_text: vec![RichText::text("Projection target")],
+            attachments: Vec::new(),
+            display_name: None,
+        })
+        .expect("comment");
+    let composite = CommentStateInput {
+        read: Some(true),
+        reaction: Some(CommentReactionToggle {
+            emoji: "thumbs_up".into(),
+        }),
+        ..CommentStateInput::default()
+    };
+    assert!(
+        client
+            .update_comment_state_v2(&comment.id, &composite)
+            .is_err()
+    );
+    let newer = client
+        .update_comment_state_v2(
+            &comment.id,
+            &CommentStateInput {
+                read: Some(false),
+                ..CommentStateInput::default()
+            },
+        )
+        .expect("read false update");
+    assert!(!newer.read);
+    let replay = client
+        .update_comment_state_v2(&comment.id, &composite)
+        .expect("composite retry replays");
+    assert!(
+        !replay.read,
+        "replay must not return the historical read=true projection"
+    );
+    assert_eq!(replay.reactions.len(), 1);
+    let current = client.get_comment_v2(&comment.id).expect("current state");
+    assert!(!current.read);
+    assert_eq!(current.reactions.len(), 1);
+}
+
+#[test]
 fn protected_attachment_cache_entries_survive_capacity_pressure() {
     use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
 

@@ -391,17 +391,34 @@ impl<A: RequestTransport> Client<A> {
     }
 
     pub fn call_v2<T: DeserializeOwned>(&mut self, request: ApiRequest) -> Result<T, ClientError> {
+        self.call_v2_with_replay(request).map(|(value, _)| value)
+    }
+
+    /// Decode a v2 response and report whether the server replayed a stored
+    /// historical mutation receipt instead of executing a fresh write. Callers
+    /// that return a mutable resource projection use this to refetch the
+    /// current resource rather than overwriting newer state with the old DTO
+    /// (spec 0757).
+    pub fn call_v2_with_replay<T: DeserializeOwned>(
+        &mut self,
+        request: ApiRequest,
+    ) -> Result<(T, bool), ClientError> {
         let response = self.api.handle(&request);
         if !(200..300).contains(&response.status) {
             self.finish_mutation_identity(&request, response.status);
             return Err(v2_response_error(response.status, response.body));
         }
-        let envelope: Envelope<T> = serde_json::from_str(&response.body)
+        let envelope: Envelope<serde_json::Value> = serde_json::from_str(&response.body)
             .map_err(|error| ClientError::Decode(error.to_string()))?;
         match (envelope.data, envelope.error) {
             (Some(data), _) => {
+                let replayed = data
+                    .as_object()
+                    .is_some_and(|object| object.contains_key("mutation_id"));
+                let value = serde_json::from_value(data)
+                    .map_err(|error| ClientError::Decode(error.to_string()))?;
                 self.complete_pending_mutation(&request);
-                Ok(data)
+                Ok((value, replayed))
             }
             // A 2xx response that cannot be interpreted leaves the operation
             // uncertain: preserve the identity so a retry cannot duplicate it.
