@@ -119,7 +119,7 @@ def read_manifest(out: Path) -> dict:
     return json.loads((out / "manifest.json").read_text())
 
 
-def verify(out: Path, archive: Path | None) -> None:
+def verify(out: Path, archive: Path | None, evidence: Path | None = None) -> None:
     display = out
     out = out.resolve()
     manifest = read_manifest(out)
@@ -210,6 +210,14 @@ def verify(out: Path, archive: Path | None) -> None:
     print(f"package verified: {display} ({len(artifacts)} artifacts)")
     if archive is not None:
         print(f"archive verified: {archive}")
+    if evidence is not None:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import evidence_bundle  # noqa: E402
+
+        components = evidence_bundle.verify_bundle(evidence, out, report=True)
+        matched = [item["component"] for item in components if item.get("match")]
+        if matched:
+            print("validated packaged components: " + ", ".join(matched))
 
 
 def main() -> None:
@@ -231,6 +239,7 @@ def main() -> None:
     verify_parser = sub.add_parser("verify")
     verify_parser.add_argument("--out", required=True)
     verify_parser.add_argument("--archive", default=None)
+    verify_parser.add_argument("--evidence", default=None)
     zip_parser = sub.add_parser("archive-zip")
     zip_parser.add_argument("--out", required=True)
     zip_parser.add_argument("--archive", required=True)
@@ -244,7 +253,11 @@ def main() -> None:
                 if path.is_file():
                     zf.write(path, path.relative_to(stage).as_posix())
     else:
-        verify(Path(args.out), Path(args.archive) if args.archive else None)
+        verify(
+            Path(args.out),
+            Path(args.archive) if args.archive else None,
+            Path(args.evidence) if args.evidence else None,
+        )
 
 
 if __name__ == "__main__":

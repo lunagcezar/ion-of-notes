@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Bind physical/operational validation evidence to exact package bytes (spec 0834).
+
+Layout produced by ``bind``:
+
+    evidence/<source_commit>/<artifact_sha256>/
+      manifest.json      package manifest snapshot
+      runtime.json       host/device/toolchain/runtime identity
+      summary.json       combined evidence summaries and component hashes
+      logs/              preserved logs and screen evidence
+      checksums.txt      SHA-256 of every evidence file
+
+``verify`` checks the bundle checksums and explicitly reports which package
+components have matching physical/operational validation bytes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import hashlib
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_json(path: Path) -> dict:
+    return json.loads(path.read_text())
+
+
+def artifact_by_kind(manifest: dict, kind: str, name_suffix: str = "") -> dict | None:
+    for artifact in manifest.get("artifacts", []):
+        if artifact.get("kind") != kind:
+            continue
+        if name_suffix and not artifact.get("path", "").endswith(name_suffix):
+            continue
+        return artifact
+    return None
+
+
+def component(
+    name: str,
+    validation: str,
+    observed_sha256: str | None,
+    package_artifact: dict | None,
+    source_summary: str,
+) -> dict:
+    expected = package_artifact.get("sha256") if package_artifact else None
+    matched = None if expected is None else (expected == observed_sha256)
+    return {
+        "component": name,
+        "validation": validation,
+        "observed_sha256": observed_sha256,
+        "package_artifact": package_artifact.get("path") if package_artifact else None,
+        "expected_sha256": expected,
+        "match": matched,
+        "source": source_summary,
+    }
+
+
+def build_components(manifest: dict, physical: dict | None, operational: dict | None) -> list[dict]:
+    components: list[dict] = []
+    if physical:
+        apk = artifact_by_kind(manifest, "client", ".apk")
+        components.append(
+            component(
+                "android-client-apk",
+                "physical",
+                physical.get("apk_sha256"),
+                apk,
+                "physical summary",
+            )
+        )
+    if operational:
+        server = artifact_by_kind(manifest, "server")
+        if manifest.get("platform") == "linux":
+            # On a Linux package the packaged server is the Linux executable.
+            pass
+        components.append(
+            component(
+                "android-server-node",
+                "operational",
+                operational.get("android_binary_sha256"),
+                server if manifest.get("platform") != "linux" else None,
+                "operational summary",
+            )
+        )
+        if manifest.get("platform") == "linux":
+            components.append(
+                component(
+                    "linux-server-node",
+                    "operational",
+                    operational.get("linux_binary_sha256"),
+                    server,
+                    "operational summary",
+                )
+            )
+        else:
+            components.append(
+                component(
+                    "linux-server-node",
+                    "operational",
+                    operational.get("linux_binary_sha256"),
+                    None,
+                    "operational summary (external x86_64 node binary, not in this package)",
+                )
+            )
+    return components
+
+
+def copy_if_file(source: Path, destination_dir: Path, prefix: str, copied: list[Path]) -> None:
+    try:
+        if not source.is_file():
+            return
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        target = destination_dir / f"{prefix}-{source.name}"
+        shutil.copy2(source, target)
+        copied.append(target)
+    except OSError:
+        pass
+
+
+def bind(args: argparse.Namespace) -> int:
+    package = Path(args.package).resolve()
+    manifest = load_json(package / "manifest.json")
+    if not args.allow_dirty and manifest.get("source_dirty"):
+        print("FAIL: package manifest records a dirty source tree", file=sys.stderr)
+        return 1
+    commit = manifest.get("source_commit", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        print(f"FAIL: package manifest has invalid source_commit {commit!r}", file=sys.stderr)
+        return 1
+    key = manifest.get("tested_artifact_sha256")
+    if not key or not HEX64.fullmatch(key):
+        apk = artifact_by_kind(manifest, "client", ".apk")
+        server = artifact_by_kind(manifest, "server")
+        key = (apk or server or {}).get("sha256")
+    if not key or not HEX64.fullmatch(key):
+        print("FAIL: cannot determine package artifact identity", file=sys.stderr)
+        return 1
+    physical = load_json(Path(args.physical)) if args.physical else None
+    operational = load_json(Path(args.operational)) if args.operational else None
+    if physical is None and operational is None:
+        print("FAIL: at least one physical or operational summary is required", file=sys.stderr)
+        return 1
+    components = build_components(manifest, physical, operational)
+    mismatches = [item for item in components if item["match"] is False]
+    if mismatches:
+        for item in mismatches:
+            print(
+                f"FAIL: validated component {item['component']} hash {item['observed_sha256']} "
+                f"does not match package artifact {item['package_artifact']} "
+                f"({item['expected_sha256']})",
+                file=sys.stderr,
+            )
+        return 1
+    destination = Path(args.out) / commit / key
+    if destination.exists():
+        shutil.rmtree(destination)
+    destination.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(package / "manifest.json", destination / "manifest.json")
+    logs_dir = destination / "logs"
+    copied: list[Path] = []
+    if physical:
+        for key_name, path_value in (physical.get("evidence") or {}).items():
+            if isinstance(path_value, str):
+                copy_if_file(Path(path_value), logs_dir, "physical", copied)
+    if operational:
+        logs = operational.get("logs") or {}
+        for path_value in logs.get("linux_runs", []):
+            copy_if_file(Path(path_value), logs_dir, "linux", copied)
+        for path_value in logs.get("android_runs", []):
+            copy_if_file(Path(path_value), logs_dir, "android", copied)
+        for field in ("linux", "android"):
+            path_value = logs.get(field)
+            if isinstance(path_value, str):
+                copy_if_file(Path(path_value), logs_dir, field, copied)
+    runtime = {
+        "recorded_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "source_commit": commit,
+        "artifact_key": key,
+        "platform": manifest.get("platform"),
+        "target": manifest.get("target"),
+        "profile": manifest.get("profile"),
+        "toolchain": manifest.get("toolchain"),
+        "features": manifest.get("features"),
+        "source_dirty": manifest.get("source_dirty"),
+        "physical": {
+            "device_serial": (physical or {}).get("device_serial"),
+            "device_model": (physical or {}).get("device_model"),
+            "android_api": (physical or {}).get("android_api"),
+            "status": (physical or {}).get("status"),
+            "checks": (physical or {}).get("checks"),
+        },
+        "operational": {
+            "host_os": (operational or {}).get("host_os"),
+            "device_serial": (operational or {}).get("device_serial"),
+            "device_model": (operational or {}).get("device_model"),
+            "android_api": (operational or {}).get("android_api"),
+            "status": (operational or {}).get("status"),
+            "scenarios": (operational or {}).get("scenarios"),
+        },
+    }
+    summary = {
+        "source_commit": commit,
+        "artifact_key": key,
+        "components": components,
+        "physical": physical,
+        "operational": operational,
+    }
+    (destination / "runtime.json").write_text(json.dumps(runtime, indent=2) + "\n")
+    (destination / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    checksums = []
+    for path in sorted(destination.rglob("*")):
+        if path.is_file() and path.name != "checksums.txt":
+            checksums.append(f"{sha256_file(path)}  {path.relative_to(destination).as_posix()}")
+    (destination / "checksums.txt").write_text("\n".join(checksums) + "\n")
+    print(f"evidence bound: {destination}")
+    for item in components:
+        state = (
+            "matches package"
+            if item["match"]
+            else "external/not in package"
+            if item["match"] is None
+            else "MISMATCH"
+        )
+        print(
+            f"component: {item['component']} {item['validation']} sha256={item['observed_sha256']} ({state})"
+        )
+    return 0
+
+
+def verify_bundle(evidence: Path, package: Path | None = None, report: bool = True) -> list[dict]:
+    evidence = evidence.resolve()
+    summary_path = evidence / "summary.json"
+    if not summary_path.is_file():
+        raise SystemExit(f"FAIL: evidence summary missing: {summary_path}")
+    summary = load_json(summary_path)
+    failures = []
+    expected_files = {}
+    checksums_path = evidence / "checksums.txt"
+    if not checksums_path.is_file():
+        failures.append("checksums.txt missing")
+    else:
+        for line in checksums_path.read_text().splitlines():
+            if not line.strip():
+                continue
+            digest, rel = line.split("  ", 1)
+            expected_files[rel] = digest
+    actual_files = {
+        path.relative_to(evidence).as_posix(): sha256_file(path)
+        for path in evidence.rglob("*")
+        if path.is_file() and path.name != "checksums.txt"
+    }
+    for rel, digest in expected_files.items():
+        if actual_files.get(rel) != digest:
+            failures.append(f"evidence checksum mismatch: {rel}")
+    for rel in actual_files:
+        if rel not in expected_files:
+            failures.append(f"unlisted evidence file: {rel}")
+    manifest = load_json(evidence / "manifest.json")
+    package_manifest_data = manifest
+    if package is not None:
+        package_manifest_data = load_json(Path(package).resolve() / "manifest.json")
+        if package_manifest_data != manifest:
+            failures.append("evidence package manifest differs from current package manifest")
+    artifacts = {item["path"]: item for item in package_manifest_data.get("artifacts", [])}
+    components = summary.get("components", [])
+    for item in components:
+        path = item.get("package_artifact")
+        if not item.get("match"):
+            if item.get("match") is False:
+                failures.append(f"component hash mismatch: {item.get('component')}")
+            continue
+        artifact = artifacts.get(path)
+        if artifact is None:
+            failures.append(f"component package artifact missing: {path}")
+            continue
+        if (
+            artifact.get("sha256") != item.get("observed_sha256")
+            or artifact.get("sha256") != item.get("expected_sha256")
+        ):
+            failures.append(f"component package hash mismatch: {item.get('component')}")
+    if failures:
+        for failure in failures:
+            print(f"FAIL: {failure}", file=sys.stderr)
+        raise SystemExit(1)
+    if report:
+        print(f"evidence verified: {evidence}")
+        for item in components:
+            if item.get("match"):
+                print(
+                    f"validated component: {item['component']} ({item['validation']}) "
+                    f"sha256={item['observed_sha256']} matches package {item['package_artifact']}"
+                )
+            else:
+                print(
+                    f"observed runtime component: {item['component']} ({item['validation']}) "
+                    f"sha256={item.get('observed_sha256')} not packaged"
+                )
+    return components
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="command", required=True)
+    bind_parser = sub.add_parser("bind")
+    bind_parser.add_argument("--package", required=True)
+    bind_parser.add_argument("--physical", default=None)
+    bind_parser.add_argument("--operational", default=None)
+    bind_parser.add_argument("--out", default="evidence")
+    bind_parser.add_argument("--allow-dirty", action="store_true")
+    verify_parser = sub.add_parser("verify")
+    verify_parser.add_argument("--evidence", required=True)
+    verify_parser.add_argument("--package", default=None)
+    args = parser.parse_args()
+    if args.command == "bind":
+        return bind(args)
+    verify_bundle(Path(args.evidence), Path(args.package) if args.package else None)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

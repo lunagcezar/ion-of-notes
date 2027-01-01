@@ -886,3 +886,149 @@ fn restore_rejects_semantically_inconsistent_workspace_bundle() {
     assert!(!destination.exists());
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn evidence_bundle_binds_validated_components_to_package_bytes() {
+    use sha2::{Digest, Sha256};
+
+    let root = common::temp_dir("evidence-binding");
+    let package = root.join("package");
+    std::fs::create_dir_all(&package).unwrap();
+    let apk_bytes = b"fake android apk bytes";
+    let server_bytes = b"fake android server bytes";
+    std::fs::write(package.join("ion-of-notes.apk"), apk_bytes).unwrap();
+    std::fs::write(package.join("ion-of-notes-server"), server_bytes).unwrap();
+    let sha = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+    let apk_sha = sha(apk_bytes);
+    let server_sha = sha(server_bytes);
+    let commit = "a".repeat(40);
+    let manifest = serde_json::json!({
+        "platform": "android",
+        "target": "aarch64-linux-android",
+        "profile": "debug",
+        "version": "0.1.0",
+        "generated_at": "2027-01-01T00:00:00+00:00",
+        "source_commit": commit,
+        "source_dirty": false,
+        "toolchain": "rustc test",
+        "features": "postgres,redis",
+        "server_mode": "native",
+        "abi": "arm64-v8a",
+        "tested_artifact_sha256": apk_sha,
+        "tested_artifact_path": "ion-of-notes.apk",
+        "install": "adb install -r ion-of-notes.apk",
+        "artifacts": [
+            {"name": "ion-of-notes.apk", "path": "ion-of-notes.apk", "kind": "client", "size_bytes": apk_bytes.len(), "sha256": apk_sha},
+            {"name": "ion-of-notes-server", "path": "ion-of-notes-server", "kind": "server", "size_bytes": server_bytes.len(), "sha256": server_sha},
+        ],
+    });
+    let manifest_text = serde_json::to_string_pretty(&manifest).unwrap() + "\n";
+    std::fs::write(package.join("manifest.json"), &manifest_text).unwrap();
+    let sums = format!(
+        "{}  ion-of-notes-server\n{}  ion-of-notes.apk\n{}  manifest.json\n",
+        server_sha,
+        apk_sha,
+        sha(manifest_text.as_bytes()),
+    );
+    std::fs::write(package.join("SHA256SUMS"), sums).unwrap();
+    let physical = root.join("physical.json");
+    std::fs::write(
+        &physical,
+        serde_json::json!({
+            "status": "physical-smoke-captured",
+            "device_serial": "TEST-SERIAL",
+            "device_model": "TEST-MODEL",
+            "android_api": 37,
+            "apk_sha256": apk_sha,
+            "checks": {"clean_install": true},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let operational = root.join("operational.json");
+    std::fs::write(
+        &operational,
+        serde_json::json!({
+            "status": "passed",
+            "host_os": "linux",
+            "android_binary_sha256": server_sha,
+            "linux_binary_sha256": sha(b"external linux node"),
+            "scenarios": {"redis-shared-quota": "passed"},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let evidence_root = root.join("evidence");
+    let output = Command::new("python3")
+        .arg(root_path().join("scripts/evidence_bundle.py"))
+        .args(["bind", "--package"])
+        .arg(&package)
+        .arg("--physical")
+        .arg(&physical)
+        .arg("--operational")
+        .arg(&operational)
+        .arg("--out")
+        .arg(&evidence_root)
+        .output()
+        .expect("run evidence bind");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bound = String::from_utf8_lossy(&output.stdout);
+    assert!(bound.contains("android-client-apk physical"));
+    assert!(bound.contains("android-server-node operational"));
+
+    let bundle = evidence_root.join(&commit).join(&apk_sha);
+    let output = Command::new("python3")
+        .arg(root_path().join("scripts/package_manifest.py"))
+        .args(["verify", "--out"])
+        .arg(&package)
+        .arg("--evidence")
+        .arg(&bundle)
+        .output()
+        .expect("verify package with evidence");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let verified = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        verified.contains("validated component: android-client-apk (physical)")
+            && verified.contains("validated component: android-server-node (operational)"),
+        "{verified}"
+    );
+    assert!(
+        verified.contains("validated packaged components: android-client-apk, android-server-node")
+    );
+
+    let mismatched = root.join("mismatched.json");
+    std::fs::write(
+        &mismatched,
+        serde_json::json!({"status": "physical-smoke-captured", "apk_sha256": "b".repeat(64)})
+            .to_string(),
+    )
+    .unwrap();
+    let output = Command::new("python3")
+        .arg(root_path().join("scripts/evidence_bundle.py"))
+        .args(["bind", "--package"])
+        .arg(&package)
+        .arg("--physical")
+        .arg(&mismatched)
+        .arg("--out")
+        .arg(root.join("bad-evidence"))
+        .output()
+        .expect("run mismatched bind");
+    assert!(
+        !output.status.success(),
+        "binding mismatched APK evidence must fail"
+    );
+    assert!(String::from_utf8_lossy(&output.stderr).contains("does not match package artifact"));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+fn root_path() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0834. Add artifact-hash-bound evidence bundles and explicit validated-component package verification reports.
+
 - Spec 0833. Add Redis shared quota configuration/scenario and real client automatic failover regression.
 
 - Spec 0832. Preserve per-start node logs, record run logs/binary hashes and fail smoke on panics.
