@@ -50,18 +50,44 @@ fn release_e2ee_conflict_and_mls_matrix() {
         return;
     }
     for blocks in numbers("ION_OF_NOTES_RELEASE_PERF_BLOCKS", &[100, 1000, 5000]) {
-        let local = conflict_page(blocks, "local");
-        let remote = conflict_page(blocks, "remote");
+        use ion_of_notes::model::{ConfirmationController, Workspace};
+        let mut base = Workspace::new("release-conflict");
+        base.add_page(conflict_page(blocks, "base")).unwrap();
+        base.page_mut("conflict-page").unwrap().title = "Shared conflict title".into();
+        base.bump_version();
+        let mut local = base.clone();
+        *local.page_mut("conflict-page").unwrap() = conflict_page(blocks, "local");
+        local.page_mut("conflict-page").unwrap().title = "Shared conflict title".into();
+        let mut confirmed = base.clone();
+        *confirmed.page_mut("conflict-page").unwrap() = conflict_page(blocks, "remote");
+        confirmed.page_mut("conflict-page").unwrap().title = "Shared conflict title".into();
+        confirmed.bump_version();
+        let mut controller = ConfirmationController::new();
         let start = Instant::now();
-        let different = local
-            .blocks
-            .iter()
-            .zip(remote.blocks.iter())
-            .filter(|(left, right)| left != right)
-            .count();
+        let outcome = controller.confirm(&base, &local, &confirmed);
+        let elapsed = start.elapsed();
+        assert_eq!(
+            outcome.conflicts.len(),
+            blocks,
+            "the conflict controller must report every divergent block"
+        );
+        assert!(controller.has_conflicts());
+        assert_eq!(
+            outcome
+                .workspace
+                .page("conflict-page")
+                .unwrap()
+                .blocks
+                .first()
+                .unwrap()
+                .text,
+            "block 0 local",
+            "the conflict controller retains the local draft"
+        );
         println!(
-            "release E2EE conflict comparison blocks={blocks} differing={different} elapsed_ms={:.2}",
-            start.elapsed().as_secs_f64() * 1000.0
+            "release E2EE conflict comparison blocks={blocks} conflicts={} elapsed_ms={:.2}",
+            outcome.conflicts.len(),
+            elapsed.as_secs_f64() * 1000.0
         );
     }
     let workspace_key = generate_content_key().unwrap();
@@ -163,9 +189,28 @@ fn release_accesskit_frame_projection_benchmark() {
             );
             output.textures_delta.clear();
         }
+        let elapsed = start.elapsed();
+        let tree = app.accessibility_tree(screen, 1.0);
+        let projected_blocks = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| {
+                node.value()
+                    .is_some_and(|value| value.starts_with("Accessible block "))
+            })
+            .count();
+        assert_eq!(
+            projected_blocks, blocks,
+            "AccessKit must project every page block for requested cardinality"
+        );
+        assert!(
+            tree.nodes.len() >= blocks + 8,
+            "AccessKit tree should include chrome in addition to block nodes"
+        );
         println!(
-            "release AccessKit projection blocks={blocks} frames=5 elapsed_ms={:.2}",
-            start.elapsed().as_secs_f64() * 1000.0
+            "release AccessKit projection blocks={blocks} nodes={} block_nodes={projected_blocks} frames=5 elapsed_ms={:.2}",
+            tree.nodes.len(),
+            elapsed.as_secs_f64() * 1000.0
         );
     }
 }

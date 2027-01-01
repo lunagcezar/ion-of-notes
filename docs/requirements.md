@@ -1554,3 +1554,4 @@ versions from the same read transaction.
 - Spec 787. Split server persistence coordination into admission, worker and recovery modules with guarded responsibilities (R30 architecture).
 - Spec 788. Expand the shared transactional snapshot conformance contract to collaboration round trips, preserved outcomes and scoped page/block writes (R30 transactional conformance).
 - Spec 789. Run a parametrized operation/failure-state matrix proving single durable effects across pre-commit, lost-response, truncated-body and restart states (R30 failure matrix).
+- Spec 790. Correct benchmark methodology with coherent revision metadata, real SQLite receipts, real Axum remote traffic, the real conflict controller and AccessKit cardinality assertions (R30-11).
