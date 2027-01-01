@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0783. Recompose ChildPage relationship markers idempotently when restoring trashed subpages (R30-09).
+
 - Spec 0782. Add comment submission lifecycle protection for unknown outcomes and account byte growth on every progress update within budget (R30-07, R30-08).
 
 - Spec 0781. Add logical slots for trash/restore/delete/move/reorder so trash -> restore -> trash executes fresh intent after lost acknowledgements (R30-06).

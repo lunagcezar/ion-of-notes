@@ -860,7 +860,8 @@ impl Workspace {
         ids
     }
 
-    /// Restore a trashed page and its descendants.
+    /// Restore a trashed page and its descendants, recomposing the parent
+    /// `ChildPage` markers removed while the subtree was trashed (spec 0783).
     pub fn restore_page(&mut self, id: &str) -> Vec<String> {
         let ids = self.subtree_ids(id);
         let restored: HashSet<String> = ids.iter().cloned().collect();
@@ -872,6 +873,31 @@ impl Workspace {
             .collect();
         for index in affected {
             self.pages[index].trashed = false;
+        }
+        let relationships: Vec<(String, String)> = self
+            .pages
+            .iter()
+            .filter(|page| restored.contains(&page.id))
+            .filter_map(|page| {
+                page.parent
+                    .as_ref()
+                    .map(|parent| (parent.clone(), page.id.clone()))
+            })
+            .collect();
+        for (parent_id, child_id) in relationships {
+            let parent_exists = self.page(&parent_id).is_some();
+            let has_marker = self.page(&parent_id).is_some_and(|parent| {
+                parent
+                    .blocks
+                    .iter()
+                    .any(|block| block.kind.is_child_page() && block.text == child_id)
+            });
+            if parent_exists && !has_marker {
+                if let Some(parent) = self.page_mut(&parent_id) {
+                    parent.append_subpage(&child_id);
+                }
+                self.search_cache.mark_dirty(&parent_id);
+            }
         }
         for page_id in &ids {
             self.search_cache.mark_dirty(page_id);

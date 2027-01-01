@@ -1333,3 +1333,53 @@ fn workspace_changes_since_uses_copy_on_write_page_handles() {
         vec!["b".to_string(), "a".to_string()]
     );
 }
+
+#[test]
+fn restoring_a_subtree_recomposes_child_page_markers_idempotently() {
+    let mut ws = Workspace::new("w");
+    let mut parent = Page::new("p", "Parent", "");
+    parent.blocks.clear();
+    parent.append_subpage("child");
+    ws.add_page(parent).unwrap();
+    let mut child = Page::new("child", "Child", "");
+    child.parent = Some("p".to_string());
+    ws.add_page(child).unwrap();
+    let mut grandchild = Page::new("grand", "Grandchild", "");
+    grandchild.parent = Some("child".to_string());
+    ws.add_page(grandchild).unwrap();
+    ws.normalize_subpage_lists();
+
+    assert_eq!(ws.trash_page("child").len(), 2);
+    assert!(
+        !ws.page("p")
+            .unwrap()
+            .blocks
+            .iter()
+            .any(|block| block.kind == BlockKind::ChildPage)
+    );
+    assert!(
+        !ws.page("child")
+            .unwrap()
+            .blocks
+            .iter()
+            .any(|block| block.kind == BlockKind::ChildPage)
+    );
+
+    ws.restore_page("child");
+    ws.restore_page("child");
+    assert!(!ws.page("child").unwrap().trashed);
+    assert!(!ws.page("grand").unwrap().trashed);
+    for (parent_id, child_id) in [("p", "child"), ("child", "grand")] {
+        let markers = ws
+            .page(parent_id)
+            .unwrap()
+            .blocks
+            .iter()
+            .filter(|block| block.kind == BlockKind::ChildPage && block.text == child_id)
+            .count();
+        assert_eq!(
+            markers, 1,
+            "{parent_id} must have exactly one child page marker for {child_id} after restore"
+        );
+    }
+}

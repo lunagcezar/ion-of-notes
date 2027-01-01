@@ -1547,3 +1547,4 @@ versions from the same read transaction.
 - Spec 780. Flush and confirm pending source-page edits before duplicating a page so immediate duplicate after typing copies the new content (R30-05).
 - Spec 781. Attach logical operation slots to reversible page lifecycle/move/reorder commands so a later confirmed intent supersedes older uncertain receipts (R30-06).
 - Spec 782. Protect outcome-unknown/pending comment submissions from eviction and enforce byte budget accounting on every progress update without losing idempotency (R30-07, R30-08).
+- Spec 783. Recompose missing parent ChildPage markers idempotently when restoring a trashed page subtree (R30-09).
