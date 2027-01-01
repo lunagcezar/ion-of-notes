@@ -725,6 +725,15 @@ impl IonOfNotesApp {
         };
 
         let outcome = execute_plan_report(self.session.client_mut(), &self.workspace, &plan);
+        // A successful incremental PATCH advances the server revision. The
+        // local editor learns that authoritative revision from its in-process
+        // server so a following structural snapshot (spec 0755) is checked
+        // against the content base that actually committed.
+        if let crate::app::DesktopApi::Local(server) = self.session.client().api() {
+            let revision = server.workspace.version;
+            self.workspace.version = revision;
+            self.last_committed.version = revision;
+        }
         if outcome.failure.is_some() || !complete {
             for id in outcome.committed {
                 if let (Some(saved), Some(baseline)) = (

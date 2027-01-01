@@ -7286,3 +7286,107 @@ fn e2ee_settings_requires_confirmation_before_revoking_a_device() {
     );
     preview_text(&revoked, "Phone · device-two · Revoked");
 }
+
+#[test]
+fn incremental_edit_propagates_revision_for_following_structural_save() {
+    use egui::{Event, Key, Modifiers};
+    use ion_of_notes::app::DesktopApi;
+    use std::time::{Duration, Instant};
+
+    let directory = common::temp_dir("revision-structural");
+    let workspace_path = directory.join("workspace.json");
+    let collab_path = directory.join("collab.json");
+    let mut workspace = Workspace::seed("Revision workspace");
+    workspace.settings.landing_page = Some("p-home".into());
+    workspace.page_mut("p-home").unwrap().title = "Revision home".into();
+    let server =
+        WorkspaceServer::with_paths(workspace.clone(), workspace_path.clone(), collab_path)
+            .expect("persistent server");
+    let client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (_, mut render, _app) = desktop_test_frame(
+        workspace,
+        egui::vec2(1320.0, 930.0),
+        None,
+        client,
+        false,
+    );
+    render(vec![]);
+    let initial = render(vec![]);
+    click_preview(
+        &mut render,
+        preview_page_title(&initial, "Revision home"),
+    );
+    let edited = render(vec![
+        Event::Key {
+            key: Key::End,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+        Event::Text(" edited".into()),
+    ]);
+    preview_page_title(&edited, "Revision home edited");
+    let shows_saved = |output: &egui::FullOutput| {
+        text_shape(
+            output.shapes.iter().map(|shape| &shape.shape),
+            "Local changes saved.",
+        )
+        .is_some()
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !shows_saved(&render(vec![])) {
+        assert!(
+            Instant::now() < deadline,
+            "incremental page edit never confirmed"
+        );
+        std::thread::yield_now();
+    }
+    let ctrl = Modifiers {
+        ctrl: true,
+        command: true,
+        ..Modifiers::NONE
+    };
+    render(vec![
+        Event::PointerMoved(egui::pos2(400.0, 40.0)),
+        Event::ModifiersChanged(ctrl),
+        Event::Key {
+            key: Key::D,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: ctrl,
+        },
+    ]);
+    render(vec![
+        Event::ModifiersChanged(Modifiers::NONE),
+        Event::Key {
+            key: Key::D,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let _ = render(vec![]);
+        if ion_of_notes::store::load(&workspace_path)
+            .ok()
+            .is_some_and(|saved| {
+                saved
+                    .pages
+                    .iter()
+                    .any(|page| page.title == "Revision home edited (copy)")
+            })
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "structural change after an incremental edit did not persist"
+        );
+        std::thread::yield_now();
+    }
+    let _ = std::fs::remove_dir_all(directory);
+}

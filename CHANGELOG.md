@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0755. Propagate the authoritative local workspace revision after successful incremental desktop edits so following structural snapshots use the committed content base instead of stale revision zero (R28-01).
+
 - Spec 0754. Make visual matrix media filename assertions date-independent and recover locale lock poisoning so one scenario cannot cascade into unrelated failures (R28-08).
 
 - Spec 0753. Record R27 dispositions for specs 0751-0752, align internal spec references and final verification/deferred scope (R27 traceability).
