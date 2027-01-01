@@ -5,6 +5,72 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
+/// Whether a comment operation failure is definitive or can be retried.
+/// Shared by the local comment path and the remote worker result contract
+/// (spec 0784).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommentErrorKind {
+    Permanent,
+    Retryable,
+}
+
+/// Typed comment-operation failure that keeps permanent/retryable meaning
+/// across the remote worker instead of only a display string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentOperationError {
+    pub kind: CommentErrorKind,
+    pub status: Option<u16>,
+    pub message: String,
+}
+
+impl CommentOperationError {
+    pub fn classify(error: &ClientError) -> Self {
+        let (permanent, status) = match error {
+            ClientError::Api(api) => (
+                (400..500).contains(&api.status) && !matches!(api.status, 408 | 409 | 425 | 429),
+                Some(api.status),
+            ),
+            ClientError::Http(status, _) => (
+                (400..500).contains(status) && !matches!(*status, 408 | 409 | 425 | 429),
+                Some(*status),
+            ),
+            ClientError::NotFound(_) => (true, Some(404)),
+            ClientError::Encode(_)
+            | ClientError::Decode(_)
+            | ClientError::MissingToken
+            | ClientError::Realtime(_)
+            | ClientError::PendingLimit { .. }
+            | ClientError::AttachmentCacheLimit { .. }
+            | ClientError::CommittedWithoutResponse { .. } => (false, None),
+        };
+        Self {
+            kind: if permanent {
+                CommentErrorKind::Permanent
+            } else {
+                CommentErrorKind::Retryable
+            },
+            status,
+            message: error.to_string(),
+        }
+    }
+
+    pub fn is_permanent(&self) -> bool {
+        self.kind == CommentErrorKind::Permanent
+    }
+
+    pub fn is_retryable(&self) -> bool {
+        self.kind == CommentErrorKind::Retryable
+    }
+}
+
+impl std::fmt::Display for CommentOperationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for CommentOperationError {}
+
 /// Largest comment attachment accepted before reading it into memory. The
 /// workspace bot limit is the same value (spec-182).
 pub const MAX_COMMENT_ATTACHMENT_BYTES: u64 = crate::media::MAX_ATTACHMENT_BYTES;

@@ -6,11 +6,12 @@
 //! Every helper here keeps `last_committed.comments` in step so the debounced
 //! workspace diff cannot race the comment request.
 
+use crate::client::CommentOperationError;
 use crate::model::{
     CommentDisplayNameDto, CommentDto, CommentInput, CommentReactionToggle, CommentStateInput,
     RichText, UserRef, now_iso,
 };
-use crate::ui::comment_submissions::{CommentSubmissionRegistryStats, is_permanent_comment_error};
+use crate::ui::comment_submissions::CommentSubmissionRegistryStats;
 use crate::ui::remote_worker::{RemoteCommand, RemoteResult};
 use uuid::Uuid;
 
@@ -184,8 +185,9 @@ impl IonOfNotesApp {
                 true
             }
             Err(error) => {
-                if is_permanent_comment_error(&error) {
-                    self.comment_submissions.complete(&operation_key);
+                let error = CommentOperationError::classify(&error);
+                if error.is_permanent() {
+                    self.cancel_comment_submission_operation(&operation_key);
                 } else {
                     self.comment_submissions
                         .store_failure(operation_key, submission);
@@ -238,7 +240,11 @@ impl IonOfNotesApp {
         let key = self
             .comment_submissions
             .key_for(page_id, input, attachment_path);
-        self.comment_submissions.complete(&key)
+        self.cancel_comment_submission_operation(&key)
+    }
+
+    fn cancel_comment_submission_operation(&mut self, operation_key: &str) -> bool {
+        self.comment_submissions.complete(operation_key)
     }
 
     fn remember_upload(&mut self, upload: crate::model::FileUpload) {
@@ -406,10 +412,14 @@ impl IonOfNotesApp {
                         }
                         _ => {}
                     }
-                    self.comment_submissions
-                        .store_failure(operation_key, submission);
+                    if error.is_permanent() {
+                        self.cancel_comment_submission_operation(&operation_key);
+                    } else {
+                        self.comment_submissions
+                            .store_failure(operation_key, submission);
+                    }
                     self.remove_pending_comment(&temp_id);
-                    self.inline_comment_status = Some(error);
+                    self.inline_comment_status = Some(error.message);
                 }
             },
             RemoteResult::CommentStateChanged { previous, result } => match result {
@@ -418,7 +428,7 @@ impl IonOfNotesApp {
                     if let Some(previous) = previous {
                         self.restore_comment(previous);
                     }
-                    self.page_status = Some(error);
+                    self.page_status = Some(error.message);
                 }
             },
             RemoteResult::CommentDeleted { previous, result } => match result {
@@ -427,7 +437,7 @@ impl IonOfNotesApp {
                 }
                 Err(error) => {
                     self.restore_comment(previous);
-                    self.page_status = Some(error);
+                    self.page_status = Some(error.message);
                 }
             },
             _ => {}

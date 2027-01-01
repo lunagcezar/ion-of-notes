@@ -6,7 +6,7 @@
 //! an unbounded backlog.
 
 use crate::app::DesktopApi;
-use crate::client::Client;
+use crate::client::{Client, CommentOperationError};
 use crate::collab::{Member, MemberDraft, Share};
 use crate::model::{
     CommentDto, CommentStateInput, FileUpload, Page, PageDraft, SearchResult, Workspace,
@@ -132,16 +132,16 @@ pub(super) enum RemoteResult {
         temp_id: String,
         operation_key: String,
         submission: Box<crate::client::CommentSubmission>,
-        result: Result<(CommentDto, Option<FileUpload>), String>,
+        result: Result<(CommentDto, Option<FileUpload>), CommentOperationError>,
     },
-    CommentReceived(Result<CommentDto, String>),
+    CommentReceived(Result<CommentDto, CommentOperationError>),
     CommentStateChanged {
         previous: Option<CommentDto>,
-        result: Result<CommentDto, String>,
+        result: Result<CommentDto, CommentOperationError>,
     },
     CommentDeleted {
         previous: CommentDto,
-        result: Result<CommentDto, String>,
+        result: Result<CommentDto, CommentOperationError>,
     },
 }
 
@@ -296,7 +296,7 @@ fn run(
                 let mut submission = *submission;
                 let result = client
                     .submit_comment_submission(&mut submission)
-                    .map_err(|error| error.to_string());
+                    .map_err(|error| CommentOperationError::classify(&error));
                 RemoteResult::CommentCreated {
                     temp_id,
                     operation_key,
@@ -311,18 +311,18 @@ fn run(
             } => RemoteResult::CommentStateChanged {
                 result: client
                     .update_comment_state_v2(&id, &input)
-                    .map_err(|error| error.to_string()),
+                    .map_err(|error| CommentOperationError::classify(&error)),
                 previous,
             },
             RemoteCommand::FetchComment { id } => RemoteResult::CommentReceived(
                 client
                     .get_comment_v2(&id)
-                    .map_err(|error| error.to_string()),
+                    .map_err(|error| CommentOperationError::classify(&error)),
             ),
             RemoteCommand::DeleteComment { id, previous } => RemoteResult::CommentDeleted {
                 result: client
                     .delete_comment_v2(&id)
-                    .map_err(|error| error.to_string()),
+                    .map_err(|error| CommentOperationError::classify(&error)),
                 previous,
             },
         };

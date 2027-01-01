@@ -355,11 +355,5 @@ impl CommentSubmissionRegistry {
 /// Whether a client error is a definitive rejection whose retained submission
 /// should be discarded instead of retried with the same intent (spec 0766).
 pub fn is_permanent_comment_error(error: &ClientError) -> bool {
-    match error {
-        ClientError::Api(api) => {
-            (400..500).contains(&api.status) && !matches!(api.status, 408 | 409 | 425 | 429)
-        }
-        ClientError::NotFound(_) => true,
-        _ => false,
-    }
+    crate::client::CommentOperationError::classify(error).is_permanent()
 }

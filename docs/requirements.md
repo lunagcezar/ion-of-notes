@@ -1548,3 +1548,4 @@ versions from the same read transaction.
 - Spec 781. Attach logical operation slots to reversible page lifecycle/move/reorder commands so a later confirmed intent supersedes older uncertain receipts (R30-06).
 - Spec 782. Protect outcome-unknown/pending comment submissions from eviction and enforce byte budget accounting on every progress update without losing idempotency (R30-07, R30-08).
 - Spec 783. Recompose missing parent ChildPage markers idempotently when restoring a trashed page subtree (R30-09).
+- Spec 784. Carry shared typed permanent/retryable comment-operation errors through the remote worker and unify permanent-error cancellation cleanup (R30-10).

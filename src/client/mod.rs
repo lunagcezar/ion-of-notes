@@ -28,8 +28,8 @@ mod sharing;
 mod webhooks;
 
 pub use comments::{
-    CommentSubmission, CommentSubmissionState, MAX_COMMENT_ATTACHMENT_BYTES,
-    upload_comment_attachment,
+    CommentErrorKind, CommentOperationError, CommentSubmission, CommentSubmissionState,
+    MAX_COMMENT_ATTACHMENT_BYTES, upload_comment_attachment,
 };
 pub use media::{ConfirmedVideoUpload, MediaTransport, UploadedVideo};
 

@@ -74,8 +74,8 @@ pub use auth::{
     read_password_file, session_expiry, session_is_expired, session_is_expired_at, verify_password,
 };
 pub use client::{
-    Client, ClientError, CommentSubmission, CommentSubmissionState, PendingMutationStats,
-    RetryDecision, RetryPolicy,
+    Client, ClientError, CommentErrorKind, CommentOperationError, CommentSubmission,
+    CommentSubmissionState, PendingMutationStats, RetryDecision, RetryPolicy,
 };
 pub use collab::{
     Access, Change, ChangeOp, CollabState, ExportFile, MAX_VERSIONS_PER_PAGE, Member, MemberDraft,

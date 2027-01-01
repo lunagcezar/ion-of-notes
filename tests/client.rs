@@ -717,3 +717,33 @@ fn trash_restore_trash_executes_a_fresh_logical_intent_after_lost_ack() {
         "trash -> restore -> trash must leave the page trashed instead of replaying the old trash receipt"
     );
 }
+
+#[test]
+fn shared_comment_error_classification_separates_permanent_and_retryable() {
+    use ion_of_notes::client::{CommentErrorKind, CommentOperationError};
+    use ion_of_notes::server::ApiError;
+
+    let permanent_api = ClientError::Api(Box::new(ApiError::new(
+        400,
+        "validation_error",
+        "comment input is invalid",
+        "req-1",
+    )));
+    let permanent = CommentOperationError::classify(&permanent_api);
+    assert_eq!(permanent.kind, CommentErrorKind::Permanent);
+    assert!(permanent.is_permanent());
+    assert_eq!(permanent.message, permanent_api.to_string());
+
+    let retryable_503 = ClientError::Http(503, "unavailable".into());
+    let retryable = CommentOperationError::classify(&retryable_503);
+    assert_eq!(retryable.kind, CommentErrorKind::Retryable);
+    assert!(!retryable.is_permanent());
+    assert_eq!(retryable.status, Some(503));
+
+    assert!(
+        CommentOperationError::classify(&ClientError::NotFound("missing".into())).is_permanent()
+    );
+    assert!(
+        CommentOperationError::classify(&ClientError::Decode("truncated".into())).is_retryable()
+    );
+}
