@@ -292,3 +292,14 @@ tested artifact; no separately rebuilt APK was used for this validation.
 
 **Remaining release blocker:** the independent third-party cryptographic
 audit.
+
+## R31 physical smoke (2027-01-01)
+
+A fresh debug arm64-v8a package built from the R31 source was verified and
+installed on `SM-X230` (`RXGL80HHHSP`, Android 17 / API 37). Clean install,
+activity launch, process liveness, clean logcat and first-frame capture passed;
+evidence is under `target/android/physical/r31/` with APK SHA-256
+`568e62fc817a09bb0ad35939ff1af750f3bdfc232f6aaa9286ce344ff8009565`. Spec
+0815 also recorded the same tablet as a server node over PostgreSQL/Redis with
+desktop-node shutdown continuity. Windows native installation remains an
+external check not executed here.

@@ -1580,3 +1580,4 @@ versions from the same read transaction.
 - Spec 813. Add an opt-in concurrent SQLite incremental V2 write contention benchmark with throughput, p50/p95/max and reopen integrity checks (R31 performance).
 - Spec 814. Verify restored workspace semantic integrity (digest, page tree, markers, upload bodies and comment attachment references) before publishing restored bundles (R31 operational).
 - Spec 815. Verify R31 regressions on real PostgreSQL/Redis and Linux desktop + Android tablet server nodes, including Redis shared rate keys and desktop-shutdown continuation on the tablet (R31 external validation).
+- Spec 816. Build and physically validate the current Android client APK on the SM-X230 tablet; record Windows native installation as external/unrun (R31 platform validation).
