@@ -420,3 +420,77 @@ fn request_budget_derives_from_plan_members_and_blocks() {
     assert!(!business.block_limit_reached(1));
     assert_eq!(business.per_connection_limit(), 600);
 }
+
+#[test]
+fn edits_without_new_blocks_work_above_the_free_block_limit() {
+    for blocks in [999u64, 1000, 1001] {
+        let mut server = server();
+        server.set_block_count(blocks);
+        let original = server.workspace.page("p-home").unwrap().clone();
+        let mut titled = original.clone();
+        titled.title = "Title edit above limit".into();
+        let response = server.handle(&v2_request(
+            Method::Patch,
+            "/api/v2/pages/p-home",
+            Some(serde_json::to_string(&titled).unwrap()),
+        ));
+        assert_eq!(
+            response.status, 200,
+            "title edit at {blocks} blocks must not create blocks: {}",
+            response.body
+        );
+        let mut updated: Page = data(&response);
+        updated.favorite = !updated.favorite;
+        let response = server.handle(&v2_request(
+            Method::Patch,
+            "/api/v2/pages/p-home",
+            Some(serde_json::to_string(&updated).unwrap()),
+        ));
+        assert_eq!(
+            response.status, 200,
+            "favorite edit at {blocks}: {}",
+            response.body
+        );
+        updated = data(&response);
+        updated.blocks[0].apply_plain_text("Edited existing block");
+        let response = server.handle(&v2_request(
+            Method::Patch,
+            "/api/v2/pages/p-home",
+            Some(serde_json::to_string(&updated).unwrap()),
+        ));
+        assert_eq!(
+            response.status, 200,
+            "text edit at {blocks}: {}",
+            response.body
+        );
+        let mut shortened = data::<Page>(&response);
+        shortened.blocks.pop();
+        let response = server.handle(&v2_request(
+            Method::Patch,
+            "/api/v2/pages/p-home",
+            Some(serde_json::to_string(&shortened).unwrap()),
+        ));
+        assert_eq!(
+            response.status, 200,
+            "removing a block at {blocks}: {}",
+            response.body
+        );
+        let created = server.handle(&v2_request(
+            Method::Post,
+            "/api/v2/pages",
+            Some(common::page_draft_json(
+                &format!("Create at {blocks}"),
+                None,
+            )),
+        ));
+        if blocks == 999 {
+            assert_eq!(created.status, 201, "{}", created.body);
+        } else {
+            assert_eq!(
+                created.status, 403,
+                "creating content beyond the limit must still be rejected at {blocks}: {}",
+                created.body
+            );
+        }
+    }
+}

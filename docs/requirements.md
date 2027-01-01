@@ -1568,3 +1568,4 @@ versions from the same read transaction.
 - Spec 801. Separate current retry attempt state from durable outcome uncertainty so an unqueued retry cannot downgrade/potentially evict a previously uncertain comment submission (R31-07).
 - Spec 802. Reserve bounded recovery metadata capacity in comment submission entries so upload/comment progress survives budget pressure and resumes after local files move (R31-08).
 - Spec 803. Classify local pre-request comment failures separately so they do not become permanent protected unknown entries or block registry capacity, while preserving earlier uncertainty (R31-09).
+- Spec 804. Enforce the V2 block creation limit only when a mutation actually adds blocks, keeping non-creating edits working above the threshold (R31-10).

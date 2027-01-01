@@ -72,6 +72,9 @@ impl RequestBudget {
     /// Whether creating `additional` more blocks would exceed the Free
     /// multi-member workspace limit. The write that reaches the limit succeeds.
     pub fn block_limit_reached(&self, additional: u64) -> bool {
+        if additional == 0 {
+            return false;
+        }
         !self.plan.has_unlimited_blocks()
             && self.members > 1
             && self.blocks.saturating_add(additional) > FREE_MULTI_MEMBER_BLOCK_LIMIT
