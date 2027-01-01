@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0817. Publish traceable Android artifact manifest/archive bound to source commit and physically tested APK hash.
+
 - Spec 0816. Build the R31 Android package and validate clean install/launch/first frame/logcat on physical SM-X230; record Windows-native gap.
 
 - Spec 0815. Verify R31 on disposable PostgreSQL/Redis/Docker and real Linux+Android multi-node rehearsal over Redis with desktop-shutdown failover evidence.

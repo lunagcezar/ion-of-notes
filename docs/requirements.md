@@ -1581,3 +1581,4 @@ versions from the same read transaction.
 - Spec 814. Verify restored workspace semantic integrity (digest, page tree, markers, upload bodies and comment attachment references) before publishing restored bundles (R31 operational).
 - Spec 815. Verify R31 regressions on real PostgreSQL/Redis and Linux desktop + Android tablet server nodes, including Redis shared rate keys and desktop-shutdown continuation on the tablet (R31 external validation).
 - Spec 816. Build and physically validate the current Android client APK on the SM-X230 tablet; record Windows native installation as external/unrun (R31 platform validation).
+- Spec 817. Republish the physically validated Android artifact with a verified manifest binding clean source commit and tested APK hash (R31 artifact traceability).

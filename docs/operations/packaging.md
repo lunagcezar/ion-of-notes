@@ -152,3 +152,19 @@ extracted APK was installed on the physical SM-X230 for TalkBack validation
 The earlier spec 0695 verification of clean commit `20e06fb` (APK
 `d2f08275ad269e136a12b058363b3fde32048162ed163fcd6b511da326db144f`) is
 preserved in spec 0695; spec 0696 rebuilt and revalidated the final source.
+
+
+## R31 traceable publication (spec 0817)
+
+The physical-smoke Android debug arm64-v8a package was republished through the
+transactional package publisher with `tested_artifact_sha256` bound to the
+APK that was installed on `SM-X230` (`RXGL80HHHSP`). Manifest source commit:
+`f4ad4d3ecf65977e186815cf4c58df7d7bc6c66c` (`source_dirty: false`); package artifacts:
+APK `568e62fc817a09bb0ad35939ff1af750f3bdfc232f6aaa9286ce344ff8009565`
+(313,192,929 bytes), server
+`694a0982f69303967ac66bcc92bd7081b55fcd1b5d90a9e0c3ac21c1a43c5e5d`
+(178,480,080 bytes); archive
+`dist/ion-of-notes-0.1.0-android-arm64-v8a-debug.tar.gz` SHA-256
+`38d3acaaa781cd04c9801634c9477adbe8bf93260c55fd926e3cba09c84f0836`. The package manifest and archive were verified by
+`package_manifest.py verify`; the previous generation is preserved as the
+atomic legacy copy under `dist/.ion-releases/`.
