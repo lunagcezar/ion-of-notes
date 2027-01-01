@@ -803,3 +803,105 @@ fn structural_page_mutations_survive_sqlite_reopen() {
         let _ = std::fs::remove_dir_all(directory);
     }
 }
+
+#[test]
+fn confirmation_reconciliation_preserves_remote_order_and_insertions() {
+    use ion_of_notes::model::{
+        Block, BlockKind, ReconciliationResult, reconcile_workspace_confirmation,
+        reconcile_workspace_confirmation_result,
+    };
+
+    let mut base = Workspace::seed("order reconcile");
+    base.bump_version();
+    let original_ids: Vec<String> = base.pages.iter().map(|page| page.id.clone()).collect();
+    let mut confirmed = base.clone();
+    confirmed.replace_pages(confirmed.pages.iter().rev().cloned().collect::<Vec<_>>());
+    let confirmed_ids: Vec<String> = confirmed.pages.iter().map(|page| page.id.clone()).collect();
+    let result = reconcile_workspace_confirmation_result(&base, &base, &confirmed);
+    match result {
+        ReconciliationResult::Merged(workspace) => {
+            assert_eq!(
+                workspace
+                    .pages
+                    .iter()
+                    .map(|page| page.id.clone())
+                    .collect::<Vec<_>>(),
+                confirmed_ids,
+                "remote-only reorder must be adopted without creating a local reorder"
+            );
+        }
+        ReconciliationResult::Conflict { conflicts, .. } => {
+            panic!("unexpected conflicts {conflicts:?}")
+        }
+    }
+    assert!(
+        confirmed_ids != original_ids,
+        "fixture must actually reorder the workspace"
+    );
+    let confirmed_projection = reconcile_workspace_confirmation(&base, &base, &confirmed);
+    assert_eq!(
+        confirmed_projection, confirmed,
+        "merge(base, base, confirmed) must equal confirmed"
+    );
+
+    // Local favourite change plus remote block insertion at the beginning.
+    let mut local = base.clone();
+    local.page_mut("p-home").unwrap().favorite = false;
+    let mut remote_page = base.page("p-home").unwrap().clone();
+    remote_page.blocks.insert(
+        0,
+        Block::new("first", BlockKind::Paragraph, "inserted at start"),
+    );
+    let mut remote_blocks = base.clone();
+    *remote_blocks.page_mut("p-home").unwrap() = remote_page;
+    remote_blocks.bump_version();
+    let merged = reconcile_workspace_confirmation(&base, &local, &remote_blocks);
+    let merged_page = merged.page("p-home").unwrap();
+    assert_eq!(
+        merged_page.blocks.first().map(|block| block.id.as_str()),
+        Some("first"),
+        "remote block insertion must keep its leading position"
+    );
+    assert!(!merged_page.favorite, "independent local change must merge");
+    assert!(merged_page.blocks.iter().any(|block| block.id == "h2"));
+
+    // Incompatible base reorders report a structural order conflict and keep local order.
+    let mut base3 = Workspace::new("order conflict");
+    for id in ["a", "b", "c"] {
+        base3
+            .add_page(ion_of_notes::model::Page::new(id, id, ""))
+            .unwrap();
+    }
+    base3.bump_version();
+    let mut local3 = base3.clone();
+    local3.replace_pages(vec![
+        local3.page("b").unwrap().clone(),
+        local3.page("a").unwrap().clone(),
+        local3.page("c").unwrap().clone(),
+    ]);
+    let mut confirmed3 = base3.clone();
+    confirmed3.replace_pages(vec![
+        confirmed3.page("a").unwrap().clone(),
+        confirmed3.page("c").unwrap().clone(),
+        confirmed3.page("b").unwrap().clone(),
+    ]);
+    confirmed3.bump_version();
+    match reconcile_workspace_confirmation_result(&base3, &local3, &confirmed3) {
+        ReconciliationResult::Conflict { draft, conflicts } => {
+            assert!(
+                conflicts.iter().any(|conflict| conflict.field == "order"),
+                "incompatible reorder must report structural order conflict: {conflicts:?}"
+            );
+            assert_eq!(
+                draft
+                    .pages
+                    .iter()
+                    .map(|page| page.id.clone())
+                    .collect::<Vec<_>>(),
+                vec!["b".to_string(), "a".to_string(), "c".to_string()],
+                "conflicted order keeps the local draft"
+            );
+        }
+        ReconciliationResult::Merged(_) => panic!("incompatible order must conflict"),
+    }
+}

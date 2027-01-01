@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0798. Fix reconciliation order merge for pages, blocks and collections with structural order conflicts (R31-04).
+
 - Spec 0797. Persist structural page mutations with complete snapshots so reorder, subtree state and parent markers survive reopen (R31-03).
 
 - Spec 0796. Advance page edit revisions centrally for all write paths and reject stale PATCHes after CRDT/lifecycle/replacement changes (R31-02).

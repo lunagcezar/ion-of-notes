@@ -251,6 +251,106 @@ fn merge_value<T: Clone + PartialEq>(
     }
 }
 
+/// Merge three ordered ID lists while only keeping items alive in the merged
+/// item map. A side that did not reorder existing items never blocks the other
+/// side's order; independent insertions are anchored near their neighbours; and
+/// incompatible base-item reorders report a structural conflict and keep the
+/// local order (spec 0798).
+fn merge_order(
+    base_order: &[String],
+    local_order: &[String],
+    confirmed_order: &[String],
+    alive: &std::collections::HashSet<String>,
+    resource: &str,
+    conflicts: &mut Vec<WorkspaceConflict>,
+) -> Vec<String> {
+    let filter_alive = |order: &[String]| -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        order
+            .iter()
+            .filter(|id| alive.contains(*id) && seen.insert((*id).clone()))
+            .cloned()
+            .collect()
+    };
+    let base = filter_alive(base_order);
+    let local = filter_alive(local_order);
+    let confirmed = filter_alive(confirmed_order);
+    let order = if local == confirmed {
+        local
+    } else if local == base {
+        confirmed
+    } else if confirmed == base {
+        local
+    } else {
+        let base_common: Vec<String> = base
+            .iter()
+            .filter(|id| alive.contains(*id))
+            .cloned()
+            .collect();
+        let in_base = |id: &String| base_common.contains(id);
+        let local_common: Vec<String> = local.iter().filter(|id| in_base(id)).cloned().collect();
+        let confirmed_common: Vec<String> =
+            confirmed.iter().filter(|id| in_base(id)).cloned().collect();
+        let local_reordered = local_common != base_common;
+        let confirmed_reordered = confirmed_common != base_common;
+        if local_reordered && confirmed_reordered && local_common != confirmed_common {
+            conflicts.push(WorkspaceConflict {
+                resource: resource.to_string(),
+                field: "order".to_string(),
+            });
+        }
+        let (mut result, source) = if local_reordered && !confirmed_reordered {
+            (local.clone(), confirmed)
+        } else if confirmed_reordered && !local_reordered {
+            (confirmed.clone(), local)
+        } else if local_reordered && confirmed_reordered && local_common != confirmed_common {
+            (local.clone(), confirmed)
+        } else {
+            // Neither reordered base items, or both produced the same base
+            // order: start from confirmed and merge local-only insertions.
+            (confirmed.clone(), local)
+        };
+        for (index, id) in source.iter().enumerate() {
+            if result.contains(id) || !alive.contains(id) {
+                continue;
+            }
+            let previous = source[..index]
+                .iter()
+                .rev()
+                .find(|candidate| result.contains(candidate));
+            if let Some(previous) = previous {
+                let position = result
+                    .iter()
+                    .position(|candidate| candidate == previous)
+                    .map(|position| position + 1)
+                    .unwrap_or(result.len());
+                result.insert(position, id.clone());
+                continue;
+            }
+            let next = source[index + 1..]
+                .iter()
+                .find(|candidate| result.contains(candidate));
+            if let Some(next) = next {
+                let position = result
+                    .iter()
+                    .position(|candidate| candidate == next)
+                    .unwrap_or(result.len());
+                result.insert(position, id.clone());
+            } else {
+                result.push(id.clone());
+            }
+        }
+        result
+    };
+    let mut result = order;
+    for id in alive {
+        if !result.contains(id) {
+            result.push(id.clone());
+        }
+    }
+    result
+}
+
 fn merge_by_id<T: Clone + PartialEq>(
     base: &[T],
     local: &[T],
@@ -263,35 +363,21 @@ fn merge_by_id<T: Clone + PartialEq>(
     let local_map: HashMap<String, &T> = local.iter().map(|item| (id(item), item)).collect();
     let confirmed_map: HashMap<String, &T> =
         confirmed.iter().map(|item| (id(item), item)).collect();
-    let base_order: Vec<String> = base.iter().map(&id).collect();
-    let local_order: Vec<String> = local.iter().map(&id).collect();
-    let reordered = base_order != local_order;
-    let mut order = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    if reordered {
-        for key in &local_order {
-            if seen.insert(key.clone()) {
-                order.push(key.clone());
-            }
+    let mut keys = Vec::new();
+    for item in base.iter().chain(local.iter()).chain(confirmed.iter()) {
+        let key = id(item);
+        if !keys.contains(&key) {
+            keys.push(key);
         }
     }
-    for key in base_order
-        .iter()
-        .chain(local_order.iter())
-        .chain(confirmed.iter().map(&id).collect::<Vec<_>>().iter())
-    {
-        if seen.insert(key.clone()) {
-            order.push(key.clone());
-        }
-    }
-    let mut result = Vec::new();
-    for key in order {
+    let mut merged = Vec::new();
+    for key in &keys {
         let item = match (
-            base_map.get(&key),
-            local_map.get(&key),
-            confirmed_map.get(&key),
+            base_map.get(key),
+            local_map.get(key),
+            confirmed_map.get(key),
         ) {
-            (Some(b), Some(l), Some(r)) => Some(merge_value(*b, *l, *r, resource, &key, conflicts)),
+            (Some(b), Some(l), Some(r)) => Some(merge_value(*b, *l, *r, resource, key, conflicts)),
             (Some(b), Some(l), None) => {
                 if *l == *b {
                     None
@@ -331,10 +417,24 @@ fn merge_by_id<T: Clone + PartialEq>(
             (None, None, None) => None,
         };
         if let Some(item) = item {
-            result.push(item);
+            merged.push((key.clone(), item));
         }
     }
-    result
+    let alive: std::collections::HashSet<String> =
+        merged.iter().map(|(key, _)| key.clone()).collect();
+    let order = merge_order(
+        &base.iter().map(&id).collect::<Vec<_>>(),
+        &local.iter().map(&id).collect::<Vec<_>>(),
+        &confirmed.iter().map(&id).collect::<Vec<_>>(),
+        &alive,
+        resource,
+        conflicts,
+    );
+    let merged_map: HashMap<String, T> = merged.into_iter().collect();
+    order
+        .into_iter()
+        .filter_map(|key| merged_map.get(&key).cloned())
+        .collect()
 }
 
 fn merge_map<T: Clone + PartialEq>(
@@ -416,35 +516,19 @@ fn merge_blocks(
         .iter()
         .map(|block| (block.id.as_str(), block))
         .collect();
-    let mut order: Vec<String> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let base_order: Vec<&str> = base.iter().map(|block| block.id.as_str()).collect();
-    let local_order: Vec<&str> = local.iter().map(|block| block.id.as_str()).collect();
-    if base_order != local_order {
-        for id in &local_order {
-            if seen.insert((*id).to_string()) {
-                order.push((*id).to_string());
-            }
+    let mut keys: Vec<String> = Vec::new();
+    for block in base.iter().chain(local.iter()).chain(confirmed.iter()) {
+        if !keys.contains(&block.id) {
+            keys.push(block.id.clone());
         }
     }
-    for id in base_order.iter().chain(local_order.iter()).chain(
-        confirmed
-            .iter()
-            .map(|block| block.id.as_str())
-            .collect::<Vec<_>>()
-            .iter(),
-    ) {
-        if seen.insert((*id).to_string()) {
-            order.push((*id).to_string());
-        }
-    }
-    let mut result = Vec::new();
-    for id in order {
-        let key = id.as_str();
+    let mut merged_map: HashMap<String, super::Block> = HashMap::new();
+    for key in &keys {
+        let block_key = key.as_str();
         let merged = match (
-            base_map.get(key),
-            local_map.get(key),
-            confirmed_map.get(key),
+            base_map.get(block_key),
+            local_map.get(block_key),
+            confirmed_map.get(block_key),
         ) {
             (Some(b), Some(l), Some(c)) => {
                 if *l == *b {
@@ -454,7 +538,7 @@ fn merge_blocks(
                 } else {
                     conflicts.push(WorkspaceConflict {
                         resource: resource.to_string(),
-                        field: format!("block.{key}"),
+                        field: format!("block.{block_key}"),
                     });
                     Some((*l).clone())
                 }
@@ -465,7 +549,7 @@ fn merge_blocks(
                 } else {
                     conflicts.push(WorkspaceConflict {
                         resource: resource.to_string(),
-                        field: format!("block.{key}:deleted"),
+                        field: format!("block.{block_key}:deleted"),
                     });
                     Some((*l).clone())
                 }
@@ -476,7 +560,7 @@ fn merge_blocks(
                 } else {
                     conflicts.push(WorkspaceConflict {
                         resource: resource.to_string(),
-                        field: format!("block.{key}:deleted"),
+                        field: format!("block.{block_key}:deleted"),
                     });
                     Some((*c).clone())
                 }
@@ -485,7 +569,7 @@ fn merge_blocks(
             (None, Some(l), Some(_)) => {
                 conflicts.push(WorkspaceConflict {
                     resource: resource.to_string(),
-                    field: format!("block.{key}"),
+                    field: format!("block.{block_key}"),
                 });
                 Some((*l).clone())
             }
@@ -494,10 +578,31 @@ fn merge_blocks(
             _ => None,
         };
         if let Some(block) = merged {
-            result.push(block);
+            merged_map.insert(key.clone(), block);
         }
     }
-    result
+    let alive: std::collections::HashSet<String> = merged_map.keys().cloned().collect();
+    let order = merge_order(
+        &base
+            .iter()
+            .map(|block| block.id.clone())
+            .collect::<Vec<_>>(),
+        &local
+            .iter()
+            .map(|block| block.id.clone())
+            .collect::<Vec<_>>(),
+        &confirmed
+            .iter()
+            .map(|block| block.id.clone())
+            .collect::<Vec<_>>(),
+        &alive,
+        resource,
+        conflicts,
+    );
+    order
+        .into_iter()
+        .filter_map(|id| merged_map.get(&id).cloned())
+        .collect()
 }
 
 fn merge_page(
@@ -594,35 +699,19 @@ fn merge_page_list(
         .iter()
         .map(|page| (page.id.as_str(), page))
         .collect();
-    let base_order: Vec<&str> = base.iter().map(|page| page.id.as_str()).collect();
-    let local_order: Vec<&str> = local.iter().map(|page| page.id.as_str()).collect();
-    let mut order: Vec<String> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    if base_order != local_order {
-        for id in &local_order {
-            if seen.insert((*id).to_string()) {
-                order.push((*id).to_string());
-            }
+    let mut keys: Vec<String> = Vec::new();
+    for page in base.iter().chain(local.iter()).chain(confirmed.iter()) {
+        if !keys.contains(&page.id) {
+            keys.push(page.id.clone());
         }
     }
-    for id in base_order.iter().chain(local_order.iter()).chain(
-        confirmed
-            .iter()
-            .map(|page| page.id.as_str())
-            .collect::<Vec<_>>()
-            .iter(),
-    ) {
-        if seen.insert((*id).to_string()) {
-            order.push((*id).to_string());
-        }
-    }
-    let mut result = Vec::new();
-    for id in order {
-        let key = id.as_str();
+    let mut merged_map: HashMap<String, Page> = HashMap::new();
+    for key in &keys {
+        let page_key = key.as_str();
         let page = match (
-            base_map.get(key),
-            local_map.get(key),
-            confirmed_map.get(key),
+            base_map.get(page_key),
+            local_map.get(page_key),
+            confirmed_map.get(page_key),
         ) {
             (Some(b), Some(l), Some(c)) => Some(merge_page(b, l, c, conflicts)),
             (Some(b), Some(l), None) => {
@@ -630,7 +719,7 @@ fn merge_page_list(
                     None
                 } else {
                     conflicts.push(WorkspaceConflict {
-                        resource: format!("page.{key}"),
+                        resource: format!("page.{page_key}"),
                         field: "deleted".to_string(),
                     });
                     Some((*l).clone())
@@ -641,7 +730,7 @@ fn merge_page_list(
                     None
                 } else {
                     conflicts.push(WorkspaceConflict {
-                        resource: format!("page.{key}"),
+                        resource: format!("page.{page_key}"),
                         field: "deleted".to_string(),
                     });
                     Some((*c).clone())
@@ -650,7 +739,7 @@ fn merge_page_list(
             (None, Some(l), Some(c)) if l == c => Some((*l).clone()),
             (None, Some(l), Some(_)) => {
                 conflicts.push(WorkspaceConflict {
-                    resource: format!("page.{key}"),
+                    resource: format!("page.{page_key}"),
                     field: "created".to_string(),
                 });
                 Some((*l).clone())
@@ -660,10 +749,25 @@ fn merge_page_list(
             _ => None,
         };
         if let Some(page) = page {
-            result.push(page);
+            merged_map.insert(key.clone(), page);
         }
     }
-    result
+    let alive: std::collections::HashSet<String> = merged_map.keys().cloned().collect();
+    let order = merge_order(
+        &base.iter().map(|page| page.id.clone()).collect::<Vec<_>>(),
+        &local.iter().map(|page| page.id.clone()).collect::<Vec<_>>(),
+        &confirmed
+            .iter()
+            .map(|page| page.id.clone())
+            .collect::<Vec<_>>(),
+        &alive,
+        "workspace.pages",
+        conflicts,
+    );
+    order
+        .into_iter()
+        .filter_map(|id| merged_map.get(&id).cloned())
+        .collect()
 }
 
 /// Reconcile one authoritative server confirmation with local pending edits
