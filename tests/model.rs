@@ -1433,3 +1433,59 @@ fn restoring_a_descendant_restores_required_ancestors_without_siblings() {
             .any(|block| block.kind == BlockKind::ChildPage && block.text == "first")
     );
 }
+
+#[test]
+fn shared_integrity_validator_rejects_trashed_parents_cycles_and_missing_markers() {
+    use ion_of_notes::model::WorkspaceIntegrity;
+    let mut valid = Workspace::new("integrity");
+    let mut parent = Page::new("p", "Parent", "");
+    parent.blocks.clear();
+    valid.add_page(parent).unwrap();
+    let mut child = Page::new("c", "Child", "");
+    child.parent = Some("p".into());
+    valid.add_page(child).unwrap();
+    valid.normalize_subpage_lists();
+    WorkspaceIntegrity::validate(&valid).expect("coherent hierarchy is valid");
+
+    let mut trashed_parent = valid.clone();
+    trashed_parent.page_mut("p").unwrap().trashed = true;
+    assert!(
+        WorkspaceIntegrity::validate(&trashed_parent).is_err(),
+        "active child under trashed parent must be rejected"
+    );
+
+    let mut cycle = valid.clone();
+    cycle.page_mut("p").unwrap().parent = Some("c".into());
+    assert!(
+        WorkspaceIntegrity::validate(&cycle).is_err(),
+        "parent cycle must be rejected"
+    );
+
+    let mut missing_parent = valid.clone();
+    missing_parent.page_mut("c").unwrap().parent = Some("missing".into());
+    assert!(WorkspaceIntegrity::validate(&missing_parent).is_err());
+
+    let mut missing_marker = valid.clone();
+    missing_marker.page_mut("p").unwrap().blocks.clear();
+    assert!(
+        WorkspaceIntegrity::validate(&missing_marker).is_ok(),
+        "missing optional subpage marker is normalized separately"
+    );
+    missing_marker
+        .page_mut("p")
+        .unwrap()
+        .append_subpage("missing");
+    assert!(
+        WorkspaceIntegrity::validate(&missing_marker).is_err(),
+        "ChildPage marker to a missing page must be rejected"
+    );
+}
+
+#[test]
+fn shared_integrity_validator_rejects_duplicate_page_ids() {
+    use ion_of_notes::model::WorkspaceIntegrity;
+    let mut workspace = Workspace::new("duplicates");
+    workspace.add_page(Page::new("a", "A", "")).unwrap();
+    workspace.pages.push(Page::new("a", "A again", ""));
+    assert!(WorkspaceIntegrity::validate(&workspace).is_err());
+}

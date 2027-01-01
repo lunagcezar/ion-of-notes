@@ -4,7 +4,7 @@ use super::{
     OperationKind, OpsError, OpsErrorKind, OpsPhase, StorageLock, backup_sqlite,
     lock_path_for_uploads, sync_directory, verify_backup_inner,
 };
-use crate::model::{BlockKind, UploadStatus, now_iso};
+use crate::model::{UploadStatus, now_iso};
 use crate::store::sqlite::BackupSnapshot;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -391,43 +391,9 @@ fn verify_restored_workspace_semantics(
             "restored workspace content does not match its revision digest",
         ));
     }
-    let page_ids: HashSet<&str> = workspace
-        .pages
-        .iter()
-        .map(|page| page.id.as_str())
-        .collect();
-    if page_ids.len() != workspace.pages.len() {
-        return Err(integrity_error(
-            "restored workspace contains duplicate page IDs",
-        ));
-    }
-    fn check_markers(blocks: &[crate::model::Block], page_ids: &HashSet<&str>) -> bool {
-        blocks.iter().all(|block| {
-            (block.kind != BlockKind::ChildPage || page_ids.contains(block.text.as_str()))
-                && check_markers(&block.children, page_ids)
-        })
-    }
-    for page in &workspace.pages {
-        if let Some(parent) = page.parent.as_deref() {
-            if parent == page.id || !page_ids.contains(parent) {
-                return Err(integrity_error(
-                    "restored page has an invalid or missing parent reference",
-                ));
-            }
-            if !page.trashed
-                && workspace
-                    .page(parent)
-                    .is_some_and(|parent_page| parent_page.trashed)
-            {
-                return Err(integrity_error("restored active page has a trashed parent"));
-            }
-        }
-        if !check_markers(&page.blocks, &page_ids) {
-            return Err(integrity_error(
-                "restored page has a ChildPage marker pointing to a missing page",
-            ));
-        }
-    }
+    crate::model::WorkspaceIntegrity::validate(&workspace).map_err(|error| {
+        integrity_error(&format!("restored workspace is inconsistent: {error}"))
+    })?;
     let upload_ids: HashSet<&str> = workspace
         .file_uploads
         .iter()

@@ -22,6 +22,7 @@ mod file;
 mod formula;
 mod image_asset;
 mod index;
+mod integrity;
 mod page;
 mod page_snapshot;
 mod property;
@@ -60,6 +61,7 @@ pub use formula::{
     FormulaError, evaluate as evaluate_formula, evaluate_property as evaluate_formula_property,
 };
 pub use image_asset::{ImageAsset, ImageAssetKind, ImageBlock, ImageCrop};
+pub use integrity::{WorkspaceIntegrity, WorkspaceIntegrityError};
 pub use page::{
     CoverDesign, CoverGradient, Page, PageAppearance, PageDraft, PageFont, PageSummary,
     SearchResult, WorkspaceError,

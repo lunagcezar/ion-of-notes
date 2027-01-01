@@ -1587,3 +1587,4 @@ versions from the same read transaction.
 - Spec 820. Recompute the workspace revision digest when applying incremental confirmation, fall back to a full snapshot on mismatch, and advance remote confirmation cursors only after verified installation (R32-01).
 - Spec 821. Make page edit revisions server-owned and monotonic across workspace replacement, preserving unchanged tokens and advancing modified pages from the persisted baseline regardless of incoming values (R32-02).
 - Spec 822. Restore required trashed ancestors when restoring a descendant page, preserving trashed sibling subtrees and recomposing parent markers so backups stay restorable (R32-03).
+- Spec 823. Add one shared workspace structural integrity validator for page IDs, parent references, cycles, trash coherence and subpage markers, used by replacement, import, snapshot submission and restore verification (R32 integrity).

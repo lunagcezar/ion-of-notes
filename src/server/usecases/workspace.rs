@@ -60,6 +60,8 @@ pub(in crate::server) fn replace_workspace(
         workspace.version = server.workspace.version;
     }
     validate_editor_snapshot(&server.workspace, &workspace).map_err(UseCaseError::Invalid)?;
+    crate::model::WorkspaceIntegrity::validate(&workspace)
+        .map_err(|error| UseCaseError::Invalid(error.to_string()))?;
     let collab_before = server.collab.clone();
     let before = install_workspace(server, workspace);
     if let Err(error) = server.write(ChangeOp::Replace, "__workspace__") {
@@ -175,6 +177,9 @@ impl WorkspaceServer {
         }
         let mut workspace = submission.workspace;
         validate_editor_snapshot(&self.workspace, &workspace).map_err(std::io::Error::other)?;
+        crate::model::WorkspaceIntegrity::validate(&workspace).map_err(|error| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, error.to_string())
+        })?;
         workspace.version = self.workspace.version;
         let baseline_workspace_version = self.workspace.version;
         let baseline_collab_version = self.collab.version;
@@ -265,6 +270,8 @@ pub(in crate::server) fn import_pages(
         imported_ids.insert(id.clone());
         order.push(id);
     }
+    crate::model::WorkspaceIntegrity::validate(&candidate)
+        .map_err(|error| UseCaseError::Invalid(error.to_string()))?;
     let added: Vec<_> = order
         .iter()
         .filter_map(|id| candidate.page(id).cloned())

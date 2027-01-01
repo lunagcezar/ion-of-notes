@@ -948,6 +948,23 @@ fn incremental_confirmation_tracks_moves_restores_markers_and_duplicates() {
 }
 
 #[test]
+fn workspace_replace_rejects_semantically_inconsistent_hierarchy() {
+    let workspace = Workspace::seed("replace integrity");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let mut replacement = client.workspace_v2().expect("current workspace");
+    // p-tasks is the active child of p-projects.
+    replacement.page_mut("p-projects").unwrap().trashed = true;
+    let result = client.replace_workspace_v2(&replacement);
+    assert!(
+        result.is_err(),
+        "replacement with an active page under a trashed parent must be rejected"
+    );
+    let current = client.workspace_v2().expect("workspace unchanged");
+    assert!(!current.page("p-projects").unwrap().trashed);
+    assert!(!current.page("p-tasks").unwrap().trashed);
+}
+
+#[test]
 fn workspace_replace_keeps_server_owned_edit_revisions_monotonic() {
     let workspace = Workspace::seed("replace revisions");
     let mut client = Client::new(WorkspaceServer::new(workspace));
