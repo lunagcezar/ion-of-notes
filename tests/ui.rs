@@ -7434,7 +7434,7 @@ fn comment_submission_registry_is_bounded_protected_and_session_scoped() {
             .is_err(),
         "in-flight entries cannot be evicted for a new intent"
     );
-    registry.store_failure(first_key.clone(), first);
+    registry.store_settled_failure(first_key.clone(), first);
     let _third = registry
         .begin(third_key.clone(), third_input.clone(), None, Instant::now())
         .expect("settled entry is evicted under pressure");
@@ -7449,7 +7449,7 @@ fn comment_submission_registry_is_bounded_protected_and_session_scoped() {
     let retained = registry
         .begin(first_key.clone(), first_input.clone(), None, Instant::now())
         .expect("fresh intent");
-    registry.store_failure(first_key.clone(), retained);
+    registry.store_settled_failure(first_key.clone(), retained);
     registry.configure(2, 4096, Duration::from_secs(0));
     let stats = registry.stats(Instant::now());
     assert_eq!(stats.entries, 0, "expired settled intent is pruned");
@@ -7458,7 +7458,7 @@ fn comment_submission_registry_is_bounded_protected_and_session_scoped() {
     let scoped = registry
         .begin(first_key, first_input, None, Instant::now())
         .expect("scoped intent");
-    registry.store_failure(registry.key_for("p-home", &input("first"), None), scoped);
+    registry.store_settled_failure(registry.key_for("p-home", &input("first"), None), scoped);
     registry.switch_scope("workspace-b|owner|local");
     assert_eq!(registry.stats(Instant::now()).entries, 0);
 }
@@ -7550,4 +7550,79 @@ fn immediate_ctrl_d_duplicates_the_typed_page_content() {
         std::thread::yield_now();
     }
     let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn comment_submission_registry_protects_unknown_outcomes_and_accounts_budget() {
+    use ion_of_notes::model::{CommentInput, ParentDto, RichText};
+    use ion_of_notes::ui::CommentSubmissionRegistry;
+    use std::time::{Duration, Instant};
+
+    fn input(text: &str) -> CommentInput {
+        CommentInput {
+            parent: ParentDto::Page {
+                page_id: "p-home".into(),
+            },
+            discussion_id: None,
+            property_id: None,
+            anchor: None,
+            rich_text: vec![RichText::text(text)],
+            attachments: Vec::new(),
+            display_name: None,
+        }
+    }
+
+    let mut registry = CommentSubmissionRegistry::new();
+    registry.switch_scope("workspace-a|owner|local");
+    registry.configure(2, 4096, Duration::from_secs(60));
+    let first_input = input("uncertain outcome");
+    let first_key = registry.key_for("p-home", &first_input, None);
+    let first = registry
+        .begin(first_key.clone(), first_input.clone(), None, Instant::now())
+        .expect("first intent");
+    let second_input = input("in flight");
+    let second_key = registry.key_for("p-home", &second_input, None);
+    let _second = registry
+        .begin(
+            second_key.clone(),
+            second_input.clone(),
+            None,
+            Instant::now(),
+        )
+        .expect("second intent");
+    registry.store_failure(first_key.clone(), first.clone());
+    assert!(
+        !registry.may_evict(&first_key),
+        "an outcome-unknown submission must not be evicted"
+    );
+    let third_key = registry.key_for("p-home", &input("third"), None);
+    assert!(
+        registry
+            .begin(third_key.clone(), input("third"), None, Instant::now())
+            .is_err(),
+        "unknown outcomes and in-flight submissions both apply backpressure"
+    );
+    let resumed = registry
+        .begin(first_key.clone(), first_input.clone(), None, Instant::now())
+        .expect("unknown submission remains resumable");
+    assert_eq!(
+        resumed.operation_id, first.operation_id,
+        "retaining the unknown outcome preserves idempotency"
+    );
+
+    registry.configure(2, 1200, Duration::from_secs(60));
+    let mut oversized = resumed.clone();
+    oversized.input.rich_text = vec![RichText::text("x".repeat(4096))];
+    let before = registry.stats(Instant::now());
+    registry.store_failure(first_key.clone(), oversized);
+    let after = registry.stats(Instant::now());
+    assert!(
+        after.bytes <= after.max_bytes,
+        "progress updates must not exceed the configured byte budget: {after:?}"
+    );
+    assert_eq!(after.entries, before.entries);
+    let preserved = registry
+        .begin(first_key.clone(), first_input.clone(), None, Instant::now())
+        .expect("over-budget progress keeps the prior idempotent submission");
+    assert_eq!(preserved.operation_id, first.operation_id);
 }

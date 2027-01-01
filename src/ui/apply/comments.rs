@@ -159,7 +159,7 @@ impl IonOfNotesApp {
                 return true;
             }
             self.comment_submissions
-                .store_failure(operation_key, submission);
+                .store_settled_failure(operation_key, submission);
             self.workspace
                 .comments
                 .retain(|comment| comment.id != temp_id);

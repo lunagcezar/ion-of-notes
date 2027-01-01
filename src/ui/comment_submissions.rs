@@ -19,6 +19,7 @@ pub struct CommentSubmissionRegistryStats {
     pub entries: usize,
     pub bytes: usize,
     pub in_flight: usize,
+    pub outcome_unknown: usize,
     pub max_entries: usize,
     pub max_bytes: usize,
     pub retention_secs: u64,
@@ -27,11 +28,21 @@ pub struct CommentSubmissionRegistryStats {
     pub rejected: u64,
 }
 
+/// Lifecycle of one retained submission. Both in-flight and outcome-unknown
+/// entries stay protected from eviction and expiry because discarding their
+/// operation identity could duplicate a committed upload or comment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommentSubmissionLifecycle {
+    InFlight,
+    OutcomeUnknown,
+    Settled,
+}
+
 struct RegisteredSubmission {
     submission: CommentSubmission,
     bytes: usize,
     inserted_at: Instant,
-    in_flight: bool,
+    lifecycle: CommentSubmissionLifecycle,
 }
 
 /// Bounded intent-keyed registry owned by the desktop application.
@@ -74,7 +85,7 @@ impl CommentSubmissionRegistry {
         self.retention = retention;
         self.prune_expired(Instant::now());
         while self.entries.len() > self.max_entries || self.bytes > self.max_bytes {
-            if !self.evict_oldest() {
+            if !self.evict_oldest(None) {
                 break;
             }
         }
@@ -141,7 +152,7 @@ impl CommentSubmissionRegistry {
     ) -> Result<CommentSubmission, &'static str> {
         self.prune_expired(now);
         if let Some(entry) = self.entries.get_mut(&key) {
-            entry.in_flight = true;
+            entry.lifecycle = CommentSubmissionLifecycle::InFlight;
             return Ok(entry.submission.clone());
         }
         let submission = CommentSubmission::new(input, attachment_path.map(Into::into));
@@ -150,7 +161,7 @@ impl CommentSubmissionRegistry {
             || self.entries.len() >= self.max_entries
             || self.bytes.saturating_add(bytes) > self.max_bytes
         {
-            self.make_room(bytes, now);
+            self.make_room(bytes, None);
         }
         if bytes > self.max_bytes
             || self.entries.len() >= self.max_entries
@@ -166,33 +177,87 @@ impl CommentSubmissionRegistry {
                 submission: submission.clone(),
                 bytes,
                 inserted_at: now,
-                in_flight: true,
+                lifecycle: CommentSubmissionLifecycle::InFlight,
             },
         );
         Ok(submission)
     }
 
-    /// Retain updated submission progress after a failed/queued attempt.
+    /// Retain updated submission progress after a failed attempt whose outcome
+    /// may be unknown. The entry stays protected from eviction and expiry so a
+    /// retry keeps its operation identity and cannot duplicate a committed
+    /// upload or comment (spec 0782).
     pub fn store_failure(&mut self, key: String, submission: CommentSubmission) {
+        self.store_progress(key, submission, CommentSubmissionLifecycle::OutcomeUnknown);
+    }
+
+    /// Retain progress for a failure that is known not to have reached the
+    /// server (for example a full worker queue). Such an entry may be evicted
+    /// or expired under budget pressure.
+    pub fn store_settled_failure(&mut self, key: String, submission: CommentSubmission) {
+        self.store_progress(key, submission, CommentSubmissionLifecycle::Settled);
+    }
+
+    fn store_progress(
+        &mut self,
+        key: String,
+        submission: CommentSubmission,
+        lifecycle: CommentSubmissionLifecycle,
+    ) {
         let bytes = Self::estimate_bytes(&submission);
-        if let Some(entry) = self.entries.get_mut(&key) {
-            self.bytes = self.bytes.saturating_sub(entry.bytes);
-            entry.submission = submission;
-            entry.bytes = bytes;
-            entry.in_flight = false;
-            self.bytes = self.bytes.saturating_add(bytes);
-        } else if bytes <= self.max_bytes && self.entries.len() < self.max_entries {
-            self.bytes = self.bytes.saturating_add(bytes);
-            self.entries.insert(
-                key,
-                RegisteredSubmission {
-                    submission,
-                    bytes,
-                    inserted_at: Instant::now(),
-                    in_flight: false,
-                },
-            );
+        if let Some(entry) = self.entries.get(&key) {
+            let old_bytes = entry.bytes;
+            if bytes <= self.max_bytes {
+                let growth = bytes.saturating_sub(old_bytes);
+                if growth > 0 {
+                    self.make_room(growth, Some(&key));
+                }
+                let fits =
+                    self.bytes.saturating_sub(old_bytes).saturating_add(bytes) <= self.max_bytes;
+                if fits {
+                    let entry = self.entries.get_mut(&key).expect("existing entry");
+                    self.bytes = self.bytes.saturating_sub(old_bytes);
+                    entry.submission = submission;
+                    entry.bytes = bytes;
+                    entry.lifecycle = lifecycle;
+                    self.bytes = self.bytes.saturating_add(bytes);
+                    return;
+                }
+            }
+            // The updated progress cannot fit without evicting protected
+            // intents or exceeding the byte budget. Keep the previous
+            // idempotent submission snapshot and still record its lifecycle.
+            if let Some(entry) = self.entries.get_mut(&key) {
+                entry.lifecycle = lifecycle;
+            }
+            self.rejected = self.rejected.saturating_add(1);
+            return;
         }
+        if bytes > self.max_bytes {
+            self.rejected = self.rejected.saturating_add(1);
+            return;
+        }
+        self.make_room(bytes, None);
+        if self.entries.len() >= self.max_entries
+            || self.bytes.saturating_add(bytes) > self.max_bytes
+        {
+            self.rejected = self.rejected.saturating_add(1);
+            return;
+        }
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.entries.insert(
+            key,
+            RegisteredSubmission {
+                submission,
+                bytes,
+                inserted_at: Instant::now(),
+                lifecycle,
+            },
+        );
+    }
+
+    pub fn lifecycle(&self, key: &str) -> Option<CommentSubmissionLifecycle> {
+        self.entries.get(key).map(|entry| entry.lifecycle)
     }
 
     /// Remove a completed or permanently rejected intent.
@@ -206,25 +271,29 @@ impl CommentSubmissionRegistry {
     }
 
     pub fn may_evict(&self, key: &str) -> bool {
-        self.entries.get(key).is_some_and(|entry| !entry.in_flight)
+        self.entries
+            .get(key)
+            .is_some_and(|entry| entry.lifecycle == CommentSubmissionLifecycle::Settled)
     }
 
-    fn make_room(&mut self, needed: usize, now: Instant) {
+    fn make_room(&mut self, needed: usize, protected_key: Option<&str>) {
         while self.entries.len() >= self.max_entries
             || self.bytes.saturating_add(needed) > self.max_bytes
         {
-            if !self.evict_oldest() {
+            if !self.evict_oldest(protected_key) {
                 break;
             }
         }
-        let _ = now;
     }
 
-    fn evict_oldest(&mut self) -> bool {
+    fn evict_oldest(&mut self, protected_key: Option<&str>) -> bool {
         let oldest = self
             .entries
             .iter()
-            .filter(|(_, entry)| !entry.in_flight)
+            .filter(|(key, entry)| {
+                entry.lifecycle == CommentSubmissionLifecycle::Settled
+                    && protected_key.is_none_or(|protected| protected != key.as_str())
+            })
             .min_by_key(|(_, entry)| entry.inserted_at)
             .map(|(key, _)| key.clone());
         let Some(key) = oldest else {
@@ -245,7 +314,8 @@ impl CommentSubmissionRegistry {
             .entries
             .iter()
             .filter(|(_, entry)| {
-                !entry.in_flight && now.duration_since(entry.inserted_at) >= retention
+                entry.lifecycle == CommentSubmissionLifecycle::Settled
+                    && now.duration_since(entry.inserted_at) >= retention
             })
             .map(|(key, _)| key.clone())
             .collect();
@@ -265,7 +335,12 @@ impl CommentSubmissionRegistry {
             in_flight: self
                 .entries
                 .values()
-                .filter(|entry| entry.in_flight)
+                .filter(|entry| entry.lifecycle == CommentSubmissionLifecycle::InFlight)
+                .count(),
+            outcome_unknown: self
+                .entries
+                .values()
+                .filter(|entry| entry.lifecycle == CommentSubmissionLifecycle::OutcomeUnknown)
                 .count(),
             max_entries: self.max_entries,
             max_bytes: self.max_bytes,
