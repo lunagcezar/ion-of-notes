@@ -362,6 +362,9 @@ struct Runtime {
     /// Last durable workspace snapshot accepted by the clustered store, used
     /// to compute page-level structural diffs via copy-on-write handles.
     persisted_workspace: std::sync::Mutex<Option<crate::model::Workspace>>,
+    /// Copy-on-write workspace baseline used to advance every changed page's
+    /// edit revision at the shared mutation boundary (spec 0796).
+    edit_revision_baseline: std::sync::Mutex<crate::model::Workspace>,
     /// Authoritative workspace/collaboration revisions matched to the last
     /// coherent shared projection load or successful fenced write (spec 511).
     cluster_projection: std::sync::Mutex<Option<crate::store::ClusterRevisions>>,
@@ -897,6 +900,7 @@ impl WorkspaceServer {
         let owner = collab.owner_id();
         let workspace_id = workspace.settings.id.clone();
         let persisted_workspace = workspace.clone();
+        let edit_revision_baseline = workspace.clone();
         let requires_auth = auth_store.requires_auth();
         let connections = if requires_auth {
             Vec::new()
@@ -930,6 +934,7 @@ impl WorkspaceServer {
                 cluster_mutation: std::sync::Mutex::new(None),
                 cluster_write: std::sync::Mutex::new(None),
                 persisted_workspace: std::sync::Mutex::new(Some(persisted_workspace)),
+                edit_revision_baseline: std::sync::Mutex::new(edit_revision_baseline),
                 cluster_projection: std::sync::Mutex::new(None),
                 cluster_page_markers: std::sync::Mutex::new(None),
                 cluster_recovery_required: std::sync::atomic::AtomicBool::new(false),
@@ -1983,6 +1988,28 @@ impl WorkspaceServer {
         result
     }
 
+    /// Advance the edit token of every existing page whose content changed
+    /// since the last committed mutation boundary (spec 0796). Copy-on-write
+    /// page handles make unchanged pages cheap to detect.
+    fn bump_changed_page_revisions(&mut self) {
+        let baseline = self.runtime.edit_revision_baseline.lock_or_log().clone();
+        let changes = baseline.changes_since(&self.workspace);
+        for id in changes.changed_pages {
+            let Some(old_revision) = baseline.page(&id).map(|page| page.edit_revision) else {
+                continue;
+            };
+            if let Some(page) = self.workspace.page_mut(&id)
+                && page.edit_revision == old_revision
+            {
+                page.edit_revision = old_revision.saturating_add(1);
+            }
+        }
+    }
+
+    fn remember_edit_revision_baseline(&self) {
+        *self.runtime.edit_revision_baseline.lock_or_log() = self.workspace.clone();
+    }
+
     fn commit_with_persistence(
         &mut self,
         op: ChangeOp,
@@ -1991,6 +2018,7 @@ impl WorkspaceServer {
         scope: crate::cluster::ClusterWriteScope,
     ) -> std::io::Result<()> {
         self.ensure_persistence_write_admitted()?;
+        self.bump_changed_page_revisions();
         self.workspace.bump_version();
         let actor = self.current_actor();
         let full_snapshot = matches!(op, ChangeOp::Replace);
@@ -2079,6 +2107,7 @@ impl WorkspaceServer {
             self.crdt.apply_reseed_plan(plan);
         }
         self.publish_or_defer_change(change, checkpoint_notices);
+        self.remember_edit_revision_baseline();
         Ok(())
     }
 
@@ -2154,6 +2183,14 @@ impl WorkspaceServer {
         if let Some(previous) = &previous
             && let Some(current) = self.workspace.page(page_id).cloned()
         {
+            let mut comparable = current.clone();
+            comparable.edit_revision = previous.edit_revision;
+            if comparable != *previous
+                && let Some(slot) = self.workspace.page_mut(page_id)
+            {
+                slot.edit_revision = previous.edit_revision.saturating_add(1);
+            }
+            let current = self.workspace.page(page_id).cloned().unwrap_or(current);
             crate::model::rebase_comments_between_pages(
                 &mut self.workspace.comments,
                 previous,
@@ -2198,6 +2235,7 @@ impl WorkspaceServer {
             self.crdt.reset_page(page_id);
             return Err(error.to_string());
         }
+        self.remember_edit_revision_baseline();
         let outcome = if let Some(prepared) = checkpoint {
             let generation = prepared.generation;
             let update = prepared.update.clone();

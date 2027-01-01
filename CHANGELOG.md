@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0796. Advance page edit revisions centrally for all write paths and reject stale PATCHes after CRDT/lifecycle/replacement changes (R31-02).
+
 - Spec 0795. Serialize pending structural snapshots and block queued dependent writes after a rejected snapshot (R31-01).
 
 - Spec 0794. Add R30 review disposition ledger, ADR-031 amendment, study-guide section and honest residual verification record.

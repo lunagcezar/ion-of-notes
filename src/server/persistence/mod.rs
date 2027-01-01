@@ -339,6 +339,7 @@ impl WorkspaceServer {
 
     pub(super) fn remember_persisted_workspace(&self) {
         *self.runtime.persisted_workspace.lock_or_log() = Some(self.workspace.clone());
+        *self.runtime.edit_revision_baseline.lock_or_log() = self.workspace.clone();
     }
 
     pub(super) fn persist_cluster_crdt_document_fenced(

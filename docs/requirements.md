@@ -1560,3 +1560,4 @@ versions from the same read transaction.
 - Spec 793. Verify R30 regressions against external PostgreSQL/Redis and a real Restic repository, updating cross-node edit-token flow (R30 external validation).
 - Spec 794. Record the complete R30 disposition, residual external checks, ADR-031 amendment and study-guide R30 section (R30 traceability).
 - Spec 795. Allow only one structural snapshot awaiting durable confirmation and reject queued dependent writes/collaboration after a structural snapshot failure until baseline recovery (R31-01).
+- Spec 796. Centralize page edit-revision advancement across CRDT, structural, block/property, import and full-replacement write paths so stale PATCH copies are rejected everywhere (R31-02).

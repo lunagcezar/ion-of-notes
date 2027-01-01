@@ -560,3 +560,121 @@ fn parametrized_operation_failure_matrix_preserves_single_effect() {
         }
     }
 }
+
+#[test]
+fn stale_page_patch_is_rejected_after_crdt_trash_and_full_replace() {
+    use ion_of_notes::store::SnapshotStore;
+    use ion_of_notes::store::sqlite::SqliteStore;
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, ReadTxn, StateVector, Text, Transact, Update};
+
+    fn open(db: &std::path::Path) -> WorkspaceServer {
+        let store = SqliteStore::open(db).expect("store");
+        let workspace = store.load_workspace().unwrap().unwrap();
+        let collab = store.load_collab().unwrap().unwrap();
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server
+    }
+
+    for scenario in ["crdt", "trash", "replace"] {
+        let directory = common::temp_dir(&format!("stale-after-{scenario}"));
+        let db = directory.join("shared.sqlite");
+        let mut initial = Workspace::seed(&format!("stale mutation {scenario}"));
+        initial.ensure_data_sources();
+        initial.ensure_views();
+        initial.sync_revision_digest();
+        let collab = CollabState::new();
+        SqliteStore::open(&db)
+            .expect("seed store")
+            .persist_snapshots(&initial, &collab)
+            .expect("seed");
+        let mut server = open(&db);
+        let stale = server.workspace.page("p-home").unwrap().clone();
+        match scenario {
+            "crdt" => {
+                let block_id = stale.blocks[0].id.clone();
+                let (initial_update, _) = server.crdt_sync("p-home", None).unwrap();
+                let doc = Doc::new();
+                let text_ref = doc.get_or_insert_text(format!("block:{block_id}"));
+                doc.transact_mut()
+                    .apply_update(Update::decode_v1(&initial_update).unwrap())
+                    .unwrap();
+                let update = {
+                    let mut txn = doc.transact_mut();
+                    text_ref.insert(&mut txn, 0, "PEER ");
+                    txn.encode_diff_v1(&StateVector::default())
+                };
+                server
+                    .apply_crdt_update("p-home", &update, "m-owner")
+                    .expect("CRDT update");
+            }
+            "trash" => {
+                let response = server.handle(&v2(Method::Post, "/api/v2/pages/p-home/trash", None));
+                assert_eq!(response.status, 200, "{}", response.body);
+            }
+            "replace" => {
+                let mut peer = server.workspace.clone();
+                peer.page_mut("p-home").unwrap().title = "peer".into();
+                let response = server.handle(&v2(
+                    Method::Put,
+                    "/api/v2/workspace",
+                    Some(serde_json::to_string(&peer).unwrap()),
+                ));
+                assert_eq!(response.status, 200, "{}", response.body);
+            }
+            _ => unreachable!(),
+        }
+        let mut stale_edit = stale.clone();
+        stale_edit.favorite = !stale_edit.favorite;
+        if scenario == "trash" {
+            stale_edit.title = "stale title overwrite".into();
+        }
+        let rejected = server.handle(&v2(
+            Method::Patch,
+            "/api/v2/pages/p-home",
+            Some(serde_json::to_string(&stale_edit).unwrap()),
+        ));
+        assert_eq!(
+            rejected.status, 400,
+            "stale PATCH must be rejected after {scenario}: {}",
+            rejected.body
+        );
+        drop(server);
+        let persisted = SqliteStore::open(&db)
+            .expect("reopen")
+            .load_workspace()
+            .unwrap()
+            .unwrap();
+        let page = persisted.page("p-home").unwrap();
+        match scenario {
+            "crdt" => {
+                assert!(
+                    page.blocks
+                        .iter()
+                        .any(|block| block.text.starts_with("PEER ")),
+                    "CRDT-confirmed text must survive stale PATCH"
+                );
+                assert_eq!(
+                    page.favorite, stale.favorite,
+                    "rejected stale favorite change must not apply"
+                );
+            }
+            "trash" => {
+                assert!(page.trashed, "trash state must survive stale PATCH");
+                assert_eq!(page.title, stale.title);
+            }
+            "replace" => {
+                assert_eq!(page.title, "peer");
+                assert_eq!(page.favorite, stale.favorite);
+            }
+            _ => unreachable!(),
+        }
+        assert_eq!(
+            persisted.compute_revision_digest(),
+            persisted.revision_digest
+        );
+        let _ = std::fs::remove_dir_all(directory);
+    }
+}

@@ -57,6 +57,7 @@ pub(crate) struct AsyncPersist {
     pub(super) failures: Arc<AtomicU64>,
     pub(super) failed: Arc<AtomicBool>,
     pub(super) queued: Arc<AtomicUsize>,
+    #[cfg_attr(not(any(feature = "desktop", feature = "android")), allow(dead_code))]
     pub(super) pending_snapshots: Arc<AtomicUsize>,
     handle: Option<thread::JoinHandle<()>>,
 }
