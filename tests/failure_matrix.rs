@@ -114,3 +114,72 @@ fn confirmation_reconciliation_keeps_peer_page_creation_and_local_duplicate() {
     assert_eq!(merged.version, confirmed.version);
     assert_eq!(merged.revision_digest, confirmed.revision_digest);
 }
+
+#[test]
+fn three_way_confirmation_merges_independent_same_page_changes() {
+    use ion_of_notes::model::{
+        Block, BlockKind, ReconciliationResult, RichText, reconcile_workspace_confirmation,
+        reconcile_workspace_confirmation_result,
+    };
+
+    let mut base = Workspace::seed("three way");
+    base.bump_version();
+    let mut local = base.clone();
+    let page = local.page_mut("p-home").unwrap();
+    page.favorite = !page.favorite;
+    page.blocks.push(Block::new(
+        "local-block",
+        BlockKind::Paragraph,
+        "local addition",
+    ));
+    let mut confirmed = base.clone();
+    confirmed.page_mut("p-home").unwrap().title = "Peer confirmed".into();
+    confirmed
+        .page_mut("p-home")
+        .unwrap()
+        .blocks
+        .iter_mut()
+        .find(|block| block.id == "h2")
+        .unwrap()
+        .text = "Peer overview".into();
+    confirmed.page_mut("p-home").unwrap().blocks[1].rich_text =
+        vec![RichText::text("Peer overview")];
+    confirmed.bump_version();
+    let result = reconcile_workspace_confirmation_result(&base, &local, &confirmed);
+    assert!(matches!(result, ReconciliationResult::Merged(_)));
+    let merged = reconcile_workspace_confirmation(&base, &local, &confirmed);
+    let page = merged.page("p-home").unwrap();
+    assert_eq!(page.title, "Peer confirmed");
+    assert!(!page.favorite);
+    assert!(
+        page.blocks
+            .iter()
+            .any(|block| block.id == "local-block" && block.text == "local addition")
+    );
+    assert!(
+        page.blocks
+            .iter()
+            .any(|block| block.id == "h2" && block.text == "Peer overview")
+    );
+    assert_eq!(merged.version, confirmed.version);
+    assert_eq!(merged.revision_digest, confirmed.revision_digest);
+
+    let mut local_conflict = base.clone();
+    local_conflict.page_mut("p-home").unwrap().title = "Local title".into();
+    let mut confirmed_conflict = base.clone();
+    confirmed_conflict.page_mut("p-home").unwrap().title = "Remote title".into();
+    let result =
+        reconcile_workspace_confirmation_result(&base, &local_conflict, &confirmed_conflict);
+    match result {
+        ReconciliationResult::Conflict { draft, conflicts } => {
+            assert_eq!(draft.page("p-home").unwrap().title, "Local title");
+            assert!(
+                conflicts.iter().any(|conflict| {
+                    conflict.resource == "page.p-home" && conflict.field == "title"
+                }),
+                "{conflicts:?}"
+            );
+        }
+        ReconciliationResult::Merged(_) => panic!("same-field divergence must report conflict"),
+    }
+}

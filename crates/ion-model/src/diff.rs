@@ -160,99 +160,559 @@ impl Workspace {
     }
 }
 
+/// One field or entity where local and confirmed edits changed differently.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceConflict {
+    pub resource: String,
+    pub field: String,
+}
+
+/// Result of a three-way confirmation reconciliation (spec 0777).
+#[derive(Debug, Clone)]
+pub enum ReconciliationResult {
+    Merged(Workspace),
+    Conflict {
+        draft: Workspace,
+        conflicts: Vec<WorkspaceConflict>,
+    },
+}
+
+fn merge_value<T: Clone + PartialEq>(
+    base: &T,
+    local: &T,
+    confirmed: &T,
+    resource: &str,
+    field: &str,
+    conflicts: &mut Vec<WorkspaceConflict>,
+) -> T {
+    if local == base {
+        confirmed.clone()
+    } else if confirmed == base || local == confirmed {
+        local.clone()
+    } else {
+        conflicts.push(WorkspaceConflict {
+            resource: resource.to_string(),
+            field: field.to_string(),
+        });
+        local.clone()
+    }
+}
+
+fn merge_by_id<T: Clone + PartialEq>(
+    base: &[T],
+    local: &[T],
+    confirmed: &[T],
+    id: impl Fn(&T) -> String,
+    resource: &str,
+    conflicts: &mut Vec<WorkspaceConflict>,
+) -> Vec<T> {
+    let base_map: HashMap<String, &T> = base.iter().map(|item| (id(item), item)).collect();
+    let local_map: HashMap<String, &T> = local.iter().map(|item| (id(item), item)).collect();
+    let confirmed_map: HashMap<String, &T> =
+        confirmed.iter().map(|item| (id(item), item)).collect();
+    let base_order: Vec<String> = base.iter().map(&id).collect();
+    let local_order: Vec<String> = local.iter().map(&id).collect();
+    let reordered = base_order != local_order;
+    let mut order = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if reordered {
+        for key in &local_order {
+            if seen.insert(key.clone()) {
+                order.push(key.clone());
+            }
+        }
+    }
+    for key in base_order
+        .iter()
+        .chain(local_order.iter())
+        .chain(confirmed.iter().map(&id).collect::<Vec<_>>().iter())
+    {
+        if seen.insert(key.clone()) {
+            order.push(key.clone());
+        }
+    }
+    let mut result = Vec::new();
+    for key in order {
+        let item = match (
+            base_map.get(&key),
+            local_map.get(&key),
+            confirmed_map.get(&key),
+        ) {
+            (Some(b), Some(l), Some(r)) => Some(merge_value(*b, *l, *r, resource, &key, conflicts)),
+            (Some(b), Some(l), None) => {
+                if *l == *b {
+                    None
+                } else {
+                    conflicts.push(WorkspaceConflict {
+                        resource: resource.to_string(),
+                        field: format!("{key}:deleted"),
+                    });
+                    Some((*l).clone())
+                }
+            }
+            (Some(b), None, Some(r)) => {
+                if *r == *b {
+                    None
+                } else {
+                    conflicts.push(WorkspaceConflict {
+                        resource: resource.to_string(),
+                        field: format!("{key}:deleted"),
+                    });
+                    Some((*r).clone())
+                }
+            }
+            (None, Some(l), Some(r)) if *l == *r => Some((*l).clone()),
+            (None, Some(l), Some(_)) => {
+                conflicts.push(WorkspaceConflict {
+                    resource: resource.to_string(),
+                    field: key.clone(),
+                });
+                Some((*l).clone())
+            }
+            (None, Some(l), None) => Some((*l).clone()),
+            (None, None, Some(r)) => Some((*r).clone()),
+            (Some(b), None, None) => {
+                let _ = b;
+                None
+            }
+            (None, None, None) => None,
+        };
+        if let Some(item) = item {
+            result.push(item);
+        }
+    }
+    result
+}
+
+fn merge_map<T: Clone + PartialEq>(
+    base: &std::collections::BTreeMap<String, T>,
+    local: &std::collections::BTreeMap<String, T>,
+    confirmed: &std::collections::BTreeMap<String, T>,
+    resource: &str,
+    field: &str,
+    conflicts: &mut Vec<WorkspaceConflict>,
+) -> std::collections::BTreeMap<String, T> {
+    let mut result = std::collections::BTreeMap::new();
+    let mut keys: Vec<&String> = base
+        .keys()
+        .chain(local.keys())
+        .chain(confirmed.keys())
+        .collect();
+    keys.sort();
+    keys.dedup();
+    for key in keys {
+        match (base.get(key), local.get(key), confirmed.get(key)) {
+            (Some(b), Some(l), Some(c)) => {
+                result.insert(
+                    key.clone(),
+                    merge_value(b, l, c, resource, &format!("{field}.{key}"), conflicts),
+                );
+            }
+            (Some(_), Some(l), None) => {
+                conflicts.push(WorkspaceConflict {
+                    resource: resource.to_string(),
+                    field: format!("{field}.{key}:deleted"),
+                });
+                result.insert(key.clone(), l.clone());
+            }
+            (Some(_), None, Some(c)) => {
+                conflicts.push(WorkspaceConflict {
+                    resource: resource.to_string(),
+                    field: format!("{field}.{key}:deleted"),
+                });
+                result.insert(key.clone(), c.clone());
+            }
+            (None, Some(l), Some(c)) if l == c => {
+                result.insert(key.clone(), l.clone());
+            }
+            (None, Some(l), Some(_)) => {
+                conflicts.push(WorkspaceConflict {
+                    resource: resource.to_string(),
+                    field: format!("{field}.{key}"),
+                });
+                result.insert(key.clone(), l.clone());
+            }
+            (None, Some(l), None) => {
+                result.insert(key.clone(), l.clone());
+            }
+            (None, None, Some(c)) => {
+                result.insert(key.clone(), c.clone());
+            }
+            _ => {}
+        }
+    }
+    result
+}
+
+fn merge_blocks(
+    base: &[super::Block],
+    local: &[super::Block],
+    confirmed: &[super::Block],
+    resource: &str,
+    conflicts: &mut Vec<WorkspaceConflict>,
+) -> Vec<super::Block> {
+    let base_map: HashMap<&str, &super::Block> = base
+        .iter()
+        .map(|block| (block.id.as_str(), block))
+        .collect();
+    let local_map: HashMap<&str, &super::Block> = local
+        .iter()
+        .map(|block| (block.id.as_str(), block))
+        .collect();
+    let confirmed_map: HashMap<&str, &super::Block> = confirmed
+        .iter()
+        .map(|block| (block.id.as_str(), block))
+        .collect();
+    let mut order: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let base_order: Vec<&str> = base.iter().map(|block| block.id.as_str()).collect();
+    let local_order: Vec<&str> = local.iter().map(|block| block.id.as_str()).collect();
+    if base_order != local_order {
+        for id in &local_order {
+            if seen.insert((*id).to_string()) {
+                order.push((*id).to_string());
+            }
+        }
+    }
+    for id in base_order.iter().chain(local_order.iter()).chain(
+        confirmed
+            .iter()
+            .map(|block| block.id.as_str())
+            .collect::<Vec<_>>()
+            .iter(),
+    ) {
+        if seen.insert((*id).to_string()) {
+            order.push((*id).to_string());
+        }
+    }
+    let mut result = Vec::new();
+    for id in order {
+        let key = id.as_str();
+        let merged = match (
+            base_map.get(key),
+            local_map.get(key),
+            confirmed_map.get(key),
+        ) {
+            (Some(b), Some(l), Some(c)) => {
+                if *l == *b {
+                    Some((*c).clone())
+                } else if *c == *b || l == c {
+                    Some((*l).clone())
+                } else {
+                    conflicts.push(WorkspaceConflict {
+                        resource: resource.to_string(),
+                        field: format!("block.{key}"),
+                    });
+                    Some((*l).clone())
+                }
+            }
+            (Some(b), Some(l), None) => {
+                if *l == *b {
+                    None
+                } else {
+                    conflicts.push(WorkspaceConflict {
+                        resource: resource.to_string(),
+                        field: format!("block.{key}:deleted"),
+                    });
+                    Some((*l).clone())
+                }
+            }
+            (Some(b), None, Some(c)) => {
+                if *c == *b {
+                    None
+                } else {
+                    conflicts.push(WorkspaceConflict {
+                        resource: resource.to_string(),
+                        field: format!("block.{key}:deleted"),
+                    });
+                    Some((*c).clone())
+                }
+            }
+            (None, Some(l), Some(c)) if l == c => Some((*l).clone()),
+            (None, Some(l), Some(_)) => {
+                conflicts.push(WorkspaceConflict {
+                    resource: resource.to_string(),
+                    field: format!("block.{key}"),
+                });
+                Some((*l).clone())
+            }
+            (None, Some(l), None) => Some((*l).clone()),
+            (None, None, Some(c)) => Some((*c).clone()),
+            _ => None,
+        };
+        if let Some(block) = merged {
+            result.push(block);
+        }
+    }
+    result
+}
+
+fn merge_page(
+    base: &Page,
+    local: &Page,
+    confirmed: &Page,
+    conflicts: &mut Vec<WorkspaceConflict>,
+) -> Page {
+    if local == base {
+        return confirmed.clone();
+    }
+    if confirmed == base || local == confirmed {
+        return local.clone();
+    }
+    let resource = format!("page.{}", base.id);
+    let mut merged = base.clone();
+    macro_rules! merge_field {
+        ($field:ident) => {
+            merged.$field = merge_value(
+                &base.$field,
+                &local.$field,
+                &confirmed.$field,
+                &resource,
+                stringify!($field),
+                conflicts,
+            );
+        };
+    }
+    merge_field!(title);
+    merge_field!(icon);
+    merge_field!(parent);
+    merge_field!(favorite);
+    merge_field!(locked);
+    merge_field!(available_offline);
+    merge_field!(show_toc);
+    merge_field!(appearance);
+    merge_field!(discussions);
+    merge_field!(inline_comments);
+    merge_field!(archived);
+    merge_field!(trashed);
+    merge_field!(cover);
+    merge_field!(cover_design);
+    merge_field!(cover_focus);
+    merge_field!(data_source_id);
+    merge_field!(created_by);
+    merge_field!(updated_at);
+    merged.comments = merge_by_id(
+        &base.comments,
+        &local.comments,
+        &confirmed.comments,
+        |comment| comment.id.clone(),
+        &resource,
+        conflicts,
+    );
+    merged.blocks = merge_blocks(
+        &base.blocks,
+        &local.blocks,
+        &confirmed.blocks,
+        &resource,
+        conflicts,
+    );
+    merged.rows = merge_by_id(
+        &base.rows,
+        &local.rows,
+        &confirmed.rows,
+        |row| row.id.clone(),
+        &resource,
+        conflicts,
+    );
+    merged.properties = merge_map(
+        &base.properties,
+        &local.properties,
+        &confirmed.properties,
+        &resource,
+        "properties",
+        conflicts,
+    );
+    merged
+}
+
+fn merge_page_list(
+    base: &[Page],
+    local: &[Page],
+    confirmed: &[Page],
+    conflicts: &mut Vec<WorkspaceConflict>,
+) -> Vec<Page> {
+    let base_map: HashMap<&str, &Page> = base.iter().map(|page| (page.id.as_str(), page)).collect();
+    let local_map: HashMap<&str, &Page> =
+        local.iter().map(|page| (page.id.as_str(), page)).collect();
+    let confirmed_map: HashMap<&str, &Page> = confirmed
+        .iter()
+        .map(|page| (page.id.as_str(), page))
+        .collect();
+    let base_order: Vec<&str> = base.iter().map(|page| page.id.as_str()).collect();
+    let local_order: Vec<&str> = local.iter().map(|page| page.id.as_str()).collect();
+    let mut order: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if base_order != local_order {
+        for id in &local_order {
+            if seen.insert((*id).to_string()) {
+                order.push((*id).to_string());
+            }
+        }
+    }
+    for id in base_order.iter().chain(local_order.iter()).chain(
+        confirmed
+            .iter()
+            .map(|page| page.id.as_str())
+            .collect::<Vec<_>>()
+            .iter(),
+    ) {
+        if seen.insert((*id).to_string()) {
+            order.push((*id).to_string());
+        }
+    }
+    let mut result = Vec::new();
+    for id in order {
+        let key = id.as_str();
+        let page = match (
+            base_map.get(key),
+            local_map.get(key),
+            confirmed_map.get(key),
+        ) {
+            (Some(b), Some(l), Some(c)) => Some(merge_page(b, l, c, conflicts)),
+            (Some(b), Some(l), None) => {
+                if *l == *b {
+                    None
+                } else {
+                    conflicts.push(WorkspaceConflict {
+                        resource: format!("page.{key}"),
+                        field: "deleted".to_string(),
+                    });
+                    Some((*l).clone())
+                }
+            }
+            (Some(b), None, Some(c)) => {
+                if *c == *b {
+                    None
+                } else {
+                    conflicts.push(WorkspaceConflict {
+                        resource: format!("page.{key}"),
+                        field: "deleted".to_string(),
+                    });
+                    Some((*c).clone())
+                }
+            }
+            (None, Some(l), Some(c)) if l == c => Some((*l).clone()),
+            (None, Some(l), Some(_)) => {
+                conflicts.push(WorkspaceConflict {
+                    resource: format!("page.{key}"),
+                    field: "created".to_string(),
+                });
+                Some((*l).clone())
+            }
+            (None, Some(l), None) => Some((*l).clone()),
+            (None, None, Some(c)) => Some((*c).clone()),
+            _ => None,
+        };
+        if let Some(page) = page {
+            result.push(page);
+        }
+    }
+    result
+}
+
+/// Reconcile one authoritative server confirmation with local pending edits
+/// using three-way merge rules and report any true same-field conflicts.
+pub fn reconcile_workspace_confirmation_result(
+    base: &Workspace,
+    local: &Workspace,
+    confirmed: &Workspace,
+) -> ReconciliationResult {
+    let mut conflicts = Vec::new();
+    let mut result = confirmed.clone();
+    result.replace_pages(merge_page_list(
+        &base.pages,
+        &local.pages,
+        &confirmed.pages,
+        &mut conflicts,
+    ));
+    result.name = merge_value(
+        &base.name,
+        &local.name,
+        &confirmed.name,
+        "workspace",
+        "name",
+        &mut conflicts,
+    );
+    result.settings = merge_value(
+        &base.settings,
+        &local.settings,
+        &confirmed.settings,
+        "workspace",
+        "settings",
+        &mut conflicts,
+    );
+    result.comments = merge_by_id(
+        &base.comments,
+        &local.comments,
+        &confirmed.comments,
+        |comment| comment.id.clone(),
+        "workspace.comments",
+        &mut conflicts,
+    );
+    result.databases = merge_by_id(
+        &base.databases,
+        &local.databases,
+        &confirmed.databases,
+        |database| database.id.clone(),
+        "workspace.databases",
+        &mut conflicts,
+    );
+    result.data_sources = merge_by_id(
+        &base.data_sources,
+        &local.data_sources,
+        &confirmed.data_sources,
+        |source| source.id.clone(),
+        "workspace.data_sources",
+        &mut conflicts,
+    );
+    result.views = merge_by_id(
+        &base.views,
+        &local.views,
+        &confirmed.views,
+        |view| view.id.clone(),
+        "workspace.views",
+        &mut conflicts,
+    );
+    result.file_uploads = merge_by_id(
+        &base.file_uploads,
+        &local.file_uploads,
+        &confirmed.file_uploads,
+        |upload| upload.id.clone(),
+        "workspace.file_uploads",
+        &mut conflicts,
+    );
+    result.assets = merge_by_id(
+        &base.assets,
+        &local.assets,
+        &confirmed.assets,
+        |asset| asset.id.clone(),
+        "workspace.assets",
+        &mut conflicts,
+    );
+    result.version = confirmed.version;
+    result.revision_digest = confirmed.revision_digest.clone();
+    if conflicts.is_empty() {
+        ReconciliationResult::Merged(result)
+    } else {
+        ReconciliationResult::Conflict {
+            draft: result,
+            conflicts,
+        }
+    }
+}
+
 /// Reconcile one authoritative server confirmation with local pending edits.
 ///
-/// `base` is the last confirmed local state before the mutation (after the
-/// mutation's own page write is applied), `local` is the active editor state
-/// and `confirmed` is the server workspace at the new revision. Pages and
-/// workspace collections that the user did not touch adopt the confirmed
-/// server state; pending local differences are replayed on top. The returned
-/// workspace carries the confirmed revision/digest so a following save has a
-/// coherent source base (specs 0761 and 0765).
+/// Three-way merging preserves independent local and remote changes on the
+/// same page/entity. True same-field conflicts keep the local draft and are
+/// reported by [`reconcile_workspace_confirmation_result`] (spec 0777).
 pub fn reconcile_workspace_confirmation(
     base: &Workspace,
     local: &Workspace,
     confirmed: &Workspace,
 ) -> Workspace {
-    let base_pages: std::collections::HashMap<&str, &Page> = base
-        .pages
-        .iter()
-        .map(|page| (page.id.as_str(), page))
-        .collect();
-    let local_pages: std::collections::HashMap<&str, &Page> = local
-        .pages
-        .iter()
-        .map(|page| (page.id.as_str(), page))
-        .collect();
-    let mut pending: std::collections::BTreeMap<String, Page> = confirmed
-        .pages
-        .iter()
-        .cloned()
-        .map(|page| (page.id.clone(), page))
-        .collect();
-    for page in &local.pages {
-        let changed = base_pages
-            .get(page.id.as_str())
-            .is_none_or(|previous| *previous != page);
-        if changed {
-            pending.insert(page.id.clone(), page.clone());
-        }
+    match reconcile_workspace_confirmation_result(base, local, confirmed) {
+        ReconciliationResult::Merged(workspace) => workspace,
+        ReconciliationResult::Conflict { draft, .. } => draft,
     }
-    for page in &base.pages {
-        if !local_pages.contains_key(page.id.as_str()) {
-            pending.remove(&page.id);
-        }
-    }
-    let base_order: Vec<&str> = base.pages.iter().map(|page| page.id.as_str()).collect();
-    let local_order: Vec<&str> = local.pages.iter().map(|page| page.id.as_str()).collect();
-    let reordered = base_order != local_order;
-    let mut pages = Vec::with_capacity(pending.len());
-    if reordered {
-        for id in &local_order {
-            if let Some(page) = pending.remove(*id) {
-                pages.push(page);
-            }
-        }
-    }
-    for page in &confirmed.pages {
-        if let Some(page) = pending.remove(&page.id) {
-            pages.push(page);
-        }
-    }
-    for id in &local_order {
-        if let Some(page) = pending.remove(*id) {
-            pages.push(page);
-        }
-    }
-    pages.extend(pending.into_values());
-
-    let mut result = confirmed.clone();
-    result.replace_pages(pages);
-    if local.name != base.name {
-        result.name.clone_from(&local.name);
-    }
-    if local.settings != base.settings {
-        result.settings.clone_from(&local.settings);
-    }
-    if local.comments != base.comments {
-        result.comments.clone_from(&local.comments);
-    }
-    if local.databases != base.databases {
-        result.databases.clone_from(&local.databases);
-    }
-    if local.data_sources != base.data_sources {
-        result.data_sources.clone_from(&local.data_sources);
-    }
-    if local.views != base.views {
-        result.views.clone_from(&local.views);
-    }
-    if local.file_uploads != base.file_uploads {
-        result.file_uploads.clone_from(&local.file_uploads);
-    }
-    if local.assets != base.assets {
-        result.assets.clone_from(&local.assets);
-    }
-    result.version = confirmed.version;
-    result.revision_digest = confirmed.revision_digest.clone();
-    result
 }

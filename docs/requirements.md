@@ -1541,3 +1541,4 @@ versions from the same read transaction.
 - Spec 774. Exercise available operational Restic and PostgreSQL/Redis container validation and record unrun checks honestly.
 - Spec 775. Record the R29 disposition ledger, four durable guarantees and ion-storage re-evaluation through spec 0775 (R29 traceability).
 - Spec 776. Validate complete page-order permutations before mutating any collection so rejected reorders preserve pages, blocks, comments, index, revision and digest across later writes and restart (R30-01).
+- Spec 777. Reconcile authoritative confirmations with three-way page/field/block/entity merging and report same-field conflicts explicitly (R30-02).
