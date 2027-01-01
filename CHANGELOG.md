@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0831. Fix PostgreSQL/Tokio runtime-drop panic with deferred connection disposal and weak webhook worker ownership.
+
 - Spec 0830. Add shared editing/recovery cycle controller and wire conventional/E2EE editors to it.
 
 - Spec 0829. Persist and restore encrypted E2EE conflict drafts durably as private ciphertext with cleanup on resolution.

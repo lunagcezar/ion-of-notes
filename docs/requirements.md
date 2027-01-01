@@ -1595,3 +1595,4 @@ versions from the same read transaction.
 - Spec 828. Expose conventional conflict comparison and resolution actions to AccessKit/TalkBack and keyboard shortcuts, preserving drafts on cancel (R32-06 accessibility).
 - Spec 829. Persist unresolved E2EE conflict drafts as ciphertext-only private blobs, restore them after restart/suspension and delete them after explicit resolution (R32 E2EE durability).
 - Spec 830. Share one recovery/edit lifecycle controller across conventional and encrypted editors with absorbing conflict/recovery states and explicit resolution transitions (R32 lifecycle).
+- Spec 831. Fix synchronous PostgreSQL client drop inside Tokio runtime using deferred pool disposal and weak webhook server ownership, with reproducible regression coverage (R32-07).

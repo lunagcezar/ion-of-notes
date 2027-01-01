@@ -66,6 +66,7 @@ impl PostgresStore {
             },
             |client| !client.is_closed(),
         );
+        pool.defer_runtime_drops();
         {
             let mut client = pool.checkout()?;
             apply_postgres_migrations(&mut client)?;

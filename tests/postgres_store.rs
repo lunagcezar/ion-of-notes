@@ -277,3 +277,26 @@ fn postgres_obeys_structural_mutation_contract_when_configured() {
     };
     common::transactional::assert_structural_mutation_contract(&initial, open);
 }
+
+#[test]
+fn postgres_pool_drops_safely_inside_tokio_runtime() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    let store = PostgresStore::open(&url).expect("open");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .expect("tokio runtime");
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        runtime.block_on(async move {
+            drop(store);
+        });
+    }));
+    assert!(
+        result.is_ok(),
+        "dropping synchronous PostgreSQL connections inside a Tokio runtime must not panic"
+    );
+    runtime.shutdown_background();
+}

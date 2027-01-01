@@ -301,11 +301,15 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
         .unwrap_or(30)
         .max(1);
     let ttl_ms = interval.saturating_mul(3_000).max(60_000);
+    let weak = Arc::downgrade(&server);
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(interval));
         ticker.tick().await;
         loop {
             ticker.tick().await;
+            let Some(server) = weak.upgrade() else {
+                break;
+            };
             let shared = Arc::clone(&server);
             let prepared = tokio::task::spawn_blocking(move || {
                 let now = now_ms();
@@ -367,7 +371,10 @@ fn spawn_webhook_worker(server: Arc<Mutex<WorkspaceServer>>) {
             })
             .await
             .unwrap_or_default();
-            let shared = Arc::clone(&server);
+            let Some(server) = weak.upgrade() else {
+                break;
+            };
+            let shared = server;
             let _ = tokio::task::spawn_blocking(move || {
                 let active = match (cluster, lease) {
                     (Some(cluster), Some(lease)) => {

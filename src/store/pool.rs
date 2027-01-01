@@ -7,6 +7,7 @@
 
 use std::io;
 use std::ops::{Deref, DerefMut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,22 +20,23 @@ struct State<T> {
 }
 
 /// Bounded pool shared across threads.
-pub struct Pool<T> {
+pub struct Pool<T: Send + 'static> {
     state: Mutex<State<T>>,
     ready: Condvar,
     factory: Factory<T>,
     validator: Option<Validator<T>>,
     max: usize,
     timeout: Duration,
+    defer_runtime_drop: AtomicBool,
 }
 
 /// A checked-out value returned to the pool on drop.
-pub struct Pooled<'a, T> {
+pub struct Pooled<'a, T: Send + 'static> {
     pool: &'a Pool<T>,
     value: Option<T>,
 }
 
-impl<T> Pool<T> {
+impl<T: Send + 'static> Pool<T> {
     /// Build a pool with at most `max` live values and an acquire timeout.
     pub fn new<F>(max: usize, timeout: Duration, factory: F) -> Arc<Self>
     where
@@ -81,7 +83,28 @@ impl<T> Pool<T> {
             validator: Some(Box::new(validator)),
             max: max.max(1),
             timeout,
+            defer_runtime_drop: AtomicBool::new(false),
         })
+    }
+
+    /// Enable dropping pooled values on a dedicated standard thread when the
+    /// pool is released inside a Tokio runtime. Synchronous PostgreSQL clients
+    /// own an internal runtime whose drop blocks on that runtime and panics if
+    /// the Tokio runtime context is currently entered (spec 0831).
+    pub fn defer_runtime_drops(&self) {
+        self.defer_runtime_drop.store(true, Ordering::SeqCst);
+    }
+
+    fn dispose_value(&self, value: T) {
+        if self.defer_runtime_drop.load(Ordering::SeqCst)
+            && tokio::runtime::Handle::try_current().is_ok()
+        {
+            let _ = std::thread::Builder::new()
+                .name("ion-pool-drop".into())
+                .spawn(move || drop(value));
+        } else {
+            drop(value);
+        }
     }
 
     /// Check out an idle value without waiting or creating a new value.
@@ -102,6 +125,12 @@ impl<T> Pool<T> {
                 });
             }
             state.created = state.created.saturating_sub(1);
+            drop(state);
+            self.dispose_value(value);
+            state = self
+                .state
+                .lock()
+                .map_err(|_| io::Error::other("connection pool poisoned"))?;
         }
         Err(io::Error::new(
             io::ErrorKind::TimedOut,
@@ -146,6 +175,12 @@ impl<T> Pool<T> {
                     });
                 }
                 state.created = state.created.saturating_sub(1);
+                drop(state);
+                self.dispose_value(value);
+                state = self
+                    .state
+                    .lock()
+                    .map_err(|_| io::Error::other("connection pool poisoned"))?;
             }
             if state.created < self.max {
                 state.created += 1;
@@ -164,7 +199,7 @@ impl<T> Pool<T> {
                 return match (self.factory)(remaining) {
                     Ok(value) => {
                         if Instant::now() >= deadline {
-                            drop(value);
+                            self.dispose_value(value);
                             if let Ok(mut state) = self.state.lock() {
                                 state.created = state.created.saturating_sub(1);
                                 self.ready.notify_one();
@@ -220,26 +255,26 @@ impl<T> Pool<T> {
     }
 }
 
-impl<T: std::fmt::Debug> std::fmt::Debug for Pooled<'_, T> {
+impl<T: std::fmt::Debug + Send + 'static> std::fmt::Debug for Pooled<'_, T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.value.fmt(f)
     }
 }
 
-impl<T> Deref for Pooled<'_, T> {
+impl<T: Send + 'static> Deref for Pooled<'_, T> {
     type Target = T;
     fn deref(&self) -> &T {
         self.value.as_ref().expect("pooled value present")
     }
 }
 
-impl<T> DerefMut for Pooled<'_, T> {
+impl<T: Send + 'static> DerefMut for Pooled<'_, T> {
     fn deref_mut(&mut self) -> &mut T {
         self.value.as_mut().expect("pooled value present")
     }
 }
 
-impl<T> Drop for Pooled<'_, T> {
+impl<T: Send + 'static> Drop for Pooled<'_, T> {
     fn drop(&mut self) {
         if let Some(value) = self.value.take() {
             let valid = self
@@ -247,14 +282,30 @@ impl<T> Drop for Pooled<'_, T> {
                 .validator
                 .as_ref()
                 .is_none_or(|validate| validate(&value));
-            if let Ok(mut state) = self.pool.state.lock() {
-                if valid {
+            if valid {
+                if let Ok(mut state) = self.pool.state.lock() {
                     state.idle.push(value);
-                } else {
-                    state.created = state.created.saturating_sub(1);
+                    self.pool.ready.notify_one();
+                    return;
                 }
+            } else if let Ok(mut state) = self.pool.state.lock() {
+                state.created = state.created.saturating_sub(1);
                 self.pool.ready.notify_one();
             }
+            self.pool.dispose_value(value);
+        }
+    }
+}
+
+impl<T: Send + 'static> Drop for Pool<T> {
+    fn drop(&mut self) {
+        let values = self
+            .state
+            .lock()
+            .map(|mut state| std::mem::take(&mut state.idle))
+            .unwrap_or_default();
+        for value in values {
+            self.dispose_value(value);
         }
     }
 }
