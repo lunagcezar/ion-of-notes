@@ -74,7 +74,7 @@ mod widgets;
 mod workspace_operation;
 
 pub use ai_chat::{AiActionKind, AiApprovalMode};
-pub use app::IonOfNotesApp;
+pub use app::{EditorSaveState, IonOfNotesApp};
 pub use block_ops::{
     backspace_target, block_outside_viewport, drop_index, estimate_block_height, split_index,
 };

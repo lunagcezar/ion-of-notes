@@ -228,6 +228,12 @@ impl ConfirmationController {
     pub fn has_conflicts(&self) -> bool {
         !self.conflicts.is_empty()
     }
+
+    /// Clear the explicit conflict state after the user chooses how to resolve
+    /// it, allowing the now-explicit save to proceed (spec 0799).
+    pub fn clear_conflicts(&mut self) {
+        self.conflicts.clear();
+    }
 }
 
 fn merge_value<T: Clone + PartialEq>(

@@ -7631,3 +7631,85 @@ fn comment_submission_registry_protects_unknown_outcomes_and_accounts_budget() {
         .expect("over-budget progress keeps the prior idempotent submission");
     assert_eq!(preserved.operation_id, first.operation_id);
 }
+
+#[test]
+fn workspace_conflicts_suspend_autosave_until_explicit_resolution() {
+    use egui::{Event, Key, Modifiers};
+    use ion_of_notes::app::DesktopApi;
+
+    for keep in ["local", "remote"] {
+        let mut base = Workspace::seed(&format!("conflict autosave {keep}"));
+        base.settings.landing_page = Some("p-home".into());
+        base.page_mut("p-home").unwrap().title = "Conflict home".into();
+        let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+            base.clone(),
+        ))));
+        let (_, mut render, app) =
+            desktop_test_frame(base.clone(), egui::vec2(1320.0, 930.0), None, client, false);
+        render(vec![]);
+        let initial = render(vec![]);
+        click_preview(&mut render, preview_page_title(&initial, "Conflict home"));
+        let _ = render(vec![
+            Event::Key {
+                key: Key::End,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            },
+            Event::Text(" local draft".into()),
+        ]);
+        let mut confirmed = base.clone();
+        confirmed.page_mut("p-home").unwrap().title = "Remote peer".into();
+        confirmed.bump_version();
+        app.borrow_mut().apply_workspace_confirmation(confirmed);
+        assert_eq!(
+            app.borrow().editor_save_state(),
+            ion_of_notes::ui::EditorSaveState::Conflicted
+        );
+        assert!(
+            app.borrow()
+                .workspace_conflicts()
+                .iter()
+                .any(|conflict| conflict.resource == "page.p-home" && conflict.field == "title")
+        );
+        assert_eq!(
+            app.borrow()
+                .active_workspace()
+                .page("p-home")
+                .unwrap()
+                .title,
+            "Conflict home local draft"
+        );
+        let _ = render(vec![]);
+        assert_eq!(
+            app.borrow().editor_save_state(),
+            ion_of_notes::ui::EditorSaveState::Conflicted,
+            "autosave must remain suspended while the conflict is unresolved"
+        );
+        let resolved = if keep == "local" {
+            app.borrow_mut().resolve_workspace_conflicts_keep_local()
+        } else {
+            app.borrow_mut().resolve_workspace_conflicts_keep_remote()
+        };
+        assert!(resolved);
+        assert!(app.borrow().workspace_conflicts().is_empty());
+        let expected = if keep == "local" {
+            "Conflict home local draft"
+        } else {
+            "Remote peer"
+        };
+        assert_eq!(
+            app.borrow()
+                .active_workspace()
+                .page("p-home")
+                .unwrap()
+                .title,
+            expected
+        );
+        assert_ne!(
+            app.borrow().editor_save_state(),
+            ion_of_notes::ui::EditorSaveState::Conflicted
+        );
+    }
+}

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0799. Suspend autosave on unresolved workspace conflicts and add explicit keep-local/keep-remote resolution (R31-05).
+
 - Spec 0798. Fix reconciliation order merge for pages, blocks and collections with structural order conflicts (R31-04).
 
 - Spec 0797. Persist structural page mutations with complete snapshots so reorder, subtree state and parent markers survive reopen (R31-03).

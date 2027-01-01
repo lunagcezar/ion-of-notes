@@ -214,6 +214,18 @@ impl Default for SearchState {
     }
 }
 
+/// Coarse editor save lifecycle used to suspend autosave while conflicts or
+/// recovery require explicit user action (spec 0799).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorSaveState {
+    Clean,
+    Dirty,
+    Saving,
+    ConfirmationPending,
+    Conflicted,
+    RecoveryRequired,
+}
+
 pub struct IonOfNotesApp {
     #[cfg(all(feature = "desktop", any(windows, target_os = "linux")))]
     pub(super) launcher: Option<super::native_launcher::NativeLauncher>,

@@ -1563,3 +1563,4 @@ versions from the same read transaction.
 - Spec 796. Centralize page edit-revision advancement across CRDT, structural, block/property, import and full-replacement write paths so stale PATCH copies are rejected everywhere (R31-02).
 - Spec 797. Persist multi-page structural page mutations (create/delete/duplicate/move/trash/restore/reorder) through complete snapshots while preserving clustered page-diff scopes (R31-03).
 - Spec 798. Merge page, block and collection order three ways in confirmation reconciliation, preserving remote-only reorders/insertions and reporting incompatible structural order conflicts (R31-04).
+- Spec 799. Suspend desktop autosave while confirmation conflicts are unresolved and require explicit keep-local or keep-remote resolution before saving (R31-05).

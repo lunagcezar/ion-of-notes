@@ -654,6 +654,12 @@ impl IonOfNotesApp {
     /// from sending one request per frame (spec-020).
     pub(super) fn commit_edits(&mut self, now: f64, force: bool) {
         let _span = tracing::trace_span!("ui.commit_edits").entered();
+        if self.confirmation.has_conflicts() {
+            // Conflict resolution is explicit: never auto-write a draft over
+            // a confirmed remote field until the user chooses (spec 0799).
+            self.pending_edits.waiting();
+            return;
+        }
         if self.remote.is_remote() {
             self.flush_pending_crdt();
         }
