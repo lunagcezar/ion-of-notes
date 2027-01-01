@@ -1068,3 +1068,30 @@ AccessKit frame projection. A reduced release-profile smoke run on 2027-01-01
 <0.01 ms, encrypted catalog 50/200/500 pages 0.29/1.13/2.34 ms encrypt and
 0.41/1.64/2.57 ms decrypt, and 10 MLS groups 0.70 ms. Full default sizes and
 the desktop AccessKit release run remain opt-in/unrun in this environment.
+
+
+## R30 corrected benchmark results (spec 0792)
+
+The methodology fixes in spec 0790 and the new 10k incremental mutation
+benchmark in spec 0791 were executed at default sizes. The earlier spec 0772
+table above is retained as historical context; its synthetic traffic and
+receipt-count byte column are superseded by the measured values below.
+
+Release harness (`ION_OF_NOTES_RELEASE_PERF=1 cargo test --release --features desktop --test release_perf -- --nocapture --test-threads=1`):
+
+| Workload | Result |
+| --- | --- |
+| E2EE conflict controller 100 / 1,000 / 5,000 blocks | 100 / 1,000 / 5,000 conflicts, 0.10 / 0.45 / 2.51 ms; local draft retained |
+| E2EE catalog 50 / 200 / 500 pages | encrypt 0.20 / 0.66 / 1.64 ms; decrypt 0.25 / 0.85 / 2.15 ms |
+| MLS groups 50 / 200 / 1,000 | 4.16 / 14.15 / 95.28 ms |
+| AccessKit 100 / 1,000 / 5,000 blocks (5 frames) | 130 / 1,030 / 5,030 nodes, 100 / 1,000 / 5,000 block nodes; 14.40 / 13.28 / 13.91 ms |
+| Incremental mutation, 10,000 pages, 20 PATCHes, 1,060 request bytes | p50 11.797 ms, p95 12.039 ms; edit token and SQLite reopen verified |
+
+Revision/traffic harness (`ION_OF_NOTES_PERF=1 cargo test --no-default-features --test revision_perf -- --nocapture --test-threads=1`, debug profile):
+
+| Workload | Result |
+| --- | --- |
+| Snapshot digest 100 / 1,000 / 10,000 pages | p50 2.90 / 28.41 / 282.47 ms, p95 2.92 / 28.71 / 284.52 ms |
+| Fingerprint 100 / 1,000 / 10,000 pages | p50 0.78 / 7.35 / 72.29 ms, p95 0.80 / 7.78 / 73.69 ms |
+| Real SQLite receipts 10 / 100 / 1,000 | 0.90 / 4.69 / 47.73 ms; 2,240 / 22,490 / 225,890 serialized payload bytes |
+| Real Axum traffic 10 KiB / 1 MiB / 10 MiB | workspace 17,431 / 996,127 / 9,877,039 bytes; PATCH request/response 1,020/1,060 bytes; confirmation 17,484 / 996,180 / 9,877,092 bytes; PATCH 3.45 / 30.72 / 277.17 ms; confirmation 1.53 / 22.70 / 209.33 ms |

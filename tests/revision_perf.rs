@@ -13,7 +13,9 @@ use ion_of_notes::collab::CollabState;
 use ion_of_notes::model::{Block, BlockKind, Page, Workspace};
 use ion_of_notes::remote::RemoteRest;
 use ion_of_notes::server::web::router;
-use ion_of_notes::server::{API_VERSION, ApiRequest, Method, RequestTransport, WorkspaceServer};
+use ion_of_notes::server::{
+    API_VERSION, ApiRequest, Method, Plan, RequestTransport, WorkspaceServer,
+};
 use ion_of_notes::store::{SnapshotStore, SqliteStore, StoredIdempotentResponse};
 use std::time::{Duration, Instant};
 
@@ -141,9 +143,9 @@ fn remote_edit_traffic_by_workspace_size() {
             .enable_all()
             .build()
             .unwrap();
-        let (base, handle) = runtime.block_on(common::start_loopback(router(
-            WorkspaceServer::new(workspace),
-        )));
+        let mut server = WorkspaceServer::new(workspace);
+        server.set_plan(Plan::Business);
+        let (base, handle) = runtime.block_on(common::start_loopback(router(server)));
         let mut rest = RemoteRest::connect(&base, "owner-token");
         let start = Instant::now();
         let patch_response = rest.handle(&patch_request);

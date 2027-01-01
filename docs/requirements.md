@@ -1556,3 +1556,4 @@ versions from the same read transaction.
 - Spec 789. Run a parametrized operation/failure-state matrix proving single durable effects across pre-commit, lost-response, truncated-body and restart states (R30 failure matrix).
 - Spec 790. Correct benchmark methodology with coherent revision metadata, real SQLite receipts, real Axum remote traffic, the real conflict controller and AccessKit cardinality assertions (R30-11).
 - Spec 791. Add an opt-in release incremental mutation benchmark for a 10,000-page SQLite-backed workspace with token/durability checks (R30-11).
+- Spec 792. Run and record default-size release E2EE/AccessKit/MLS/10k-mutation and revision/traffic/receipt benchmarks with corrected methodology (R30-11).
