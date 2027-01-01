@@ -1565,3 +1565,4 @@ versions from the same read transaction.
 - Spec 798. Merge page, block and collection order three ways in confirmation reconciliation, preserving remote-only reorders/insertions and reporting incompatible structural order conflicts (R31-04).
 - Spec 799. Suspend desktop autosave while confirmation conflicts are unresolved and require explicit keep-local or keep-remote resolution before saving (R31-05).
 - Spec 800. Supersede pending logical lifecycle intents for every affected subtree page when parent trash/restore/delete confirms (R31-06).
+- Spec 801. Separate current retry attempt state from durable outcome uncertainty so an unqueued retry cannot downgrade/potentially evict a previously uncertain comment submission (R31-07).

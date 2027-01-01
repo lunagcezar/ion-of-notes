@@ -7713,3 +7713,59 @@ fn workspace_conflicts_suspend_autosave_until_explicit_resolution() {
         );
     }
 }
+
+#[test]
+fn uncertain_submission_stays_protected_when_retry_cannot_be_queued() {
+    use ion_of_notes::model::{CommentInput, ParentDto, RichText};
+    use ion_of_notes::ui::CommentSubmissionRegistry;
+    use std::time::{Duration, Instant};
+
+    fn input(text: &str) -> CommentInput {
+        CommentInput {
+            parent: ParentDto::Page {
+                page_id: "p-home".into(),
+            },
+            discussion_id: None,
+            property_id: None,
+            anchor: None,
+            rich_text: vec![RichText::text(text)],
+            attachments: Vec::new(),
+            display_name: None,
+        }
+    }
+
+    let first_input = input("already committed maybe");
+    let mut registry = CommentSubmissionRegistry::new();
+    registry.switch_scope("workspace-a|owner|local");
+    registry.configure(1, 4096, Duration::from_secs(60));
+    let first_key = registry.key_for("p-home", &first_input, None);
+    let first = registry
+        .begin(first_key.clone(), first_input.clone(), None, Instant::now())
+        .expect("first intent");
+    registry.store_failure(first_key.clone(), first.clone());
+    assert!(!registry.may_evict(&first_key));
+    let resumed = registry
+        .begin(first_key.clone(), first_input.clone(), None, Instant::now())
+        .expect("retry begins");
+    assert_eq!(resumed.operation_id, first.operation_id);
+    registry.store_settled_failure(first_key.clone(), resumed);
+    assert!(
+        !registry.may_evict(&first_key),
+        "a retry that never reached the worker cannot settle a previous outcome-unknown submission"
+    );
+    let second_key = registry.key_for("p-home", &input("other"), None);
+    assert!(
+        registry
+            .begin(second_key.clone(), input("other"), None, Instant::now())
+            .is_err(),
+        "protected uncertain entry must apply backpressure instead of eviction"
+    );
+    let stats = registry.stats(Instant::now());
+    assert_eq!(stats.entries, 1);
+    assert_eq!(stats.in_flight, 0);
+    assert_eq!(stats.outcome_unknown, 1);
+    let final_retry = registry
+        .begin(first_key.clone(), first_input, None, Instant::now())
+        .expect("uncertain entry remains resumable");
+    assert_eq!(final_retry.operation_id, first.operation_id);
+}

@@ -42,7 +42,27 @@ struct RegisteredSubmission {
     submission: CommentSubmission,
     bytes: usize,
     inserted_at: Instant,
-    lifecycle: CommentSubmissionLifecycle,
+    attempt_in_flight: bool,
+    /// Durable knowledge that a prior attempt may have reached the server.
+    /// It survives later retry attempts and local queue failures until the
+    /// operation is confirmed, rejected or explicitly cancelled (spec 0801).
+    outcome_unknown: bool,
+}
+
+impl RegisteredSubmission {
+    fn can_evict(&self) -> bool {
+        !self.attempt_in_flight && !self.outcome_unknown
+    }
+
+    fn lifecycle(&self) -> CommentSubmissionLifecycle {
+        if self.outcome_unknown {
+            CommentSubmissionLifecycle::OutcomeUnknown
+        } else if self.attempt_in_flight {
+            CommentSubmissionLifecycle::InFlight
+        } else {
+            CommentSubmissionLifecycle::Settled
+        }
+    }
 }
 
 /// Bounded intent-keyed registry owned by the desktop application.
@@ -152,7 +172,7 @@ impl CommentSubmissionRegistry {
     ) -> Result<CommentSubmission, &'static str> {
         self.prune_expired(now);
         if let Some(entry) = self.entries.get_mut(&key) {
-            entry.lifecycle = CommentSubmissionLifecycle::InFlight;
+            entry.attempt_in_flight = true;
             return Ok(entry.submission.clone());
         }
         let submission = CommentSubmission::new(input, attachment_path.map(Into::into));
@@ -177,7 +197,8 @@ impl CommentSubmissionRegistry {
                 submission: submission.clone(),
                 bytes,
                 inserted_at: now,
-                lifecycle: CommentSubmissionLifecycle::InFlight,
+                attempt_in_flight: true,
+                outcome_unknown: false,
             },
         );
         Ok(submission)
@@ -188,22 +209,17 @@ impl CommentSubmissionRegistry {
     /// retry keeps its operation identity and cannot duplicate a committed
     /// upload or comment (spec 0782).
     pub fn store_failure(&mut self, key: String, submission: CommentSubmission) {
-        self.store_progress(key, submission, CommentSubmissionLifecycle::OutcomeUnknown);
+        self.store_progress(key, submission, true);
     }
 
     /// Retain progress for a failure that is known not to have reached the
     /// server (for example a full worker queue). Such an entry may be evicted
     /// or expired under budget pressure.
     pub fn store_settled_failure(&mut self, key: String, submission: CommentSubmission) {
-        self.store_progress(key, submission, CommentSubmissionLifecycle::Settled);
+        self.store_progress(key, submission, false);
     }
 
-    fn store_progress(
-        &mut self,
-        key: String,
-        submission: CommentSubmission,
-        lifecycle: CommentSubmissionLifecycle,
-    ) {
+    fn store_progress(&mut self, key: String, submission: CommentSubmission, uncertain: bool) {
         let bytes = Self::estimate_bytes(&submission);
         if let Some(entry) = self.entries.get(&key) {
             let old_bytes = entry.bytes;
@@ -219,7 +235,10 @@ impl CommentSubmissionRegistry {
                     self.bytes = self.bytes.saturating_sub(old_bytes);
                     entry.submission = submission;
                     entry.bytes = bytes;
-                    entry.lifecycle = lifecycle;
+                    entry.attempt_in_flight = false;
+                    if uncertain {
+                        entry.outcome_unknown = true;
+                    }
                     self.bytes = self.bytes.saturating_add(bytes);
                     return;
                 }
@@ -228,7 +247,10 @@ impl CommentSubmissionRegistry {
             // intents or exceeding the byte budget. Keep the previous
             // idempotent submission snapshot and still record its lifecycle.
             if let Some(entry) = self.entries.get_mut(&key) {
-                entry.lifecycle = lifecycle;
+                entry.attempt_in_flight = false;
+                if uncertain {
+                    entry.outcome_unknown = true;
+                }
             }
             self.rejected = self.rejected.saturating_add(1);
             return;
@@ -251,13 +273,14 @@ impl CommentSubmissionRegistry {
                 submission,
                 bytes,
                 inserted_at: Instant::now(),
-                lifecycle,
+                attempt_in_flight: false,
+                outcome_unknown: uncertain,
             },
         );
     }
 
     pub fn lifecycle(&self, key: &str) -> Option<CommentSubmissionLifecycle> {
-        self.entries.get(key).map(|entry| entry.lifecycle)
+        self.entries.get(key).map(RegisteredSubmission::lifecycle)
     }
 
     /// Remove a completed or permanently rejected intent.
@@ -273,7 +296,7 @@ impl CommentSubmissionRegistry {
     pub fn may_evict(&self, key: &str) -> bool {
         self.entries
             .get(key)
-            .is_some_and(|entry| entry.lifecycle == CommentSubmissionLifecycle::Settled)
+            .is_some_and(RegisteredSubmission::can_evict)
     }
 
     fn make_room(&mut self, needed: usize, protected_key: Option<&str>) {
@@ -291,8 +314,7 @@ impl CommentSubmissionRegistry {
             .entries
             .iter()
             .filter(|(key, entry)| {
-                entry.lifecycle == CommentSubmissionLifecycle::Settled
-                    && protected_key.is_none_or(|protected| protected != key.as_str())
+                entry.can_evict() && protected_key.is_none_or(|protected| protected != key.as_str())
             })
             .min_by_key(|(_, entry)| entry.inserted_at)
             .map(|(key, _)| key.clone());
@@ -314,8 +336,7 @@ impl CommentSubmissionRegistry {
             .entries
             .iter()
             .filter(|(_, entry)| {
-                entry.lifecycle == CommentSubmissionLifecycle::Settled
-                    && now.duration_since(entry.inserted_at) >= retention
+                entry.can_evict() && now.duration_since(entry.inserted_at) >= retention
             })
             .map(|(key, _)| key.clone())
             .collect();
@@ -335,12 +356,12 @@ impl CommentSubmissionRegistry {
             in_flight: self
                 .entries
                 .values()
-                .filter(|entry| entry.lifecycle == CommentSubmissionLifecycle::InFlight)
+                .filter(|entry| entry.attempt_in_flight)
                 .count(),
             outcome_unknown: self
                 .entries
                 .values()
-                .filter(|entry| entry.lifecycle == CommentSubmissionLifecycle::OutcomeUnknown)
+                .filter(|entry| entry.outcome_unknown)
                 .count(),
             max_entries: self.max_entries,
             max_bytes: self.max_bytes,
