@@ -934,6 +934,21 @@ en:
   ui_check_status: "Check status"
   ui_send_test_email: "Send test email"
 
+  ui_workspace_conflict_heading: "Conflicting changes"
+  ui_workspace_conflict_summary: "Another person changed this page while you were editing. Your draft was preserved."
+  ui_workspace_conflict_compare: "Compare versions"
+  ui_workspace_conflict_hide_compare: "Hide comparison"
+  ui_workspace_conflict_keep_local: "Keep my version"
+  ui_workspace_conflict_keep_remote: "Use remote version"
+  ui_workspace_conflict_save_copy: "Save as copy"
+  ui_workspace_conflict_remote_confirm: "Discard local drafts and use the remote version?"
+  ui_workspace_conflict_confirm_remote: "Confirm use remote version"
+  ui_workspace_conflict_cancel: "Cancel"
+  ui_workspace_conflict_local_heading: "Your version"
+  ui_workspace_conflict_remote_heading: "Server version"
+  ui_workspace_conflict_deleted: "(deleted)"
+  ui_workspace_conflict_unchanged: "(unchanged)"
+
 "Retry catalog save": "Retry catalog save"
 
 "Saving before importing…": "Saving before importing…"
@@ -945,3 +960,17 @@ en:
 "Saving before changing workspace…": "Saving before changing workspace…"
 
 "Changing workspace…": "Changing workspace…"
+
+
+
+
+
+
+
+
+
+
+
+
+
+

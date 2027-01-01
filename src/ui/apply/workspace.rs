@@ -74,6 +74,32 @@ impl IonOfNotesApp {
                 self.request_duplicate_page(source, ctx.input(|input| input.time));
             }
             Command::Reload => self.pending_reload = true,
+            Command::ToggleWorkspaceConflictCompare => {
+                self.conflict_compare = !self.conflict_compare;
+            }
+            Command::RequestRemoteWorkspaceConflict => {
+                if self.confirmation.has_conflicts() {
+                    self.conflict_confirm_remote = true;
+                }
+            }
+            Command::ConfirmRemoteWorkspaceConflict => {
+                self.conflict_confirm_remote = false;
+                let _ =
+                    self.resolve_workspace_conflicts(crate::model::ConflictResolution::KeepRemote);
+                if !self.confirmation.has_conflicts() {
+                    self.conflict_compare = false;
+                }
+            }
+            Command::CancelRemoteWorkspaceConflict => {
+                self.conflict_confirm_remote = false;
+            }
+            Command::ResolveWorkspaceConflict(resolution) => {
+                let _ = self.resolve_workspace_conflicts(resolution);
+                if !self.confirmation.has_conflicts() {
+                    self.conflict_compare = false;
+                    self.conflict_confirm_remote = false;
+                }
+            }
             Command::CopyLink => {
                 ctx.copy_text(format!("ion-of-notes://page/{}", self.current_page));
             }
@@ -143,6 +169,7 @@ impl IonOfNotesApp {
             .confirm(&self.last_committed, &self.workspace, &confirmed);
         self.last_committed = confirmed;
         self.workspace = outcome.workspace;
+        self.conflict_confirm_remote = false;
         if !crate::model::ConflictPolicy::autosave_allowed(&outcome.conflicts) {
             self.pending_edits.force();
             self.page_status = Some(
@@ -256,6 +283,8 @@ impl IonOfNotesApp {
         }
         self.workspace = candidate;
         self.confirmation.clear_conflicts();
+        self.conflict_compare = false;
+        self.conflict_confirm_remote = false;
         self.pending_edits.force();
         self.page_status = None;
         self.comments.borrow_mut().invalidate();

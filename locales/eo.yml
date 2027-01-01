@@ -934,6 +934,21 @@ eo:
   ui_check_status: "Kontroli staton"
   ui_send_test_email: "Sendi provan retpoŝton"
 
+  ui_workspace_conflict_heading: "Konfliktaj ŝanĝoj"
+  ui_workspace_conflict_summary: "Alia persono ŝanĝis ĉi tiun paĝon dum vi redaktis. Via malneto estis konservita."
+  ui_workspace_conflict_compare: "Kompari versiojn"
+  ui_workspace_conflict_hide_compare: "Kaŝi komparon"
+  ui_workspace_conflict_keep_local: "Konservi mian version"
+  ui_workspace_conflict_keep_remote: "Uzi fremdan version"
+  ui_workspace_conflict_save_copy: "Konservi kiel kopion"
+  ui_workspace_conflict_remote_confirm: "Forigi lokajn malnetojn kaj uzi la fremdan version?"
+  ui_workspace_conflict_confirm_remote: "Konfirmi uzon de fremda versio"
+  ui_workspace_conflict_cancel: "Nuligi"
+  ui_workspace_conflict_local_heading: "Via versio"
+  ui_workspace_conflict_remote_heading: "Servila versio"
+  ui_workspace_conflict_deleted: "(forigita)"
+  ui_workspace_conflict_unchanged: "(neŝanĝita)"
+
 "Retry catalog save": "Reprovi konservi la katalogon"
 
 "Saving before importing…": "Konservante antaŭ importo…"
@@ -945,3 +960,17 @@ eo:
 "Saving before changing workspace…": "Konservante antaŭ ŝanĝi laborspacon…"
 
 "Changing workspace…": "Ŝanĝante laborspacon…"
+
+
+
+
+
+
+
+
+
+
+
+
+
+

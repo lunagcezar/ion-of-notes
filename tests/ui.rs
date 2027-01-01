@@ -3405,6 +3405,10 @@ fn hover_preview(
     render(vec![])
 }
 
+fn preview_has_text(output: &egui::FullOutput, label: &str) -> bool {
+    text_shape(output.shapes.iter().map(|s| &s.shape), label).is_some()
+}
+
 fn preview_text(output: &egui::FullOutput, label: &str) -> egui::Pos2 {
     let shape = text_shape(output.shapes.iter().map(|s| &s.shape), label)
         .unwrap_or_else(|| panic!("missing visible text {label}"));
@@ -7911,6 +7915,80 @@ fn save_conflict_copy_reidentifies_internal_block_references() {
             "parent_block references must point to fresh copy blocks"
         );
     }
+}
+
+#[test]
+fn conventional_conflict_panel_compares_and_confirms_remote_resolution() {
+    use egui::{Event, Key, Modifiers};
+    use ion_of_notes::app::DesktopApi;
+
+    let mut base = Workspace::seed("conflict panel");
+    base.settings.landing_page = Some("p-home".into());
+    base.page_mut("p-home").unwrap().title = "Panel base".into();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        base.clone(),
+    ))));
+    let (_, mut render, app) =
+        desktop_test_frame(base.clone(), egui::vec2(1320.0, 930.0), None, client, false);
+    render(vec![]);
+    let initial = render(vec![]);
+    click_preview(&mut render, preview_page_title(&initial, "Panel base"));
+    let _ = render(vec![
+        Event::Key {
+            key: Key::End,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+        Event::Text(" local".into()),
+    ]);
+    let mut confirmed = base.clone();
+    confirmed.page_mut("p-home").unwrap().title = "Panel remote".into();
+    confirmed.bump_version();
+    app.borrow_mut().apply_workspace_confirmation(confirmed);
+    let conflict_panel = render(vec![]);
+    assert!(preview_has_text(&conflict_panel, "Conflicting changes"));
+    assert!(preview_has_text(&conflict_panel, "Keep my version"));
+    click_preview(
+        &mut render,
+        preview_text(&conflict_panel, "Compare versions"),
+    );
+    let comparison = render(vec![]);
+    assert!(preview_has_text(&comparison, "Your version"));
+    assert!(preview_has_text(&comparison, "Server version"));
+    assert!(preview_has_text(&comparison, "Panel base local"));
+    assert!(preview_has_text(&comparison, "Panel remote"));
+    click_preview(&mut render, preview_text(&comparison, "Use remote version"));
+    let confirmation = render(vec![]);
+    assert!(preview_has_text(
+        &confirmation,
+        "Discard local drafts and use the remote version?"
+    ));
+    click_preview(&mut render, preview_text(&confirmation, "Cancel"));
+    let cancelled = render(vec![]);
+    assert!(app.borrow().editor_save_state() == ion_of_notes::ui::EditorSaveState::Conflicted);
+    assert!(
+        preview_has_text(&cancelled, "Use remote version"),
+        "cancel returns to the conflict panel without resolving"
+    );
+    click_preview(&mut render, preview_text(&cancelled, "Use remote version"));
+    let confirmation = render(vec![]);
+    click_preview(
+        &mut render,
+        preview_text(&confirmation, "Confirm use remote version"),
+    );
+    let resolved = render(vec![]);
+    assert!(!preview_has_text(&resolved, "Conflicting changes"));
+    assert!(app.borrow().workspace_conflicts().is_empty());
+    assert_eq!(
+        app.borrow()
+            .active_workspace()
+            .page("p-home")
+            .unwrap()
+            .title,
+        "Panel remote"
+    );
 }
 
 #[test]

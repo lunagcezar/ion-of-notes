@@ -465,6 +465,11 @@ pub(super) enum Command {
         kind: ViewType,
     },
     ResetWorkspace,
+    ToggleWorkspaceConflictCompare,
+    ResolveWorkspaceConflict(crate::model::ConflictResolution),
+    RequestRemoteWorkspaceConflict,
+    ConfirmRemoteWorkspaceConflict,
+    CancelRemoteWorkspaceConflict,
     // Tabs and the "+" switcher.
     OpenNewTab,
     CloseNewTab,
@@ -962,7 +967,12 @@ impl Command {
             | Command::CopyLink
             | Command::CopyPageLink(_)
             | Command::CopyPageName
-            | Command::CloseAll => Workspace,
+            | Command::CloseAll
+            | Command::ToggleWorkspaceConflictCompare
+            | Command::ResolveWorkspaceConflict(_)
+            | Command::RequestRemoteWorkspaceConflict
+            | Command::ConfirmRemoteWorkspaceConflict
+            | Command::CancelRemoteWorkspaceConflict => Workspace,
             Command::OpenNewTab
             | Command::CloseNewTab
             | Command::SetNewTabQuery(_)

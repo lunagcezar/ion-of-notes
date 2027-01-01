@@ -290,6 +290,9 @@ pub struct IonOfNotesApp {
     pub(super) pending_duplicate_page: Option<String>,
     /// Shared three-way confirmation/conflict controller (spec 0785).
     pub(super) confirmation: crate::model::ConfirmationController,
+    /// Conventional conflict comparison/confirmation UI state (spec 0827).
+    pub(super) conflict_compare: bool,
+    pub(super) conflict_confirm_remote: bool,
     #[cfg(debug_assertions)]
     gallery: Option<super::dialogs::ComponentGallery>,
     pub(super) screenshot: Option<PathBuf>,
@@ -1142,6 +1145,8 @@ impl IonOfNotesApp {
             pending_reload: false,
             pending_duplicate_page: None,
             confirmation: crate::model::ConfirmationController::new(),
+            conflict_compare: false,
+            conflict_confirm_remote: false,
             #[cfg(debug_assertions)]
             gallery: None,
             screenshot,
@@ -1729,6 +1734,18 @@ impl eframe::App for IonOfNotesApp {
                         &mut commands,
                     );
                 } else {
+                    if self.confirmation.has_conflicts() {
+                        super::conflict_view::render_workspace_conflicts(
+                            ui,
+                            self.confirmation.conflicts(),
+                            self.confirmation.conflict_context(),
+                            workspace_mut,
+                            self.conflict_compare,
+                            self.conflict_confirm_remote,
+                            &palette,
+                            &mut commands,
+                        );
+                    }
                     render_content(ui, workspace_mut, &content_view, &palette, &mut commands);
                 }
             });

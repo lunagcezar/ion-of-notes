@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0827. Add conventional workspace conflict comparison/resolution panel with confirmation and translations.
+
 - Spec 0826. Implement field/block/order/deletion-oriented conflict resolution with postcondition checks and safe save-as-copy identities.
 
 - Spec 0825. Preserve unresolved confirmation conflicts across repeated confirmations with explicit resolution only.

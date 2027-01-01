@@ -24,6 +24,7 @@ mod commands;
 mod comment_submissions;
 mod comments;
 mod composer;
+mod conflict_view;
 mod constants;
 mod cover;
 mod crdt;
