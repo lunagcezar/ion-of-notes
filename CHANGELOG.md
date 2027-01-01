@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0811. Add ADR-033 for operational capacity without legacy commercial plans and neutralize capacity error copy.
+
 - Spec 0810. Add shared ConflictPolicy/ConflictResolution governing conventional and E2EE conflict handling.
 
 - Spec 0809. Add incremental remote save confirmation with reset fallback and wire the remote worker to avoid full workspace downloads (R31 performance).

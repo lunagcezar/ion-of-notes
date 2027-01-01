@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-30)
 
-- **Specs:** `spec-0001` .. `spec-0810` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-0001` .. `spec-0811` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr/adr-025-authoritative-collaborative-generations.md)
@@ -316,7 +316,7 @@ flowchart TD
 | [android-release-readiness.md](operations/android-release-readiness.md) | contributors | Separate emulator evidence from physical-device and IME checks |
 | [multi-node.md](operations/multi-node.md) | contributors | Coordination harness, deployment prerequisites and convergence limitations |
 | [graphify.md](engineering/graphify.md) | contributors | Repository graph setup and freshness checks |
-| `docs/adr/adr-001..032` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android, multi-node, collaborative-generation, publication-identity-retention, [extension-model](adr/adr-027-extension-model.md) [deferred large changes](adr/adr-028-deferred-large-architecture-changes.md) and [E2EE protocol](adr/adr-029-e2ee-protocol.md) and [E2EE final architecture](adr/adr-030-e2ee-final-architecture.md) and [storage-ports evaluation](adr/adr-031-storage-ports-evaluation.md) and [native-first clients](adr/adr-032-native-first-clients.md) decisions |
+| `docs/adr/adr-001..033` | maintainers | Accepted architecture, API, modularization, clean-room, storage, transport, icon, desktop-lifecycle, Web UI, media, Android, multi-node, collaborative-generation, publication-identity-retention, [extension-model](adr/adr-027-extension-model.md) [deferred large changes](adr/adr-028-deferred-large-architecture-changes.md) and [E2EE protocol](adr/adr-029-e2ee-protocol.md) and [E2EE final architecture](adr/adr-030-e2ee-final-architecture.md) and [storage-ports evaluation](adr/adr-031-storage-ports-evaluation.md) and [native-first clients](adr/adr-032-native-first-clients.md) and [operational capacity without commercial plans](adr/adr-033-operational-capacity-without-commercial-plans.md) decisions |
 | `docs/engineering/benchmarking.md` | maintainers, reviewers | Reproducible local and cross-application benchmark protocol and artifact requirements |
 | `scripts/README.md` | contributors, agents | Reusable checks, smoke tests, packaging and backup scripts |
 | [`operations/packaging.md`](operations/packaging.md) | contributors, release managers | Linux, Android and Windows client+server packaging |

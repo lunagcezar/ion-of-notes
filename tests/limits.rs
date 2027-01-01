@@ -494,3 +494,27 @@ fn edits_without_new_blocks_work_above_the_free_block_limit() {
         }
     }
 }
+
+#[test]
+fn block_limit_message_uses_neutral_server_capacity_not_commercial_upgrade() {
+    let mut server = server();
+    server.set_block_count(1001);
+    let response = server.handle(&v2_request(
+        Method::Post,
+        "/api/v2/pages",
+        Some(common::page_draft_json("Capacity reached", None)),
+    ));
+    assert_eq!(response.status, 403);
+    let error = error(&response);
+    let lower = error.message.to_lowercase();
+    assert!(
+        !lower.contains("upgrade") && !lower.contains("plan"),
+        "self-hosted capacity errors must not present commercial upgrades: {}",
+        error.message
+    );
+    assert!(
+        lower.contains("capacity") || lower.contains("server"),
+        "capacity error should describe server capacity: {}",
+        error.message
+    );
+}

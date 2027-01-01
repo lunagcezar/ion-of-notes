@@ -264,7 +264,7 @@ fn block_limit_response(
     Some(v2_error(
         403,
         CODE_RESTRICTED_RESOURCE,
-        "This workspace has used all of its free blocks. Upgrade its plan to create more content.",
+        "This server has reached its configured block capacity for creating more content.",
         request_id,
         Some(serde_json::json!({ "block_limit": "block_creation" })),
     ))
