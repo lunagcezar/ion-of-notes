@@ -134,6 +134,23 @@ impl IonOfNotesApp {
             && !(self.remote.is_remote() && self.remote_commit_busy())
     }
 
+    /// Reconcile one authoritative workspace confirmation through the shared
+    /// controller and record any conflict for diagnostics (spec 0785).
+    pub(super) fn apply_workspace_confirmation(&mut self, confirmed: Workspace) {
+        let outcome = self
+            .confirmation
+            .confirm(&self.last_committed, &self.workspace, &confirmed);
+        self.last_committed = confirmed;
+        self.workspace = outcome.workspace;
+        self.comments.borrow_mut().invalidate();
+        *self.sidebar_rows.borrow_mut() = Default::default();
+    }
+
+    /// Latest conflicts reported by the confirmation controller.
+    pub fn workspace_conflicts(&self) -> &[crate::model::WorkspaceConflict] {
+        self.confirmation.conflicts()
+    }
+
     fn execute_duplicate_page(&mut self, source: String) {
         if self.remote.worker.is_some() {
             if !self.dispatch_duplicate_page(source.clone()) {
@@ -146,15 +163,7 @@ impl IonOfNotesApp {
                 let id = copy.id.clone();
                 match self.session.client_mut().workspace_v2() {
                     Ok(confirmed) => {
-                        let merged = crate::model::reconcile_workspace_confirmation(
-                            &self.last_committed,
-                            &self.workspace,
-                            &confirmed,
-                        );
-                        self.last_committed = confirmed;
-                        self.workspace = merged;
-                        self.comments.borrow_mut().invalidate();
-                        *self.sidebar_rows.borrow_mut() = Default::default();
+                        self.apply_workspace_confirmation(confirmed);
                     }
                     Err(_) => {
                         let _ = self.workspace.add_page(copy.clone());

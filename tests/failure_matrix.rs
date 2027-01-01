@@ -233,3 +233,52 @@ fn stale_page_patch_cannot_overwrite_later_confirmed_edit() {
     );
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn shared_confirmation_controller_tracks_conflicts_and_clears_on_merge() {
+    use ion_of_notes::model::{ConfirmationController, ReconciliationResult};
+
+    let mut base = Workspace::seed("controller");
+    base.bump_version();
+    let mut local = base.clone();
+    local.page_mut("p-home").unwrap().favorite = true;
+    let mut confirmed = base.clone();
+    confirmed.page_mut("p-start").unwrap().title = "Peer title".into();
+    confirmed.bump_version();
+    let mut controller = ConfirmationController::new();
+    let outcome = controller.confirm(&base, &local, &confirmed);
+    assert!(outcome.conflicts.is_empty());
+    assert!(!controller.has_conflicts());
+    assert!(outcome.workspace.page("p-home").unwrap().favorite);
+    assert_eq!(
+        outcome.workspace.page("p-start").unwrap().title,
+        "Peer title"
+    );
+
+    let mut conflicting_local = base.clone();
+    conflicting_local.page_mut("p-home").unwrap().title = "Local title".into();
+    let mut conflicting_confirmed = base.clone();
+    conflicting_confirmed.page_mut("p-home").unwrap().title = "Remote title".into();
+    conflicting_confirmed.bump_version();
+    let conflict = controller.confirm(&base, &conflicting_local, &conflicting_confirmed);
+    assert!(
+        conflict
+            .conflicts
+            .iter()
+            .any(|item| item.resource == "page.p-home" && item.field == "title")
+    );
+    assert!(controller.has_conflicts());
+    assert_eq!(controller.conflicts(), conflict.conflicts.as_slice());
+    assert_eq!(
+        conflict.workspace.page("p-home").unwrap().title,
+        "Local title",
+        "conflict controller retains the local draft"
+    );
+    assert!(matches!(
+        ion_of_notes::model::reconcile_workspace_confirmation_result(&base, &local, &confirmed),
+        ReconciliationResult::Merged(_)
+    ));
+    let clean = controller.confirm(&base, &local, &confirmed);
+    assert!(clean.conflicts.is_empty());
+    assert!(!controller.has_conflicts());
+}

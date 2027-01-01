@@ -177,6 +177,59 @@ pub enum ReconciliationResult {
     },
 }
 
+/// Outcome of one confirmation reconciliation with explicit conflict reporting.
+#[derive(Debug, Clone)]
+pub struct ConfirmationOutcome {
+    pub workspace: Workspace,
+    pub conflicts: Vec<WorkspaceConflict>,
+}
+
+/// Shared three-way confirmation controller. It is the single path for merging
+/// an authoritative server snapshot with pending local edits and records the
+/// latest conflicts for diagnostics, UI and benchmarks (spec 0785).
+#[derive(Debug, Clone, Default)]
+pub struct ConfirmationController {
+    conflicts: Vec<WorkspaceConflict>,
+}
+
+impl ConfirmationController {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn confirm(
+        &mut self,
+        base: &Workspace,
+        local: &Workspace,
+        confirmed: &Workspace,
+    ) -> ConfirmationOutcome {
+        match reconcile_workspace_confirmation_result(base, local, confirmed) {
+            ReconciliationResult::Merged(workspace) => {
+                self.conflicts.clear();
+                ConfirmationOutcome {
+                    workspace,
+                    conflicts: Vec::new(),
+                }
+            }
+            ReconciliationResult::Conflict { draft, conflicts } => {
+                self.conflicts = conflicts.clone();
+                ConfirmationOutcome {
+                    workspace: draft,
+                    conflicts,
+                }
+            }
+        }
+    }
+
+    pub fn conflicts(&self) -> &[WorkspaceConflict] {
+        &self.conflicts
+    }
+
+    pub fn has_conflicts(&self) -> bool {
+        !self.conflicts.is_empty()
+    }
+}
+
 fn merge_value<T: Clone + PartialEq>(
     base: &T,
     local: &T,
@@ -714,8 +767,7 @@ pub fn reconcile_workspace_confirmation(
     local: &Workspace,
     confirmed: &Workspace,
 ) -> Workspace {
-    match reconcile_workspace_confirmation_result(base, local, confirmed) {
-        ReconciliationResult::Merged(workspace) => workspace,
-        ReconciliationResult::Conflict { draft, .. } => draft,
-    }
+    ConfirmationController::new()
+        .confirm(base, local, confirmed)
+        .workspace
 }

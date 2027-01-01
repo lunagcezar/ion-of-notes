@@ -314,16 +314,7 @@ impl IonOfNotesApp {
                         }
                         match workspace {
                             Some(confirmed) => {
-                                let confirmed = *confirmed;
-                                let base = self.last_committed.clone();
-                                let local = self.workspace.clone();
-                                let merged = crate::model::reconcile_workspace_confirmation(
-                                    &base, &local, &confirmed,
-                                );
-                                self.last_committed = confirmed;
-                                self.workspace = merged;
-                                self.comments.borrow_mut().invalidate();
-                                *self.sidebar_rows.borrow_mut() = Default::default();
+                                self.apply_workspace_confirmation(*confirmed);
                             }
                             None => {
                                 // The PATCH committed; only the confirmation
@@ -355,18 +346,9 @@ impl IonOfNotesApp {
                 self.remote.workspace_fetch_in_flight = false;
                 match result {
                     Ok(confirmed) => {
-                        let confirmed = *confirmed;
-                        let base = self.last_committed.clone();
-                        let local = self.workspace.clone();
-                        let merged = crate::model::reconcile_workspace_confirmation(
-                            &base, &local, &confirmed,
-                        );
-                        self.last_committed = confirmed;
-                        self.workspace = merged;
+                        self.apply_workspace_confirmation(*confirmed);
                         self.remote.workspace_confirmation_pending = false;
                         self.saves.request_error = None;
-                        self.comments.borrow_mut().invalidate();
-                        *self.sidebar_rows.borrow_mut() = Default::default();
                         self.finish_remote_commit(now);
                     }
                     Err(error) => {
@@ -386,14 +368,7 @@ impl IonOfNotesApp {
                     let copy = *copy;
                     let id = copy.id.clone();
                     if let Some(confirmed) = workspace {
-                        let confirmed = *confirmed;
-                        let merged = crate::model::reconcile_workspace_confirmation(
-                            &self.last_committed,
-                            &self.workspace,
-                            &confirmed,
-                        );
-                        self.last_committed = confirmed;
-                        self.workspace = merged;
+                        self.apply_workspace_confirmation(*confirmed);
                     } else {
                         let _ = self.workspace.add_page(copy.clone());
                         let _ = self.last_committed.add_page(copy);

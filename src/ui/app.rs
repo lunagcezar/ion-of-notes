@@ -272,6 +272,8 @@ pub struct IonOfNotesApp {
     /// Source page id for a duplicate requested before pending edits were
     /// confirmed on the server (spec 0780).
     pub(super) pending_duplicate_page: Option<String>,
+    /// Shared three-way confirmation/conflict controller (spec 0785).
+    pub(super) confirmation: crate::model::ConfirmationController,
     #[cfg(debug_assertions)]
     gallery: Option<super::dialogs::ComponentGallery>,
     pub(super) screenshot: Option<PathBuf>,
@@ -1123,6 +1125,7 @@ impl IonOfNotesApp {
             },
             pending_reload: false,
             pending_duplicate_page: None,
+            confirmation: crate::model::ConfirmationController::new(),
             #[cfg(debug_assertions)]
             gallery: None,
             screenshot,

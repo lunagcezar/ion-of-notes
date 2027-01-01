@@ -888,3 +888,7 @@ desktop UI. It composes the regular Axum server on a worker thread and uses
 the listener's graceful shutdown signal to stop and rebind on restart.
 
 Device enrollment and verification use server/handlers/devices.rs. The e2ee facade re-exports local challenge operations from e2ee/verification.rs.
+
+## Shared confirmation controller (spec 0785)
+
+`ion-model::diff::ConfirmationController` is the single three-way confirmation and conflict path; desktop local and remote confirmation handlers apply its outcome through `IonOfNotesApp::apply_workspace_confirmation`.
