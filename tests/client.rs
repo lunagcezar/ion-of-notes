@@ -948,6 +948,44 @@ fn incremental_confirmation_tracks_moves_restores_markers_and_duplicates() {
 }
 
 #[test]
+fn incremental_confirmation_rejects_tampered_digest_and_content() {
+    let workspace = Workspace::seed("confirmation digest validation");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let before = client.workspace_v2().expect("base workspace");
+    let cursor = client
+        .workspace_confirmation_v2(0)
+        .expect("initial confirmation")
+        .collaboration_cursor;
+    let mut page = client.get_page_v2("p-home").expect("page");
+    page.title = "Digest checked".into();
+    client.update_page_v2(&page).expect("patch");
+    let confirmation = client
+        .workspace_confirmation_v2(cursor)
+        .expect("confirmation");
+    let reconstructed = confirmation
+        .apply_to(&before)
+        .expect("valid confirmation reconstructs");
+    assert_eq!(
+        reconstructed.compute_revision_digest(),
+        confirmation.revision_digest
+    );
+
+    let mut wrong_digest = confirmation.clone();
+    wrong_digest.revision_digest = "not-the-workspace-digest".into();
+    assert!(
+        wrong_digest.apply_to(&before).is_none(),
+        "recomputed digest mismatch must request a full snapshot"
+    );
+
+    let mut wrong_content = confirmation.clone();
+    wrong_content.pages[0].title = "Tampered payload".into();
+    assert!(
+        wrong_content.apply_to(&before).is_none(),
+        "payload changes must fail the digest check"
+    );
+}
+
+#[test]
 fn incremental_workspace_confirmation_reconstructs_saved_workspace() {
     let workspace = Workspace::seed("incremental confirmation");
     let mut client = Client::new(WorkspaceServer::new(workspace));

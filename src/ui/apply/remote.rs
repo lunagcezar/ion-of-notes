@@ -315,11 +315,13 @@ impl IonOfNotesApp {
                             *committed = saved;
                         }
                         if let Some(confirmation) = confirmation {
-                            self.remote.confirmation_cursor =
-                                Some(confirmation.collaboration_cursor);
                             if let Some(confirmed) = confirmation.apply_to(&self.last_committed) {
                                 self.apply_workspace_confirmation(confirmed);
+                                self.remote.confirmation_cursor =
+                                    Some(confirmation.collaboration_cursor);
                             } else {
+                                // The cursor is advanced only after a verified
+                                // reconstruction is installed (spec 0820).
                                 self.remote.workspace_confirmation_pending = true;
                             }
                         } else {

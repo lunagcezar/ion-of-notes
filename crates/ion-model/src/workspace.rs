@@ -104,6 +104,11 @@ impl WorkspaceConfirmation {
         next.replace_pages(pages);
         next.version = self.workspace_version;
         next.revision_digest = self.revision_digest.clone();
+        // Never trust a reconstructed workspace whose content does not match
+        // the server's declared revision digest (spec 0820).
+        if next.compute_revision_digest() != self.revision_digest {
+            return None;
+        }
         Some(next)
     }
 }
