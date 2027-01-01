@@ -1935,7 +1935,29 @@ impl WorkspaceServer {
     /// and persist both documents. Every mutation goes through here and reports
     /// a storage failure to the caller instead of hiding it (spec-015).
     fn write(&mut self, op: ChangeOp, page_id: &str) -> std::io::Result<()> {
-        self.commit_write(op, page_id, None, crate::cluster::ClusterWriteScope::Full)
+        self.commit_write(
+            op,
+            page_id,
+            None,
+            crate::cluster::ClusterWriteScope::Full,
+            false,
+        )
+    }
+
+    /// Write path for a structural mutation that may affect several pages,
+    /// parent markers or the complete page order (spec 0797).
+    pub(in crate::server) fn write_structural(
+        &mut self,
+        op: ChangeOp,
+        page_id: &str,
+    ) -> std::io::Result<()> {
+        self.commit_write(
+            op,
+            page_id,
+            None,
+            crate::cluster::ClusterWriteScope::Full,
+            true,
+        )
     }
 
     /// Write path for a single page mutation whose only page-tree impact is
@@ -1946,6 +1968,7 @@ impl WorkspaceServer {
             page_id,
             None,
             crate::cluster::ClusterWriteScope::Page(page_id.to_string()),
+            false,
         )
     }
 
@@ -1959,6 +1982,7 @@ impl WorkspaceServer {
                 page_id: page_id.to_string(),
                 block_id: block_id.to_string(),
             },
+            false,
         )
     }
 
@@ -1968,19 +1992,21 @@ impl WorkspaceServer {
         page_id: &str,
         block_id: Option<&str>,
         scope: crate::cluster::ClusterWriteScope,
+        force_full: bool,
     ) -> std::io::Result<()> {
-        let full_snapshot = matches!(op, ChangeOp::Replace);
+        let full_snapshot = matches!(op, ChangeOp::Replace) || force_full;
         let result = self.commit_with_persistence(
             op,
             page_id,
             |server| {
                 if full_snapshot {
-                    server.persist()
+                    server.schedule_full_persist()
                 } else {
                     server.schedule_persist(page_id, block_id)
                 }
             },
             scope,
+            force_full,
         );
         if result.is_err() {
             self.reload_after_failure();
@@ -2016,12 +2042,13 @@ impl WorkspaceServer {
         page_id: &str,
         persist: impl FnOnce(&Self) -> std::io::Result<()>,
         scope: crate::cluster::ClusterWriteScope,
+        force_full: bool,
     ) -> std::io::Result<()> {
         self.ensure_persistence_write_admitted()?;
         self.bump_changed_page_revisions();
         self.workspace.bump_version();
         let actor = self.current_actor();
-        let full_snapshot = matches!(op, ChangeOp::Replace);
+        let full_snapshot = matches!(op, ChangeOp::Replace) || force_full;
         let change = self.collab.record(op, page_id, &actor);
         if self.has_cluster() {
             let hydrated = if full_snapshot {

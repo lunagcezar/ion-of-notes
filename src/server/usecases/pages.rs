@@ -55,7 +55,7 @@ pub(in crate::server) fn create_page(
     server.collab.record_version(&page, &actor);
     server.prepare_mutation_response(201, &page);
     server
-        .write(ChangeOp::Create, &page_id)
+        .write_structural(ChangeOp::Create, &page_id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     server.notify(DomainEvent::PageCreated {
         page_id,
@@ -152,7 +152,7 @@ pub(in crate::server) fn move_page(
     server.collab.record_version(&moved, &actor);
     server.prepare_mutation_response(200, &moved);
     server
-        .write(ChangeOp::Update, id)
+        .write_structural(ChangeOp::Update, id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     server.notify(DomainEvent::PageMoved {
         page_id: id.to_string(),
@@ -171,7 +171,7 @@ pub(in crate::server) fn delete_page(
         .map_err(|error| UseCaseError::NotFound(error.to_string()))?;
     server.prepare_mutation_response(200, &removed);
     server
-        .write(ChangeOp::Delete, id)
+        .write_structural(ChangeOp::Delete, id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     server.notify(DomainEvent::PageDeleted {
         page_id: id.to_string(),
@@ -233,7 +233,7 @@ pub(in crate::server) fn duplicate_page(
     server.collab.record_version(&copy, &actor);
     server.prepare_mutation_response(201, &copy);
     server
-        .write(ChangeOp::Create, &new_id)
+        .write_structural(ChangeOp::Create, &new_id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     server.notify(DomainEvent::PageCreated {
         page_id: new_id,
@@ -261,7 +261,7 @@ pub(in crate::server) fn trash_page(
     }
     server.prepare_mutation_response(200, &ids);
     server
-        .write(ChangeOp::Update, id)
+        .write_structural(ChangeOp::Update, id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     server.notify(DomainEvent::PageDeleted {
         page_id: id.to_string(),
@@ -288,7 +288,7 @@ pub(in crate::server) fn restore_page(
     }
     server.prepare_mutation_response(200, &ids);
     server
-        .write(ChangeOp::Update, id)
+        .write_structural(ChangeOp::Update, id)
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     server.notify(DomainEvent::PageContentUpdated {
         page_id: id.to_string(),
@@ -337,7 +337,7 @@ pub(in crate::server) fn reorder_pages(
     server.workspace.replace_pages(ordered);
     server.prepare_mutation_response(200, &ids);
     server
-        .write(ChangeOp::Update, "__page_order__")
+        .write_structural(ChangeOp::Update, "__page_order__")
         .map_err(|error| UseCaseError::Storage(error.to_string()))?;
     server.notify(DomainEvent::PageContentUpdated {
         page_id: "__page_order__".to_string(),

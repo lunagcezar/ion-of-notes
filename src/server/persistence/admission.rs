@@ -232,6 +232,16 @@ impl WorkspaceServer {
             .unwrap_or(0)
     }
 
+    /// Queue or synchronously commit a complete workspace snapshot for a
+    /// structural mutation affecting multiple pages or page order (spec 0797).
+    pub(crate) fn schedule_full_persist(&self) -> std::io::Result<()> {
+        self.ensure_persistence_write_admitted()?;
+        if let Some(writer) = &self.persistence.async_writer {
+            return writer.send(PersistJob::Write(self.persist_write(None, None), None));
+        }
+        self.persist_workspace(None, None)
+    }
+
     pub(crate) fn schedule_persist(
         &self,
         page_id: &str,

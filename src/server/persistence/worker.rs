@@ -236,7 +236,7 @@ impl WorkspaceServer {
                                 failure = Some((
                                     error.kind(),
                                     error.to_string(),
-                                    write.structural_snapshot,
+                                    write.page_id.is_none(),
                                 ));
                                 worker_failed.store(true, Ordering::SeqCst);
                                 worker_failures.fetch_add(1, Ordering::Relaxed);

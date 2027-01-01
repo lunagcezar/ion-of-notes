@@ -678,3 +678,128 @@ fn stale_page_patch_is_rejected_after_crdt_trash_and_full_replace() {
         let _ = std::fs::remove_dir_all(directory);
     }
 }
+
+#[test]
+fn structural_page_mutations_survive_sqlite_reopen() {
+    use ion_of_notes::model::BlockKind;
+    use ion_of_notes::store::SnapshotStore;
+    use ion_of_notes::store::sqlite::SqliteStore;
+
+    fn open(db: &std::path::Path) -> WorkspaceServer {
+        let store = SqliteStore::open(db).expect("store");
+        let workspace = store.load_workspace().unwrap().unwrap();
+        let collab = store.load_collab().unwrap().unwrap();
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        server
+    }
+    fn close_and_load(server: WorkspaceServer, db: &std::path::Path) -> Workspace {
+        drop(server);
+        SqliteStore::open(db)
+            .expect("reopen")
+            .load_workspace()
+            .unwrap()
+            .unwrap()
+    }
+    fn marker_count(page: &Workspace, parent: &str, child: &str) -> usize {
+        page.page(parent)
+            .unwrap()
+            .blocks
+            .iter()
+            .filter(|block| block.kind == BlockKind::ChildPage && block.text == child)
+            .count()
+    }
+
+    for case in ["order", "tree_trash", "tree_restore", "child_marker"] {
+        let directory = common::temp_dir(&format!("structural-{case}"));
+        let db = directory.join("shared.sqlite");
+        let mut initial = Workspace::seed(&format!("structural {case}"));
+        let mut child = ion_of_notes::model::Page::new("child", "Child", "");
+        child.parent = Some("p-home".to_string());
+        initial.add_page(child).unwrap();
+        initial.normalize_subpage_lists();
+        if case == "tree_restore" {
+            initial.trash_page("child");
+        }
+        initial.ensure_data_sources();
+        initial.ensure_views();
+        initial.sync_revision_digest();
+        let collab = CollabState::new();
+        SqliteStore::open(&db)
+            .expect("seed store")
+            .persist_snapshots(&initial, &collab)
+            .expect("seed");
+        let mut server = open(&db);
+        match case {
+            "order" => {
+                let ids: Vec<String> = server
+                    .workspace
+                    .pages
+                    .iter()
+                    .rev()
+                    .map(|page| page.id.clone())
+                    .collect();
+                let response = server.handle(&v2(
+                    Method::Post,
+                    "/api/v2/pages/reorder",
+                    Some(serde_json::json!({ "ids": ids }).to_string()),
+                ));
+                assert_eq!(response.status, 200, "{}", response.body);
+                let persisted = close_and_load(server, &db);
+                assert_eq!(
+                    persisted
+                        .pages
+                        .iter()
+                        .map(|page| page.id.clone())
+                        .collect::<Vec<_>>(),
+                    ids,
+                    "reorder must survive SQLite reopen"
+                );
+                assert_eq!(
+                    persisted.compute_revision_digest(),
+                    persisted.revision_digest
+                );
+            }
+            "tree_trash" => {
+                let response = server.handle(&v2(Method::Post, "/api/v2/pages/child/trash", None));
+                assert_eq!(response.status, 200, "{}", response.body);
+                let persisted = close_and_load(server, &db);
+                assert!(persisted.page("child").unwrap().trashed);
+                assert_eq!(marker_count(&persisted, "p-home", "child"), 0);
+                assert_eq!(
+                    persisted.compute_revision_digest(),
+                    persisted.revision_digest
+                );
+            }
+            "tree_restore" => {
+                let response =
+                    server.handle(&v2(Method::Post, "/api/v2/pages/child/restore", None));
+                assert_eq!(response.status, 200, "{}", response.body);
+                let persisted = close_and_load(server, &db);
+                assert!(!persisted.page("child").unwrap().trashed);
+                assert_eq!(marker_count(&persisted, "p-home", "child"), 1);
+                assert_eq!(
+                    persisted.compute_revision_digest(),
+                    persisted.revision_digest
+                );
+            }
+            "child_marker" => {
+                let response = server.handle(&v2(Method::Post, "/api/v2/pages/child/trash", None));
+                assert_eq!(response.status, 200, "{}", response.body);
+                let persisted = close_and_load(server, &db);
+                assert_eq!(
+                    marker_count(&persisted, "p-home", "child"),
+                    0,
+                    "parent marker removal must survive SQLite reopen"
+                );
+                assert_eq!(
+                    persisted.compute_revision_digest(),
+                    persisted.revision_digest
+                );
+            }
+            _ => unreachable!(),
+        }
+        let _ = std::fs::remove_dir_all(directory);
+    }
+}

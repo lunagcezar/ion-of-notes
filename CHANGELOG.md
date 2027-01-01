@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0797. Persist structural page mutations with complete snapshots so reorder, subtree state and parent markers survive reopen (R31-03).
+
 - Spec 0796. Advance page edit revisions centrally for all write paths and reject stale PATCHes after CRDT/lifecycle/replacement changes (R31-02).
 
 - Spec 0795. Serialize pending structural snapshots and block queued dependent writes after a rejected snapshot (R31-01).

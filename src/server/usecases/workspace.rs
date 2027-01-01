@@ -188,6 +188,7 @@ impl WorkspaceServer {
                     "__workspace__",
                     Self::try_queue_snapshot,
                     crate::cluster::ClusterWriteScope::Full,
+                    false,
                 ) {
                     server.workspace = before;
                     server.collab = collab_before;
