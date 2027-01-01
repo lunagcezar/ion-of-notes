@@ -7769,3 +7769,92 @@ fn uncertain_submission_stays_protected_when_retry_cannot_be_queued() {
         .expect("uncertain entry remains resumable");
     assert_eq!(final_retry.operation_id, first.operation_id);
 }
+
+#[test]
+fn comment_submission_budget_reserves_recovery_progress() {
+    use ion_of_notes::client::CommentSubmissionState;
+    use ion_of_notes::model::{
+        AttachmentInput, CommentInput, FileUpload, ParentDto, RichText, UploadStatus,
+    };
+    use ion_of_notes::ui::CommentSubmissionRegistry;
+    use std::time::{Duration, Instant};
+
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("attachment recovery")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let mut registry = CommentSubmissionRegistry::new();
+    registry.switch_scope("workspace-a|owner|local");
+    registry.configure(1, 4096, Duration::from_secs(60));
+    let key = registry.key_for("p-home", &input, Some("/tmp/attachment.bin"));
+    let mut submission = registry
+        .begin(
+            key.clone(),
+            input.clone(),
+            Some("/tmp/attachment.bin".into()),
+            Instant::now(),
+        )
+        .expect("begin");
+    let initial_bytes = registry.stats(Instant::now()).bytes;
+    registry.configure(1, initial_bytes, Duration::from_secs(60));
+    let upload = FileUpload {
+        object: "file_upload".into(),
+        id: "upload-recovery-id".into(),
+        created_time: "now".into(),
+        last_edited_time: "now".into(),
+        expiry_time: None,
+        status: UploadStatus::Uploaded,
+        completed: true,
+        filename: Some("attachment.bin".into()),
+        content_type: None,
+        content_length: Some(10),
+        upload_url: None,
+        complete_url: None,
+        created_by: Some("m-owner".into()),
+        page_id: Some("p-home".into()),
+    };
+    submission.created_upload = Some(upload.clone());
+    submission.confirmed_upload = Some(upload);
+    submission.attachment = Some(AttachmentInput {
+        file_upload_id: "upload-recovery-id".into(),
+    });
+    submission.attachment_digest = Some([7; 32]);
+    submission.attachment_content_length = Some(10);
+    submission.send_pending_fingerprint = Some([9; 32]);
+    submission.state = CommentSubmissionState::UploadCompleted;
+    registry.store_failure(key.clone(), submission);
+    let stats = registry.stats(Instant::now());
+    assert!(stats.bytes <= stats.max_bytes, "{stats:?}");
+    assert_eq!(stats.outcome_unknown, 1);
+    let resumed = registry
+        .begin(
+            key,
+            input,
+            Some("/tmp/attachment.bin".into()),
+            Instant::now(),
+        )
+        .expect("resume retained progress");
+    assert_eq!(
+        resumed
+            .confirmed_upload
+            .as_ref()
+            .map(|upload| upload.id.as_str()),
+        Some("upload-recovery-id"),
+        "budget pressure must retain confirmed upload progress for recovery"
+    );
+    assert_eq!(
+        resumed
+            .attachment
+            .as_ref()
+            .map(|item| item.file_upload_id.as_str()),
+        Some("upload-recovery-id")
+    );
+    assert_eq!(resumed.state, CommentSubmissionState::UploadCompleted);
+}

@@ -11,6 +11,11 @@ pub const DEFAULT_COMMENT_SUBMISSION_ENTRIES: usize = 64;
 pub const DEFAULT_COMMENT_SUBMISSION_BYTES: usize = 512 * 1024;
 pub const DEFAULT_COMMENT_SUBMISSION_RETENTION_SECS: u64 = 24 * 60 * 60;
 const ENTRY_OVERHEAD_BYTES: usize = 192;
+/// Space reserved inside every entry for bounded recovery metadata (upload and
+/// comment ids, operation identity and confirmation state) so progress never
+/// needs to evict or discard the data required to resume after local files move
+/// (spec 0802).
+const RECOVERY_METADATA_RESERVE_BYTES: usize = 512;
 
 /// Observable bounds and activity of the desktop submission registry without
 /// exposing comment content.
@@ -109,6 +114,11 @@ impl CommentSubmissionRegistry {
                 break;
             }
         }
+        // A lower configured budget cannot discard protected recovery state;
+        // keep the accounting invariant by recording at least the protected
+        // entries' actual footprint as the effective bound.
+        self.max_entries = self.max_entries.max(self.entries.len());
+        self.max_bytes = self.max_bytes.max(self.bytes);
     }
 
     /// Clear retained submissions when the active workspace, account or
@@ -141,24 +151,32 @@ impl CommentSubmissionRegistry {
     }
 
     fn estimate_bytes(submission: &CommentSubmission) -> usize {
+        let recovery_metadata = submission
+            .created_upload
+            .as_ref()
+            .map_or(0, |upload| upload.id.len() + 64)
+            + submission
+                .confirmed_upload
+                .as_ref()
+                .map_or(0, |upload| upload.id.len() + 64)
+            + submission
+                .attachment
+                .as_ref()
+                .map_or(0, |attachment| attachment.file_upload_id.len() + 16)
+            + submission
+                .comment
+                .as_ref()
+                .map_or(0, |comment| comment.id.len() + 128)
+            + submission.attachment_digest.map_or(0, |_| 32)
+            + submission.attachment_content_length.map_or(0, |_| 8)
+            + submission.send_pending_fingerprint.map_or(0, |_| 32);
         ENTRY_OVERHEAD_BYTES
             + serde_json::to_vec(&submission.input).map_or(0, |bytes| bytes.len())
             + submission
                 .attachment_path
                 .as_ref()
                 .map_or(0, |path| path.to_string_lossy().len())
-            + submission
-                .created_upload
-                .as_ref()
-                .map_or(0, |upload| upload.id.len() + 64)
-            + submission
-                .confirmed_upload
-                .as_ref()
-                .map_or(0, |upload| upload.id.len() + 64)
-            + submission
-                .comment
-                .as_ref()
-                .map_or(0, |comment| comment.id.len() + 128)
+            + recovery_metadata.max(RECOVERY_METADATA_RESERVE_BYTES)
     }
 
     /// Begin or resume one intent. In-flight entries are protected from

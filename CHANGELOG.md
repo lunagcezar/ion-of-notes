@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0802. Reserve recovery metadata space in comment submissions, preserving confirmed upload progress within budget (R31-08).
+
 - Spec 0801. Separate attempt-in-flight from durable outcome-unknown in comment submissions, preserving protection across unqueued retries (R31-07).
 
 - Spec 0800. Supersede descendant lifecycle intents from confirmed subtree operations so later child trash executes fresh (R31-06).
