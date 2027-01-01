@@ -68,7 +68,7 @@ fn run_sequence(
             .collect();
         match rng.index(8) {
             0 => {
-                let parent = if rng.next() % 2 == 0 && !active.is_empty() {
+                let parent = if rng.next().is_multiple_of(2) && !active.is_empty() {
                     Some(active[rng.index(active.len())].clone())
                 } else {
                     None
@@ -104,7 +104,7 @@ fn run_sequence(
                         .filter(|candidate| !subtree.contains(candidate))
                         .cloned()
                         .collect();
-                    if rng.next() % 3 == 0 || candidates.is_empty() {
+                    if rng.next().is_multiple_of(3) || candidates.is_empty() {
                         None
                     } else {
                         Some(candidates[rng.index(candidates.len())].clone())
@@ -185,7 +185,7 @@ fn run_sequence(
         let destination = root.join("restored");
         backup_workspace(database, &uploads, &bundle).expect("backup sequence workspace");
         restore_workspace(&bundle, &destination).expect("restore sequence workspace");
-        let restored = SqliteStore::open(&destination.join("database.sqlite3"))
+        let restored = SqliteStore::open(destination.join("database.sqlite3"))
             .expect("open restored")
             .load_workspace()
             .expect("load restored")
@@ -275,7 +275,7 @@ fn structural_subtree_sequence_restores_coherently_before_restart_backup_and_res
     backup_workspace(&database, &uploads, &bundle).expect("backup");
     let destination = root.join("restored");
     restore_workspace(&bundle, &destination).expect("restore");
-    let restored = SqliteStore::open(&destination.join("database.sqlite3"))
+    let restored = SqliteStore::open(destination.join("database.sqlite3"))
         .unwrap()
         .load_workspace()
         .unwrap()

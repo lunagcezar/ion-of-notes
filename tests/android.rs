@@ -80,6 +80,21 @@ fn android_physical_smoke_scripts_and_evidence_contract_are_documented() {
             assert!(script.contains(needle), "{path} missing {needle}");
         }
     }
+    let bash_physical =
+        std::fs::read_to_string(root.join("scripts/bash/smoke-android-physical.sh")).unwrap();
+    for needle in [
+        "--protocol",
+        "background-resume.png",
+        "rotation-landscape.png",
+        "rotation-portrait.png",
+        "force-stop-relaunch.png",
+        "protocol_automated",
+    ] {
+        assert!(
+            bash_physical.contains(needle),
+            "smoke-android-physical.sh missing protocol check {needle}"
+        );
+    }
     let docs = std::fs::read_to_string(root.join("docs/operations/android-physical-validation.md"))
         .unwrap();
     for required in [

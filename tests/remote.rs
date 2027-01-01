@@ -644,7 +644,7 @@ async fn real_client_fails_over_after_primary_node_stops_with_shared_store() {
     let persisted_collab = second_store
         .load_collab()
         .expect("load shared collab")
-        .unwrap_or_else(|| CollabState::new());
+        .unwrap_or_default();
     let mut second = WorkspaceServer::with_stores(
         persisted,
         persisted_collab,

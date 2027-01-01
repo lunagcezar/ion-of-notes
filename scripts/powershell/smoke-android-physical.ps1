@@ -9,7 +9,8 @@ param(
     [int]$SettleSeconds = 10,
     [switch]$SkipBuild,
     [switch]$SkipInstall,
-    [switch]$KeepData
+    [switch]$KeepData,
+    [switch]$Protocol
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -91,6 +92,32 @@ try {
         if ($proc.ExitCode -eq 0 -and (Test-Path "$out/first-frame.png") -and (Get-Item "$out/first-frame.png").Length -ge 4096) { $captured = $true } else { Start-Sleep -Seconds 2 }
     }
     if (-not $captured) { throw 'screenshot capture failed or stayed black/empty' }
+    $protocolChecks = [ordered]@{}
+    if ($Protocol) {
+        & $adb -s $Serial shell input keyevent KEYCODE_HOME *> $null
+        Start-Sleep -Seconds 1
+        $bg = (& $adb -s $Serial shell am start -W -n com.ionofnotes.app/com.ionofnotes.app.IonActivity 2>&1 | Out-String)
+        Set-Content -LiteralPath "$out/background-resume.txt" -Value $bg -Encoding utf8
+        $bgOk = ($bg -match 'Status: ok') -and (& $adb -s $Serial shell pidof com.ionofnotes.app 2>$null)
+        $origRotation = (& $adb -s $Serial shell settings get system user_rotation 2>$null | Out-String).Trim()
+        $origAccel = (& $adb -s $Serial shell settings get system accelerometer_rotation 2>$null | Out-String).Trim()
+        & $adb -s $Serial shell settings put system accelerometer_rotation 0 *> $null
+        & $adb -s $Serial shell settings put system user_rotation 1 *> $null
+        Start-Sleep -Seconds 2
+        $rotationAlive = (& $adb -s $Serial shell pidof com.ionofnotes.app 2>$null)
+        & $adb -s $Serial shell settings put system user_rotation 0 *> $null
+        Start-Sleep -Seconds 2
+        if ($origAccel -and $origAccel -ne 'null') { & $adb -s $Serial shell settings put system accelerometer_rotation $origAccel *> $null }
+        if ($origRotation -and $origRotation -ne 'null') { & $adb -s $Serial shell settings put system user_rotation $origRotation *> $null }
+        & $adb -s $Serial shell am force-stop com.ionofnotes.app *> $null
+        Start-Sleep -Seconds 1
+        $cold = (& $adb -s $Serial shell am start -W -n com.ionofnotes.app/com.ionofnotes.app.IonActivity 2>&1 | Out-String)
+        Set-Content -LiteralPath "$out/force-stop-relaunch.txt" -Value $cold -Encoding utf8
+        Start-Sleep -Seconds $SettleSeconds
+        $coldOk = ($cold -match 'Status: ok') -and (& $adb -s $Serial shell pidof com.ionofnotes.app 2>$null)
+        if (-not ($bgOk -and $rotationAlive -and $coldOk)) { throw 'physical lifecycle protocol check failed' }
+        $protocolChecks = [ordered]@{ background_resume = $true; rotation_survived = $true; force_stop_relaunch = $true }
+    }
     $summary = [ordered]@{
         spec = 675
         status = 'physical-smoke-captured'
@@ -106,7 +133,8 @@ try {
             devices = "$out/devices.txt"; device = "$out/device.txt"; install = "$out/install.txt"
             launch = "$out/launch.txt"; logcat = "$out/logcat.txt"; screenshot = "$out/first-frame.png"
         }
-        checks = [ordered]@{ clean_install = $true; first_frame_rendered = $true; process_alive = $true; logcat_clean = $true }
+        checks = [ordered]@{ clean_install = $true; first_frame_rendered = $true; process_alive = $true; logcat_clean = $true; background_resume = [bool]$protocolChecks['background_resume']; rotation_survived = [bool]$protocolChecks['rotation_survived']; force_stop_relaunch = [bool]$protocolChecks['force_stop_relaunch'] }
+        protocol_automated = [bool]$Protocol
         manual_protocol_pending = @(
             'IME preedit and rotation', 'TalkBack labels and focus order',
             'unacknowledged edit flush/recovery', 'offline reconnect and conflict',

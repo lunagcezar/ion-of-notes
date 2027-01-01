@@ -1601,3 +1601,4 @@ versions from the same read transaction.
 - Spec 834. Bind physical/operational evidence to exact package artifact hashes with preserved logs/checksums and report validated packaged components during package verification (R32-08).
 - Spec 835. Add deterministic command-sequence invariants across memory, SQLite and opt-in PostgreSQL covering integrity, digest, revision monotonicity, confirmation equivalence, durability and backup/restore recoverability (R32 test strategy).
 - Spec 836. Strengthen remote-confirmation benchmark with full workspace equality/digest validation, simultaneous/structure batches, phase timings/p99/fallback rate, and add an independent-connection SQLite writer contention benchmark (R32 performance methodology).
+- Spec 837. Add automated physical Android lifecycle protocol revalidation and rerun the full physical/operational recovery rehearsal on current binaries with preserved evidence (R32 platform validation).

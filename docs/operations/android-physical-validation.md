@@ -303,3 +303,16 @@ evidence is under `target/android/physical/r31/` with APK SHA-256
 0815 also recorded the same tablet as a server node over PostgreSQL/Redis with
 desktop-node shutdown continuity. Windows native installation remains an
 external check not executed here.
+
+
+## R32 physical lifecycle revalidation (spec 0837)
+
+The historical protocol rows above (IME/rotation, TalkBack, flush/recovery,
+offline conflict, history restore, export and complete backup restore) were
+completed on the same `SM-X230` tablet in specs 0679 and 0680. In R32 the
+physical script gained `--protocol` to automate current-build lifecycle
+revalidation: background/resume, portrait/landscape rotation and cold
+force-stop relaunch with screenshot/logcat evidence, failing on empty frames
+or runtime errors. The final R32 run is recorded in the R32 ledger/evidence
+bundle together with the Linux+Android Redis/PostgreSQL operational recovery
+rehearsal.

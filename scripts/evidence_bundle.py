@@ -177,6 +177,9 @@ def bind(args: argparse.Namespace) -> int:
         for key_name, path_value in (physical.get("evidence") or {}).items():
             if isinstance(path_value, str):
                 copy_if_file(Path(path_value), logs_dir, "physical", copied)
+        for key_name, path_value in (physical.get("protocol_evidence") or {}).items():
+            if isinstance(path_value, str):
+                copy_if_file(Path(path_value), logs_dir, "physical-protocol", copied)
     if operational:
         logs = operational.get("logs") or {}
         for path_value in logs.get("linux_runs", []):
@@ -198,8 +201,10 @@ def bind(args: argparse.Namespace) -> int:
         "features": manifest.get("features"),
         "source_dirty": manifest.get("source_dirty"),
         "physical": {
-            "device_serial": (physical or {}).get("device_serial"),
-            "device_model": (physical or {}).get("device_model"),
+            "device_serial": (physical or {}).get("device_serial")
+            or (physical or {}).get("serial"),
+            "device_model": (physical or {}).get("device_model")
+            or (physical or {}).get("model"),
             "android_api": (physical or {}).get("android_api"),
             "status": (physical or {}).get("status"),
             "checks": (physical or {}).get("checks"),

@@ -296,10 +296,7 @@ fn independent_sqlite_servers_report_writer_contention() {
         handles.push(thread::spawn(move || {
             let store = SqliteStore::open(&db).expect("independent store");
             let loaded = store.load_workspace().expect("load").expect("workspace");
-            let collab = store
-                .load_collab()
-                .expect("collab")
-                .unwrap_or_else(CollabState::new);
+            let collab = store.load_collab().expect("collab").unwrap_or_default();
             let mut server =
                 WorkspaceServer::with_stores(loaded, collab, store.clone(), store.clone());
             server.use_snapshot_store(store);

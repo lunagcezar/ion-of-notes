@@ -12,6 +12,7 @@ settle=10
 skip_build=0
 skip_install=0
 keep_data=0
+protocol=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --apk|-Apk) apk="$2"; shift 2 ;;
@@ -22,6 +23,7 @@ while [ $# -gt 0 ]; do
         --skip-build|-SkipBuild) skip_build=1; shift ;;
         --skip-install|-SkipInstall) skip_install=1; shift ;;
         --keep-data|-KeepData) keep_data=1; shift ;;
+        --protocol|-Protocol) protocol=1; shift ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -92,10 +94,58 @@ for _ in 1 2 3 4 5; do
     sleep 2
 done
 [ "$captured" -eq 1 ] || { echo "screenshot capture failed or stayed black/empty" >&2; exit 1; }
-python3 - "$out" "$serial" "$model" "$api" "$size" "$apk_path" "$pid" "$root" <<'PY'
+protocol_checks='"{}"'
+if [ "$protocol" -eq 1 ]; then
+    background_ok=0
+    rotation_ok=0
+    force_stop_ok=0
+    "$adb" -s "$serial" shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+    sleep 1
+    "$adb" -s "$serial" shell am start -W -n com.ionofnotes.app/com.ionofnotes.app.IonActivity 2>&1 | tr -d '\r' > "$out/background-resume.txt"
+    if grep -q 'Status: ok' "$out/background-resume.txt" && [ -n "$("$adb" -s "$serial" shell pidof com.ionofnotes.app 2>/dev/null | tr -d '\r' || true)" ]; then
+        background_ok=1
+    fi
+    "$adb" -s "$serial" exec-out screencap -p > "$out/background-resume.png" 2>/dev/null || true
+
+    orig_rotation="$("$adb" -s "$serial" shell settings get system user_rotation 2>/dev/null | tr -d '\r' || true)"
+    orig_accel="$("$adb" -s "$serial" shell settings get system accelerometer_rotation 2>/dev/null | tr -d '\r' || true)"
+    "$adb" -s "$serial" shell settings put system accelerometer_rotation 0 >/dev/null 2>&1 || true
+    "$adb" -s "$serial" shell settings put system user_rotation 1 >/dev/null 2>&1 || true
+    sleep 2
+    "$adb" -s "$serial" exec-out screencap -p > "$out/rotation-landscape.png" 2>/dev/null || true
+    "$adb" -s "$serial" shell settings put system user_rotation 0 >/dev/null 2>&1 || true
+    sleep 2
+    "$adb" -s "$serial" exec-out screencap -p > "$out/rotation-portrait.png" 2>/dev/null || true
+    if [ -n "$orig_accel" ] && [ "$orig_accel" != "null" ]; then
+        "$adb" -s "$serial" shell settings put system accelerometer_rotation "$orig_accel" >/dev/null 2>&1 || true
+    fi
+    if [ -n "$orig_rotation" ] && [ "$orig_rotation" != "null" ]; then
+        "$adb" -s "$serial" shell settings put system user_rotation "$orig_rotation" >/dev/null 2>&1 || true
+    fi
+    if [ -n "$("$adb" -s "$serial" shell pidof com.ionofnotes.app 2>/dev/null | tr -d '\r' || true)" ] && [ -s "$out/rotation-landscape.png" ] && [ -s "$out/rotation-portrait.png" ]; then
+        rotation_ok=1
+    fi
+
+    "$adb" -s "$serial" shell am force-stop com.ionofnotes.app >/dev/null 2>&1 || true
+    sleep 1
+    "$adb" -s "$serial" shell am start -W -n com.ionofnotes.app/com.ionofnotes.app.IonActivity 2>&1 | tr -d '\r' > "$out/force-stop-relaunch.txt"
+    sleep "$settle"
+    if grep -q 'Status: ok' "$out/force-stop-relaunch.txt" && [ -n "$("$adb" -s "$serial" shell pidof com.ionofnotes.app 2>/dev/null | tr -d '\r' || true)" ]; then
+        force_stop_ok=1
+    fi
+    "$adb" -s "$serial" exec-out screencap -p > "$out/force-stop-relaunch.png" 2>/dev/null || true
+    "$adb" -s "$serial" logcat -d -v threadtime > "$out/logcat.txt" 2>&1 || true
+    if grep -Eq 'ion-of-notes Android startup failed|Process: com\.ionofnotes\.app|panicked at' "$out/logcat.txt"; then
+        echo "runtime errors found in protocol logcat" >&2; exit 1
+    fi
+    [ "$background_ok" -eq 1 ] && [ "$rotation_ok" -eq 1 ] && [ "$force_stop_ok" -eq 1 ] || {
+        echo "physical lifecycle protocol check failed (background=$background_ok rotation=$rotation_ok force_stop=$force_stop_ok)" >&2; exit 1; }
+    protocol_checks="{\"background_resume\": true, \"rotation_survived\": true, \"force_stop_relaunch\": true}"
+fi
+python3 - "$out" "$serial" "$model" "$api" "$size" "$apk_path" "$pid" "$root" "$protocol" "$protocol_checks" <<'PY'
 import datetime, hashlib, json, sys
 from pathlib import Path
-out, serial, model, api, size, apk, pid, root = sys.argv[1:]
+out, serial, model, api, size, apk, pid, root, protocol, protocol_checks = sys.argv[1:]
 out = Path(out); apk = Path(apk)
 summary = {
     "spec": 675,
@@ -121,6 +171,14 @@ summary = {
         "first_frame_rendered": True,
         "process_alive": True,
         "logcat_clean": True,
+        **json.loads(protocol_checks),
+    },
+    "protocol_automated": protocol == "1",
+    "protocol_evidence": {
+        "background_resume": str(out / "background-resume.png"),
+        "rotation_landscape": str(out / "rotation-landscape.png"),
+        "rotation_portrait": str(out / "rotation-portrait.png"),
+        "force_stop_relaunch": str(out / "force-stop-relaunch.png"),
     },
     "manual_protocol_pending": [
         "IME preedit and rotation",

@@ -7,6 +7,7 @@ use crate::ui::commands::Command;
 use crate::ui::constants::{FONT_ROW, SPACE_8, SPACE_12, SPACE_16};
 use crate::ui::palette::Palette;
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::ui) fn render_workspace_conflicts(
     ui: &mut egui::Ui,
     conflicts: &[WorkspaceConflict],

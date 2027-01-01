@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0837. Add automated physical Android lifecycle protocol and final physical/operational recovery rehearsal.
+
 - Spec 0836. Add validated remote-confirmation phase benchmark and independent SQLite writer contention harness.
 
 - Spec 0835. Add deterministic command-sequence invariant tests across memory, SQLite and PostgreSQL.

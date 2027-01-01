@@ -8170,7 +8170,7 @@ fn conflict_panel_keyboard_shortcuts_control_resolution() {
     let panel = render(vec![]);
     click_preview(&mut render, preview_text(&panel, "Use remote version"));
     render(vec![]);
-    assert!(app.borrow().workspace_conflicts().len() > 0);
+    assert!(!app.borrow().workspace_conflicts().is_empty());
     render(vec![Event::Key {
         key: Key::Escape,
         physical_key: None,
@@ -8178,7 +8178,7 @@ fn conflict_panel_keyboard_shortcuts_control_resolution() {
         repeat: false,
         modifiers: Modifiers::NONE,
     }]);
-    assert!(app.borrow().workspace_conflicts().len() > 0);
+    assert!(!app.borrow().workspace_conflicts().is_empty());
     let panel = render(vec![]);
     click_preview(&mut render, preview_text(&panel, "Use remote version"));
     render(vec![Event::Key {

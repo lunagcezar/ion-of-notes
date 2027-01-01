@@ -1136,10 +1136,10 @@ fn insert_block(target: &mut Vec<super::Block>, source: &[super::Block], block_i
             return true;
         }
         for parent in source {
-            if let Some(target_parent) = find_block_mut(target, &parent.id) {
-                if insert_block(&mut target_parent.children, &parent.children, block_id) {
-                    return true;
-                }
+            if let Some(target_parent) = find_block_mut(target, &parent.id)
+                && insert_block(&mut target_parent.children, &parent.children, block_id)
+            {
+                return true;
             }
         }
         target.push(source_block.clone());
@@ -1193,7 +1193,7 @@ fn apply_page_field(target: &mut super::Page, source: &super::Page, field: &str)
         "locked" => target.locked = source.locked,
         "available_offline" => target.available_offline = source.available_offline,
         "show_toc" => target.show_toc = source.show_toc,
-        "appearance" => target.appearance = source.appearance.clone(),
+        "appearance" => target.appearance = source.appearance,
         "discussions" => target.discussions = source.discussions,
         "inline_comments" => target.inline_comments = source.inline_comments,
         "archived" => target.archived = source.archived,
