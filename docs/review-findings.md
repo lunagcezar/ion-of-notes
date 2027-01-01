@@ -565,3 +565,20 @@ external-validation findings are tracked in the
 [R30 disposition](review-response.md#r30-disposition) and implemented in specs
 0776–0794. Residual external checks are listed in
 [current open findings](review-response.md#current-open-findings).
+
+
+## R31 review disposition (specs 0795–0818)
+
+R31's structural-snapshot dependency, centralized page-revision, structural
+persistence, confirmation-order, conflict-autosave, subtree lifecycle, comment
+submission lifecycle/classification and V2 limit findings are tracked in the
+[R31 disposition](review-response.md#r31-disposition) and implemented in specs
+0795–0818. The batch also added shared mutation planning and structural
+adapter conformance, deterministic property and heterogeneous failure tests,
+incremental remote save confirmation, shared conflict policy, operational
+capacity ADR-033, semantic restore integrity, real PostgreSQL/Redis/Restic and
+Linux+Android physical node failover evidence, and traceable Android package
+publication. Residual Windows-native validation, independent cryptographic
+audit, full external rolling/recovery rehearsals beyond those executed checks
+and durable E2EE draft persistence remain explicitly listed in
+[current open findings](review-response.md#current-open-findings).

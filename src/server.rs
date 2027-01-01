@@ -1999,7 +1999,9 @@ impl WorkspaceServer {
             op,
             page_id,
             |server| {
-                if full_snapshot {
+                if matches!(op, ChangeOp::Replace) {
+                    server.persist()
+                } else if full_snapshot {
                     server.schedule_full_persist()
                 } else {
                     server.schedule_persist(page_id, block_id)

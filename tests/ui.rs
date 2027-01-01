@@ -5036,7 +5036,8 @@ fn close_flushes_pending_typing_before_the_debounce_elapses() {
     }
     assert!(
         closed,
-        "close did not complete after catalog acknowledgment"
+        "close did not complete after catalog acknowledgment; pending={:?}",
+        app.pending_departure_reason()
     );
     common::remove(&catalog_path);
     let _ = std::fs::remove_dir_all(&folder);

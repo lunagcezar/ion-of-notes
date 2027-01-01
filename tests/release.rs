@@ -832,8 +832,7 @@ fn restore_rejects_semantically_inconsistent_workspace_bundle() {
     assert_eq!(error.phase(), OpsPhase::Verification);
     assert!(
         error.to_string().contains("revision digest"),
-        "semantic restore error should explain digest mismatch: {}",
-        error.to_string()
+        "semantic restore error should explain digest mismatch: {error}"
     );
     assert!(!destination.exists());
     std::fs::remove_dir_all(root).unwrap();

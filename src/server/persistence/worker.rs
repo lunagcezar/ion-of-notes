@@ -203,21 +203,21 @@ impl WorkspaceServer {
                 worker_queue.fetch_sub(1, Ordering::Relaxed);
                 match job {
                     PersistJob::Write(write, ack) => {
-                        if let Some((kind, message, blocked)) = &failure {
-                            if *blocked {
-                                if write.structural_snapshot {
-                                    worker_pending_snapshots.fetch_sub(1, Ordering::SeqCst);
-                                }
-                                let error = io::Error::new(*kind, message.clone());
-                                tracing::warn!(
-                                    page = write.page_id.as_deref().unwrap_or("__snapshot__"),
-                                    "rejecting persistence write queued behind a rejected snapshot"
-                                );
-                                if let Some(ack) = ack {
-                                    let _ = ack.send(Err(error));
-                                }
-                                continue;
+                        if let Some((kind, message, blocked)) = &failure
+                            && *blocked
+                        {
+                            if write.structural_snapshot {
+                                worker_pending_snapshots.fetch_sub(1, Ordering::SeqCst);
                             }
+                            let error = io::Error::new(*kind, message.clone());
+                            tracing::warn!(
+                                page = write.page_id.as_deref().unwrap_or("__snapshot__"),
+                                "rejecting persistence write queued behind a rejected snapshot"
+                            );
+                            if let Some(ack) = ack {
+                                let _ = ack.send(Err(error));
+                            }
+                            continue;
                         }
                         let result = run_persist_job(&stores, &write);
                         match &result {

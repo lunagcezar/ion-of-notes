@@ -438,8 +438,9 @@ fn merge_order(
         result
     };
     let mut result = order;
+    let present: std::collections::HashSet<String> = result.iter().cloned().collect();
     for id in alive {
-        if !result.contains(id) {
+        if !present.contains(id) {
             result.push(id.clone());
         }
     }
@@ -459,9 +460,10 @@ fn merge_by_id<T: Clone + PartialEq>(
     let confirmed_map: HashMap<String, &T> =
         confirmed.iter().map(|item| (id(item), item)).collect();
     let mut keys = Vec::new();
+    let mut seen_keys = std::collections::HashSet::new();
     for item in base.iter().chain(local.iter()).chain(confirmed.iter()) {
         let key = id(item);
-        if !keys.contains(&key) {
+        if seen_keys.insert(key.clone()) {
             keys.push(key);
         }
     }
@@ -612,8 +614,9 @@ fn merge_blocks(
         .map(|block| (block.id.as_str(), block))
         .collect();
     let mut keys: Vec<String> = Vec::new();
+    let mut seen_keys = std::collections::HashSet::new();
     for block in base.iter().chain(local.iter()).chain(confirmed.iter()) {
-        if !keys.contains(&block.id) {
+        if seen_keys.insert(block.id.clone()) {
             keys.push(block.id.clone());
         }
     }
@@ -795,8 +798,9 @@ fn merge_page_list(
         .map(|page| (page.id.as_str(), page))
         .collect();
     let mut keys: Vec<String> = Vec::new();
+    let mut seen_keys = std::collections::HashSet::new();
     for page in base.iter().chain(local.iter()).chain(confirmed.iter()) {
-        if !keys.contains(&page.id) {
+        if seen_keys.insert(page.id.clone()) {
             keys.push(page.id.clone());
         }
     }

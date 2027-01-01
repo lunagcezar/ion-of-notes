@@ -445,12 +445,12 @@ fn verify_restored_workspace_semantics(
     }
     for comment in &workspace.comments {
         for attachment in &comment.attachments {
-            if let crate::model::FileObject::FileUpload { id } = &attachment.file {
-                if !upload_ids.contains(id.as_str()) || !uploads.join(id).is_file() {
-                    return Err(integrity_error(
-                        "restored comment attachment references a missing upload",
-                    ));
-                }
+            if let crate::model::FileObject::FileUpload { id } = &attachment.file
+                && (!upload_ids.contains(id.as_str()) || !uploads.join(id).is_file())
+            {
+                return Err(integrity_error(
+                    "restored comment attachment references a missing upload",
+                ));
             }
         }
     }

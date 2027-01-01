@@ -168,3 +168,16 @@ APK `568e62fc817a09bb0ad35939ff1af750f3bdfc232f6aaa9286ce344ff8009565`
 `38d3acaaa781cd04c9801634c9477adbe8bf93260c55fd926e3cba09c84f0836`. The package manifest and archive were verified by
 `package_manifest.py verify`; the previous generation is preserved as the
 atomic legacy copy under `dist/.ion-releases/`.
+
+
+## Final R31 artifact refresh (spec 0818)
+
+After the final-gate fixes in spec 0818 (synchronous full-replacement
+persistence reporting and desktop snapshot edit-revision propagation), the
+Android arm64-v8a debug package is rebuilt from the clean spec 0818 commit and
+physically smoke-tested again on `SM-X230` (`RXGL80HHHSP`). The authoritative
+source commit, tested APK hash and artifact hashes are recorded in
+`dist/android-arm64-v8a/manifest.json`; the physical evidence is in
+`target/android/physical/r31-final/summary.json`. This supersedes the earlier
+spec 0817 package built from `f4ad4d3e` without rewriting its historical
+record.

@@ -2464,3 +2464,55 @@ Follow a lost remote comment acknowledgement through the protected submission
 slot and typed error classification, then measure a 10,000-page incremental
 PATCH with the opt-in release harness and identify which values are asserted
 rather than merely printed.
+
+
+## 31. R31: structural snapshots, edit revisions and incremental confirmation
+
+**Problem.** R31 found that structural snapshot queues could accept dependents
+behind a rejected snapshot, page edit tokens were not advanced centrally on
+every write path, multi-page structural mutations could persist only partial
+diffs, confirmation reconciliation lost remote order, conflicts did not block
+autosave, subtree lifecycle and comment submission slots retained stale
+intents, and remote save confirmation downloaded the whole workspace.
+
+**Mechanism.** `pending_snapshots` permits one awaiting structural snapshot;
+a rejected full snapshot latches failure and blocks queued writes/collab until
+baseline recovery. `commit_with_persistence` bumps page `edit_revision` via
+`WorkspaceMutationPlan` copy-on-write baseline, covering CRDT, structural,
+block/property, import and replacement paths. Structural page mutations use
+`write_structural`/full snapshots while clustered scope still resolves page
+diffs. Reconciliation merges order three ways; unresolved conflicts gate
+`commit_edits` behind shared `ConflictPolicy`/`ConflictResolution`. Subtree
+lifecycle confirmations supersede all affected slots; comment submissions
+separate attempt-in-flight from durable outcome-unknown, reserve recovery
+metadata bytes and classify local pre-request rejections. `/api/v2/workspace/confirmation`
+returns compact metadata, order, changed pages and cursor with full-reset
+fallback; remote state keeps its confirmation cursor. Restore validates the
+restored bundle semantically before publication.
+
+**Where to read.** [`src/server.rs`](../src/server.rs),
+[`src/server/persistence/worker.rs`](../src/server/persistence/worker.rs),
+[`src/server/persistence/recovery.rs`](../src/server/persistence/recovery.rs),
+[`src/ui/apply.rs`](../src/ui/apply.rs),
+[`src/ui/transition/readiness.rs`](../src/ui/transition/readiness.rs),
+[`src/ui/comment_submissions.rs`](../src/ui/comment_submissions.rs),
+[`crates/ion-model/src/diff.rs`](../crates/ion-model/src/diff.rs),
+[`crates/ion-model/src/workspace.rs`](../crates/ion-model/src/workspace.rs),
+[`src/ops/workspace_bundle.rs`](../src/ops/workspace_bundle.rs),
+[`src/client/comments.rs`](../src/client/comments.rs),
+[`tests/failure_matrix.rs`](../tests/failure_matrix.rs),
+[`tests/release_perf.rs`](../tests/release_perf.rs),
+[`tests/load.rs`](../tests/load.rs).
+
+**Limits.** Benchmark and rehearsal numbers are host-local evidence, not
+cross-host budgets. Windows native installation, independent cryptographic
+audit, further external rolling migration/recovery rehearsals and durable
+E2EE draft persistence remain explicit gaps. `ion-storage` remains deferred
+under ADR-031 because the valuable boundary is transactional behavior.
+
+**Exercises.** Follow a failed structural snapshot and verify a queued write is
+rejected until recovery, then trace a stale page PATCH token after a CRDT or
+full-replacement edit. Reconcile a local edit against a remote reorder and
+explain when confirmation reports an order conflict. Finally compare a remote
+save's full-workspace bytes with its confirmation response and inspect how
+`RemoteState.confirmation_cursor` prevents a full reset unless required.

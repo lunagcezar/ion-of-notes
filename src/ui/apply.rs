@@ -772,6 +772,11 @@ impl IonOfNotesApp {
             Ok(accepted) => {
                 self.workspace.version = accepted.version;
                 self.workspace.revision_digest = accepted.revision_digest.clone();
+                for page in &accepted.pages {
+                    if let Some(local) = self.workspace.page_mut(&page.id) {
+                        local.edit_revision = page.edit_revision;
+                    }
+                }
                 self.last_committed = accepted.clone();
                 self.saves.catalog_candidate = Some(accepted);
                 self.saves.request_error = None;

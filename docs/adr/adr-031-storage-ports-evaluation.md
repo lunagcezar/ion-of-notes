@@ -100,3 +100,26 @@ SQLite/indexed defaults, real PostgreSQL/Redis external smoke and a real Restic
 restore drill; physical Android, Windows-native and independent cryptographic
 verification remain external release checks rather than reasons to split the
 crate prematurely.
+
+
+## Amendment (2027-01-01, R31 / specs 0795–0818)
+
+R31 kept the persistence coordinator internal modules
+(`src/server/persistence/{mod,admission,worker,recovery,outcomes,snapshots}.rs`)
+and strengthened their shared contracts: one pending structural snapshot with
+failure-blocked dependents, explicit full-snapshot structural persistence,
+shared `WorkspaceMutationPlan` scope resolution, centralized page edit-revision
+advancement, structural conformance on SQLite/PostgreSQL and semantic
+read-only verification before restore publication. External PostgreSQL/Redis,
+real Restic and physical Linux+Android node failover rehearsals passed.
+
+The decision remains **not to extract `ion-storage` yet**. The adapters still
+own root collaboration and cluster coordination DTOs, and the R31 work shows
+the valuable boundary is transactional behavior (snapshot/outcome atomicity,
+revision bindings, recovery fencing, retention and verification) rather than
+file layout. Extraction criteria remain one stable adapter-neutral
+transactional mutation contract, shared revision/ownership semantics, common
+error/retention lifecycle and conformance coverage across memory/SQLite/
+PostgreSQL. Windows-native installation, independent cryptographic audit and
+further rolling/recovery rehearsals remain external verification gaps, not
+reasons to split the crate prematurely.
