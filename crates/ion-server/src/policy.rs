@@ -301,6 +301,16 @@ pub const ROUTES: &[RoutePolicy] = &[
     },
     RoutePolicy {
         methods: &[Method::Get],
+        path: "/api/v2/workspace/confirmation",
+        kind: MatchKind::Exact,
+        suffix: None,
+        capability: Capability::ReadContent,
+        block_limit: BlockLimit::None,
+        owner_only: false,
+        page_scoped: false,
+    },
+    RoutePolicy {
+        methods: &[Method::Get],
         path: "/api/v2/workspace",
         kind: MatchKind::Exact,
         suffix: None,

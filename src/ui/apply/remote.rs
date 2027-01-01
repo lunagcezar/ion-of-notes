@@ -94,6 +94,7 @@ impl IonOfNotesApp {
             };
             worker.send(RemoteCommand::SavePage {
                 page: Box::new(page),
+                since: self.last_committed.version,
             })
         };
         if sent {
@@ -296,6 +297,7 @@ impl IonOfNotesApp {
                 page_id,
                 result,
                 workspace,
+                confirmation,
             } => {
                 self.remote.saves_in_flight = self.remote.saves_in_flight.saturating_sub(1);
                 match *result {
@@ -312,15 +314,23 @@ impl IonOfNotesApp {
                         if let Some(committed) = self.last_committed.page_mut(&page_id) {
                             *committed = saved;
                         }
-                        match workspace {
-                            Some(confirmed) => {
-                                self.apply_workspace_confirmation(*confirmed);
-                            }
-                            None => {
-                                // The PATCH committed; only the confirmation
-                                // snapshot read failed. Retry the read instead
-                                // of resending the page PATCH (spec 0779).
+                        if let Some(confirmation) = confirmation {
+                            if let Some(confirmed) = confirmation.apply_to(&self.last_committed) {
+                                self.apply_workspace_confirmation(confirmed);
+                            } else {
                                 self.remote.workspace_confirmation_pending = true;
+                            }
+                        } else {
+                            match workspace {
+                                Some(confirmed) => {
+                                    self.apply_workspace_confirmation(*confirmed);
+                                }
+                                None => {
+                                    // The PATCH committed; only the confirmation
+                                    // snapshot read failed. Retry the read instead
+                                    // of resending the page PATCH (spec 0779).
+                                    self.remote.workspace_confirmation_pending = true;
+                                }
                             }
                         }
                     }

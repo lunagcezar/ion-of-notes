@@ -325,6 +325,60 @@ impl WorkspaceServer {
                 200,
                 Envelope::ok(self.project_workspace(connection)),
             ))),
+            (Method::Get, "/api/v2/workspace/confirmation") => {
+                let since = query
+                    .split('&')
+                    .find_map(|pair| pair.strip_prefix("since="))
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(0);
+                let projected = self.project_workspace(connection);
+                let batch = self.collab.changes_since(since);
+                let cursor = batch.cursor;
+                let mut reset_required = batch.reset_required || since > cursor;
+                let mut changed_ids = Vec::new();
+                for change in &batch.changes {
+                    if change.page_id.starts_with("__")
+                        || matches!(change.op, crate::collab::ChangeOp::Delete)
+                    {
+                        reset_required = true;
+                    } else if !changed_ids.contains(&change.page_id) {
+                        changed_ids.push(change.page_id.clone());
+                    }
+                }
+                let mut pages = Vec::new();
+                if !reset_required {
+                    for id in &changed_ids {
+                        let Some(page) = projected.page(id) else {
+                            reset_required = true;
+                            break;
+                        };
+                        pages.push(page.clone());
+                    }
+                }
+                if reset_required {
+                    pages.clear();
+                }
+                let page_order = if reset_required {
+                    Vec::new()
+                } else {
+                    projected.pages.iter().map(|page| page.id.clone()).collect()
+                };
+                let mut metadata = projected;
+                metadata.replace_pages(Vec::new());
+                ok(json(
+                    200,
+                    Envelope::ok(crate::model::WorkspaceConfirmation {
+                        workspace_version: self.workspace.version,
+                        revision_digest: self.workspace.revision_digest.clone(),
+                        collaboration_cursor: cursor,
+                        reset_required,
+                        metadata,
+                        page_order,
+                        pages,
+                        removed_pages: Vec::new(),
+                    }),
+                ))
+            }
             (Method::Post, "/api/v2/realtime/ticket") => {
                 let ticket = self.issue_realtime_ticket(connection);
                 ok(json(

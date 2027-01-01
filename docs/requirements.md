@@ -1573,3 +1573,4 @@ versions from the same read transaction.
 - Spec 806. Exercise reorder, subtree trash/restore, marker and digest persistence through one shared structural conformance contract on SQLite and PostgreSQL (R31-03 external).
 - Spec 807. Extend the failure matrix with heterogeneous intermediate operation chains and verify final durable state/digest across reopen (R31 test strategy).
 - Spec 808. Add deterministic property tests for reconciliation identity/local preservation and generated API mutation persistence equality across SQLite reopen (R31 test strategy).
+- Spec 809. Add incremental workspace save confirmation (metadata, page order, changed pages, sync cursor, reset fallback) and use it in remote save confirmation instead of full workspace GETs (R31 performance).

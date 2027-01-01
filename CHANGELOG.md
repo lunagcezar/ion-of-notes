@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0809. Add incremental remote save confirmation with reset fallback and wire the remote worker to avoid full workspace downloads (R31 performance).
+
 - Spec 0808. Add deterministic property tests for reconciliation and persistence invariants.
 
 - Spec 0807. Add heterogeneous intermediate-operation failure matrix chains across reorder, CRDT, trash/restore and replacement.

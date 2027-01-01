@@ -57,6 +57,57 @@ pub struct Workspace {
     pub(crate) search_cache: SearchCacheCell,
 }
 
+/// Incremental remote confirmation after a save: workspace metadata without
+/// pages, current page order, only pages changed since the caller's cursor and
+/// a reset flag when a full snapshot is required (spec 0809).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceConfirmation {
+    pub workspace_version: u64,
+    pub revision_digest: String,
+    pub collaboration_cursor: u64,
+    pub reset_required: bool,
+    pub metadata: Workspace,
+    pub page_order: Vec<String>,
+    pub pages: Vec<Page>,
+    #[serde(default)]
+    pub removed_pages: Vec<String>,
+}
+
+impl WorkspaceConfirmation {
+    /// Reconstruct the confirmed workspace from the client's previous base and
+    /// incremental confirmation payload. Returns `None` when required pages
+    /// are missing (caller falls back to a full workspace snapshot).
+    pub fn apply_to(&self, base: &Workspace) -> Option<Workspace> {
+        if self.reset_required {
+            return None;
+        }
+        let mut next = self.metadata.clone();
+        let changed: std::collections::HashMap<&str, &Page> = self
+            .pages
+            .iter()
+            .map(|page| (page.id.as_str(), page))
+            .collect();
+        let mut pages = Vec::with_capacity(self.page_order.len());
+        for id in &self.page_order {
+            let page = changed
+                .get(id.as_str())
+                .copied()
+                .or_else(|| base.page(id))
+                .cloned()?;
+            pages.push(page);
+        }
+        for page in &self.pages {
+            if !self.page_order.iter().any(|id| id == &page.id) {
+                pages.push(page.clone());
+            }
+        }
+        next.replace_pages(pages);
+        next.version = self.workspace_version;
+        next.revision_digest = self.revision_digest.clone();
+        Some(next)
+    }
+}
+
 impl PartialEq for Workspace {
     fn eq(&self, other: &Self) -> bool {
         self.name == other.name

@@ -26,6 +26,7 @@ pub(super) enum RemoteCommand {
     },
     SavePage {
         page: Box<Page>,
+        since: u64,
     },
     FetchWorkspace,
     ReplaceWorkspace {
@@ -92,6 +93,7 @@ pub(super) enum RemoteResult {
         page_id: String,
         result: Box<Result<Page, String>>,
         workspace: Option<Box<Workspace>>,
+        confirmation: Option<Box<crate::model::WorkspaceConfirmation>>,
     },
     WorkspaceSnapshot {
         result: Result<Box<Workspace>, String>,
@@ -187,19 +189,28 @@ fn run(
                 query,
                 version,
             },
-            RemoteCommand::SavePage { page } => {
+            RemoteCommand::SavePage { page, since } => {
                 let page_id = page.id.clone();
                 let result = client
                     .update_page_v2(&page)
                     .map_err(|error| error.to_string());
-                let workspace = result
-                    .is_ok()
-                    .then(|| client.workspace_v2().ok().map(Box::new))
-                    .flatten();
+                let mut workspace = None;
+                let mut confirmation = None;
+                if result.is_ok() {
+                    match client.workspace_confirmation_v2(since) {
+                        Ok(confirmation_value) if !confirmation_value.reset_required => {
+                            confirmation = Some(Box::new(confirmation_value));
+                        }
+                        _ => {
+                            workspace = client.workspace_v2().ok().map(Box::new);
+                        }
+                    }
+                }
                 RemoteResult::SavePage {
                     page_id,
                     result: Box::new(result),
                     workspace,
+                    confirmation,
                 }
             }
             RemoteCommand::FetchWorkspace => RemoteResult::WorkspaceSnapshot {

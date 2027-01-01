@@ -80,6 +80,20 @@ impl<A: RequestTransport> Client<A> {
         self.call_v2(request)
     }
 
+    /// Incremental confirmation after a save since the given workspace
+    /// revision/collaboration cursor (spec 0809).
+    pub fn workspace_confirmation_v2(
+        &mut self,
+        since: u64,
+    ) -> Result<WorkspaceConfirmation, ClientError> {
+        let request = self.v2_request(
+            Method::Get,
+            format!("/api/v2/workspace/confirmation?since={since}"),
+            None,
+        )?;
+        self.call_v2(request)
+    }
+
     pub fn replace_workspace_v2(
         &mut self,
         workspace: &Workspace,

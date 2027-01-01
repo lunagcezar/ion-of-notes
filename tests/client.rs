@@ -834,3 +834,52 @@ fn parent_lifecycle_confirmation_supersedes_descendant_lost_ack_intent() {
         "descendant lifecycle previously-uncertain trash must be superseded by parent confirmation"
     );
 }
+
+#[test]
+fn incremental_workspace_confirmation_reconstructs_saved_workspace() {
+    let workspace = Workspace::seed("incremental confirmation");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let before = client.workspace_v2().expect("base workspace");
+    let since = before.version;
+    let mut page = client.get_page_v2("p-home").expect("page");
+    page.title = "Confirmed incrementally".into();
+    client.update_page_v2(&page).expect("patch");
+    let confirmation = client
+        .workspace_confirmation_v2(since)
+        .expect("incremental confirmation");
+    assert!(!confirmation.reset_required);
+    assert!(
+        confirmation
+            .pages
+            .iter()
+            .any(|page| page.id == "p-home" && page.title == "Confirmed incrementally"),
+        "confirmation must include only the changed page payload: {:?}",
+        confirmation.pages
+    );
+    let reconstructed = confirmation
+        .apply_to(&before)
+        .expect("confirmation reconstructs workspace from base");
+    let full = client.workspace_v2().expect("full workspace");
+    assert_eq!(reconstructed, full);
+    assert_eq!(
+        reconstructed.compute_revision_digest(),
+        reconstructed.revision_digest
+    );
+
+    let since = full.version;
+    let ids: Vec<String> = full
+        .pages
+        .iter()
+        .rev()
+        .map(|page| page.id.clone())
+        .collect();
+    client.reorder_pages_v2(&ids).expect("reorder");
+    let reset = client
+        .workspace_confirmation_v2(since)
+        .expect("synthetic structural change requests reset");
+    assert!(
+        reset.reset_required,
+        "page order/structural mutations without per-page delta information must require a full snapshot"
+    );
+    assert!(reset.apply_to(&full).is_none());
+}

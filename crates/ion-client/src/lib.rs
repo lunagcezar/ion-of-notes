@@ -13,7 +13,7 @@ use ion_contract::{
 use ion_model::{
     BlockChildrenRequest, BlockDto, BlockInput, DataSource, DataSourceInput, Database,
     DatabaseInput, Page, PageDraft, PageProperty, PageSummary, PageVersion, SearchResult, View,
-    ViewInput, ViewQueryInput, ViewQueryResult, Workspace,
+    ViewInput, ViewQueryInput, ViewQueryResult, Workspace, WorkspaceConfirmation,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;

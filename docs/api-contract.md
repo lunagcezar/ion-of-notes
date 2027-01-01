@@ -958,6 +958,11 @@ and `href`.
   elements, 2000-character rich text/URL, 1000-character equation, 100 items
   per rich-text/multi-select/relation/people array, 200-character email/phone.
   Violations return `400 validation_error` with `additional_data.limit`.
+- `GET /api/v2/workspace/confirmation?since=<revision>` returns workspace
+  metadata, page order, changed page payloads and a collaboration cursor for
+  incremental save confirmation. It sets `reset_required` when a full
+  workspace snapshot is needed (synthetic/structural changes, deletions,
+  stale cursor or truncated change history).
 - A Free workspace with more than one member has a 1000 lifetime-block limit.
   The write that reaches the limit succeeds; the next block-creating request
   returns `403 restricted_resource` with `additional_data.block_limit:

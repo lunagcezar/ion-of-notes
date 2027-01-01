@@ -84,7 +84,7 @@ pub use view::{
     Filter, Sort, SortDirection, View, ViewConfig, ViewGroup, ViewInput, ViewQueryInput,
     ViewQueryResult, ViewType,
 };
-pub use workspace::Workspace;
+pub use workspace::{Workspace, WorkspaceConfirmation};
 
 /// A short, human-friendly timestamp used for display only.
 pub fn now_label() -> String {
