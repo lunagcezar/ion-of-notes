@@ -810,3 +810,26 @@ fn desktop_comment_flows_use_composite_submissions() {
         }
     });
 }
+
+#[test]
+fn persistence_module_splits_admission_worker_recovery() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/server/persistence");
+    let module = std::fs::read_to_string(root.join("mod.rs")).unwrap();
+    for child in ["admission", "worker", "recovery"] {
+        assert!(
+            module.contains(&format!("mod {child};")),
+            "missing {child} module"
+        );
+        let source = std::fs::read_to_string(root.join(format!("{child}.rs"))).unwrap();
+        assert!(
+            !source.trim().is_empty(),
+            "{child}.rs must own its responsibility"
+        );
+    }
+    let admission = std::fs::read_to_string(root.join("admission.rs")).unwrap();
+    let worker = std::fs::read_to_string(root.join("worker.rs")).unwrap();
+    let recovery = std::fs::read_to_string(root.join("recovery.rs")).unwrap();
+    assert!(admission.contains("fn ensure_persistence_write_admitted"));
+    assert!(worker.contains("fn enable_async_persistence"));
+    assert!(recovery.contains("fn recover_failed_async_mutation"));
+}

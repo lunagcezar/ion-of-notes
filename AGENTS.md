@@ -318,9 +318,12 @@ src/
     pagination.rs   v2 list envelope, opaque cursors, page_size validation
     people.rs
     persistence/
-      mod.rs   persistence adapters, admission, durable revisions and background writer
+      mod.rs   persistence adapter facade, ports, durable revisions and cluster writes
+      admission.rs   write admission, flush barriers, scheduling and full-document writes
       outcomes.rs   pending durable mutation outcomes attached to writes
+      recovery.rs   failure recovery, durable reload and worker confirmation
       snapshots.rs   transactional snapshot and outcome persistence helpers
+      worker.rs   background persistence worker, queue and barrier jobs
     rate_limit.rs   in-process per-connection and workspace rate limiter
     realtime.rs   change-feed hub, protocol messages and presence (spec-040)
     response.rs   Envelope/json/error helpers

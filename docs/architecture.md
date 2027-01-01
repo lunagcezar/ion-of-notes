@@ -892,3 +892,7 @@ Device enrollment and verification use server/handlers/devices.rs. The e2ee faca
 ## Shared confirmation controller (spec 0785)
 
 `ion-model::diff::ConfirmationController` is the single three-way confirmation and conflict path; desktop local and remote confirmation handlers apply its outcome through `IonOfNotesApp::apply_workspace_confirmation`.
+
+## Persistence coordination split (spec 0787)
+
+`src/server/persistence/` separates write admission/barriers (`admission.rs`), background worker queue (`worker.rs`), failure recovery/reload (`recovery.rs`), snapshot helpers and mutation outcomes; `mod.rs` remains the persistence facade and cluster-write coordinator.

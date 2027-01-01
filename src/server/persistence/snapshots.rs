@@ -1,6 +1,6 @@
 //! Transactional snapshot and mutation-outcome persistence helpers.
 
-use super::{PersistStores, PersistWrite};
+use super::worker::{PersistStores, PersistWrite};
 use crate::cluster::ClusterMutationOutcome;
 use crate::collab::CollabState;
 use crate::model::Workspace;

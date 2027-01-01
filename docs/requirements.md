@@ -1551,3 +1551,4 @@ versions from the same read transaction.
 - Spec 784. Carry shared typed permanent/retryable comment-operation errors through the remote worker and unify permanent-error cancellation cleanup (R30-10).
 - Spec 785. Route confirmation reconciliation and conflict tracking through one shared controller used by local and remote desktop paths (R30-11 controller).
 - Spec 786. Route editor PATCH/full-replace and workspace reset through versioned v2 endpoints while retaining legacy API routes (R30 legacy paths).
+- Spec 787. Split server persistence coordination into admission, worker and recovery modules with guarded responsibilities (R30 architecture).
