@@ -916,10 +916,26 @@ impl Workspace {
         ids
     }
 
-    /// Restore a trashed page and its descendants, recomposing the parent
-    /// `ChildPage` markers removed while the subtree was trashed (spec 0783).
+    /// Restore a trashed page and its descendants, automatically restoring
+    /// trashed ancestors so no active page has a trashed parent, and recompose
+    /// the `ChildPage` markers removed while the subtree was trashed
+    /// (specs 0783/0822). Sibling subtrees remain trashed.
     pub fn restore_page(&mut self, id: &str) -> Vec<String> {
-        let ids = self.subtree_ids(id);
+        let mut ids = self.subtree_ids(id);
+        let mut seen: HashSet<String> = ids.iter().cloned().collect();
+        let mut parent = self.page(id).and_then(|page| page.parent.clone());
+        while let Some(parent_id) = parent {
+            if !seen.insert(parent_id.clone()) {
+                break;
+            }
+            let Some(parent_page) = self.page(&parent_id) else {
+                break;
+            };
+            parent = parent_page.parent.clone();
+            if parent_page.trashed {
+                ids.push(parent_id);
+            }
+        }
         let restored: HashSet<String> = ids.iter().cloned().collect();
         let affected: Vec<usize> = self
             .pages

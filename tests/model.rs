@@ -1383,3 +1383,53 @@ fn restoring_a_subtree_recomposes_child_page_markers_idempotently() {
         );
     }
 }
+
+#[test]
+fn restoring_a_descendant_restores_required_ancestors_without_siblings() {
+    let mut ws = Workspace::new("restore ancestors");
+    let mut parent = Page::new("p", "Parent", "");
+    parent.blocks.clear();
+    ws.add_page(parent).unwrap();
+    let mut first = Page::new("first", "First", "");
+    first.parent = Some("p".into());
+    ws.add_page(first).unwrap();
+    let mut second = Page::new("second", "Second", "");
+    second.parent = Some("p".into());
+    ws.add_page(second).unwrap();
+    let mut grand = Page::new("grand", "Grand", "");
+    grand.parent = Some("first".into());
+    ws.add_page(grand).unwrap();
+    ws.normalize_subpage_lists();
+
+    ws.trash_page("p");
+    assert!(ws.page("p").unwrap().trashed);
+    assert!(ws.page("first").unwrap().trashed);
+    assert!(ws.page("second").unwrap().trashed);
+    assert!(ws.page("grand").unwrap().trashed);
+
+    let restored = ws.restore_page("first");
+    assert!(restored.contains(&"first".to_string()));
+    assert!(restored.contains(&"p".to_string()));
+    assert!(!ws.page("p").unwrap().trashed, "ancestor must be restored");
+    assert!(!ws.page("first").unwrap().trashed);
+    assert!(!ws.page("grand").unwrap().trashed);
+    assert!(
+        ws.page("second").unwrap().trashed,
+        "sibling subtree stays trashed"
+    );
+    assert!(
+        ws.pages
+            .iter()
+            .filter(|page| !page.trashed)
+            .filter_map(|page| page.parent.as_deref())
+            .all(|parent| !ws.page(parent).unwrap().trashed),
+        "no active page may have a trashed parent"
+    );
+    assert!(
+        ws.page("p")
+            .unwrap()
+            .blocks
+            .iter()
+            .any(|block| block.kind == BlockKind::ChildPage && block.text == "first")
+    );
+}
