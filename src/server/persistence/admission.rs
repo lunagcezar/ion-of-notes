@@ -92,6 +92,17 @@ impl WorkspaceServer {
         if self.has_unrecovered_snapshot_failure() {
             self.recover_failed_async_mutation()?;
         }
+        if self
+            .persistence
+            .async_writer
+            .as_ref()
+            .is_some_and(|writer| writer.pending_snapshots.load(Ordering::SeqCst) > 0)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "a previous workspace snapshot is awaiting durable confirmation",
+            ));
+        }
         let worker_failed = self
             .persistence
             .async_writer
@@ -169,23 +180,34 @@ impl WorkspaceServer {
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn begin_persistence_recovery(&self) -> io::Result<()> {
         self.ensure_persistence_write_admitted()?;
-        self.try_queue_snapshot_authorized()
+        self.try_queue_snapshot_authorized(false)
     }
 
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn try_queue_snapshot(&self) -> io::Result<()> {
         self.ensure_persistence_write_admitted()?;
-        self.try_queue_snapshot_authorized()
+        self.try_queue_snapshot_authorized(true)
     }
 
     #[cfg(any(feature = "desktop", feature = "android"))]
-    fn try_queue_snapshot_authorized(&self) -> io::Result<()> {
+    fn try_queue_snapshot_authorized(&self, structural_snapshot: bool) -> io::Result<()> {
         let writer = self
             .persistence
             .async_writer
             .as_ref()
             .ok_or_else(persistence_worker_stopped)?;
-        writer.try_send(PersistJob::Write(self.persist_write(None, None), None))
+        if structural_snapshot {
+            writer.pending_snapshots.fetch_add(1, Ordering::SeqCst);
+        }
+        let mut write = self.persist_write(None, None);
+        write.structural_snapshot = structural_snapshot;
+        if let Err(error) = writer.try_send(PersistJob::Write(write, None)) {
+            if structural_snapshot {
+                writer.pending_snapshots.fetch_sub(1, Ordering::SeqCst);
+            }
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Immediate admission capacity. A synchronous server has no worker queue.
@@ -238,6 +260,7 @@ impl WorkspaceServer {
             page_id,
             block_id,
             outcome: self.pending_mutation_outcome_for(self.collab.version),
+            structural_snapshot: false,
         })
     }
 

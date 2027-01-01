@@ -2369,3 +2369,193 @@ fn rejected_snapshot_recovers_on_same_instance_before_retry_or_full_write() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+#[cfg(feature = "desktop")]
+#[test]
+fn only_one_structural_snapshot_may_wait_for_durable_confirmation() {
+    use ion_of_notes::app::{DesktopApi, desktop_session::DesktopSession};
+    use ion_of_notes::server::WorkspaceSnapshotSubmission;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc::{Receiver, Sender, channel};
+
+    #[derive(Clone)]
+    struct GatedSnapshotStore {
+        inner: SqliteStore,
+        fail_next: Arc<AtomicUsize>,
+        gate: Arc<Mutex<Option<Receiver<()>>>>,
+        started: Arc<Mutex<Option<Sender<()>>>>,
+    }
+
+    impl WorkspaceStore for GatedSnapshotStore {
+        fn persist(&self, workspace: &Workspace) -> io::Result<()> {
+            WorkspaceStore::persist(&self.inner, workspace)
+        }
+
+        fn load(&self) -> io::Result<Option<Workspace>> {
+            WorkspaceStore::load(&self.inner)
+        }
+    }
+
+    impl CollabStore for GatedSnapshotStore {
+        fn persist(&self, collab: &CollabState) -> io::Result<()> {
+            CollabStore::persist(&self.inner, collab)
+        }
+
+        fn load(&self) -> io::Result<Option<CollabState>> {
+            CollabStore::load(&self.inner)
+        }
+    }
+
+    impl SnapshotStore for GatedSnapshotStore {
+        fn persist_snapshots(&self, workspace: &Workspace, collab: &CollabState) -> io::Result<()> {
+            self.inner.persist_snapshots(workspace, collab)
+        }
+
+        fn persist_with_outcome(
+            &self,
+            workspace: &Workspace,
+            collab: &CollabState,
+            page_id: Option<&str>,
+            block_id: Option<&str>,
+            outcome: Option<&ion_of_notes::cluster::ClusterMutationOutcome>,
+        ) -> io::Result<()> {
+            if let Some(gate) = self.gate.lock().expect("gate").take() {
+                if let Some(started) = self.started.lock().expect("started").take() {
+                    let _ = started.send(());
+                }
+                let _ = gate.recv();
+                if self.fail_next.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                    self.fail_next
+                        .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                    return Err(io::Error::other("injected snapshot outcome failure"));
+                }
+            }
+            self.inner
+                .persist_with_outcome(workspace, collab, page_id, block_id, outcome)
+        }
+
+        fn load_mutation_outcome(
+            &self,
+            workspace_id: &str,
+            member_id: &str,
+            mutation_id: &str,
+        ) -> io::Result<Option<ion_of_notes::cluster::ClusterMutationOutcome>> {
+            self.inner
+                .load_mutation_outcome(workspace_id, member_id, mutation_id)
+        }
+
+        fn store_mutation_outcome(
+            &self,
+            workspace_id: &str,
+            outcome: &ion_of_notes::cluster::ClusterMutationOutcome,
+        ) -> io::Result<()> {
+            self.inner.store_mutation_outcome(workspace_id, outcome)
+        }
+    }
+
+    let dir = common::temp_dir("snapshot-single-pending");
+    let db = dir.join("shared.sqlite");
+    let mut initial = Workspace::seed("queued snapshot guard");
+    initial.ensure_data_sources();
+    initial.ensure_views();
+    initial.sync_revision_digest();
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&initial, &collab)
+        .expect("seed");
+    let (release, gate) = channel();
+    let (started, started_rx) = channel();
+    let inner = SqliteStore::open(&db).expect("store");
+    let store = GatedSnapshotStore {
+        inner: inner.clone(),
+        fail_next: Arc::new(AtomicUsize::new(1)),
+        gate: Arc::new(Mutex::new(Some(gate))),
+        started: Arc::new(Mutex::new(Some(started))),
+    };
+    let loaded = inner.load_workspace().unwrap().unwrap();
+    let loaded_collab = inner.load_collab().unwrap().unwrap();
+    let mut server =
+        WorkspaceServer::with_stores(loaded, loaded_collab, store.clone(), store.clone());
+    server.use_snapshot_store(store);
+    server.enable_async_persistence();
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+    let mut first = initial.clone();
+    first.name = "should rollback".into();
+    let first_submission = WorkspaceSnapshotSubmission {
+        workspace_id: initial.settings.id.clone(),
+        expected_revision: 0,
+        operation_id: "snapshot-guard-first".into(),
+        workspace: first.clone(),
+    };
+    let accepted_first =
+        DesktopSession::submit_workspace_snapshot_submission(&mut client, first_submission.clone())
+            .expect("first snapshot accepted");
+    started_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("first snapshot reached worker");
+    let _ = accepted_first;
+    let mut second = client.workspace_v2().expect("current accepted workspace");
+    second.page_mut("p-home").unwrap().title = "Second snapshot title".into();
+    let second_submission = WorkspaceSnapshotSubmission {
+        workspace_id: initial.settings.id.clone(),
+        expected_revision: second.version,
+        operation_id: "snapshot-guard-second".into(),
+        workspace: second,
+    };
+    let second_result =
+        DesktopSession::submit_workspace_snapshot_submission(&mut client, second_submission);
+    release.send(()).unwrap();
+    assert!(
+        matches!(
+            &second_result,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock
+        ),
+        "second queued snapshot must be rejected while the first has no durable result: {:?}",
+        second_result.err()
+    );
+    {
+        let DesktopApi::Local(server) = client.api_mut() else {
+            unreachable!()
+        };
+        assert!(server.flush_persistence().is_err());
+    }
+    let disk = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .unwrap()
+        .unwrap();
+    assert_eq!(disk.name, initial.name);
+    assert_eq!(disk.version, 0);
+    assert_eq!(
+        disk.page("p-home").unwrap().title,
+        initial.page("p-home").unwrap().title
+    );
+    // The same instance recovers its baseline and can persist the first snapshot after failure clears.
+    let retry = DesktopSession::submit_workspace_snapshot_submission(&mut client, first_submission)
+        .expect("retry recovers baseline and accepts snapshot");
+    assert_eq!(retry.name, "should rollback");
+    {
+        let DesktopApi::Local(server) = client.api_mut() else {
+            unreachable!()
+        };
+        server.flush_persistence().expect("retry flush");
+    }
+    drop(client);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .unwrap()
+        .unwrap();
+    assert_eq!(persisted.name, "should rollback");
+    assert_eq!(persisted.version, 1);
+    assert_eq!(
+        persisted.page("p-home").unwrap().title,
+        initial.page("p-home").unwrap().title
+    );
+    assert_eq!(
+        persisted.compute_revision_digest(),
+        persisted.revision_digest
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

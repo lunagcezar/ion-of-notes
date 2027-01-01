@@ -46,6 +46,10 @@ pub(super) struct PersistWrite {
     pub(super) page_id: Option<String>,
     pub(super) block_id: Option<String>,
     pub(super) outcome: Option<ClusterMutationOutcome>,
+    /// True for an explicit desktop workspace snapshot submission. Only one
+    /// such snapshot may await a durable result, and its failure blocks later
+    /// queued writes that may depend on the rejected snapshot (spec 0795).
+    pub(super) structural_snapshot: bool,
 }
 
 pub(crate) struct AsyncPersist {
@@ -53,6 +57,7 @@ pub(crate) struct AsyncPersist {
     pub(super) failures: Arc<AtomicU64>,
     pub(super) failed: Arc<AtomicBool>,
     pub(super) queued: Arc<AtomicUsize>,
+    pub(super) pending_snapshots: Arc<AtomicUsize>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
@@ -186,13 +191,33 @@ impl WorkspaceServer {
         let worker_failed = Arc::clone(&failed);
         let queued = Arc::new(AtomicUsize::new(0));
         let worker_queue = Arc::clone(&queued);
+        let pending_snapshots = Arc::new(AtomicUsize::new(0));
+        let worker_pending_snapshots = Arc::clone(&pending_snapshots);
         let handle = thread::spawn(move || {
             let mut durable = None;
-            let mut failure = None;
+            // Failure details plus whether it came from a structural snapshot
+            // whose rejected content must not leak through later queued writes.
+            let mut failure: Option<(io::ErrorKind, String, bool)> = None;
             while let Ok(job) = rx.recv() {
                 worker_queue.fetch_sub(1, Ordering::Relaxed);
                 match job {
                     PersistJob::Write(write, ack) => {
+                        if let Some((kind, message, blocked)) = &failure {
+                            if *blocked {
+                                if write.structural_snapshot {
+                                    worker_pending_snapshots.fetch_sub(1, Ordering::SeqCst);
+                                }
+                                let error = io::Error::new(*kind, message.clone());
+                                tracing::warn!(
+                                    page = write.page_id.as_deref().unwrap_or("__snapshot__"),
+                                    "rejecting persistence write queued behind a rejected snapshot"
+                                );
+                                if let Some(ack) = ack {
+                                    let _ = ack.send(Err(error));
+                                }
+                                continue;
+                            }
+                        }
                         let result = run_persist_job(&stores, &write);
                         match &result {
                             Ok(()) => {
@@ -207,17 +232,30 @@ impl WorkspaceServer {
                                 }
                             }
                             Err(error) => {
-                                failure = Some((error.kind(), error.to_string()));
+                                failure = Some((
+                                    error.kind(),
+                                    error.to_string(),
+                                    write.structural_snapshot,
+                                ));
                                 worker_failed.store(true, Ordering::SeqCst);
                                 worker_failures.fetch_add(1, Ordering::Relaxed);
                                 tracing::error!(%error, "background persistence failed");
                             }
+                        }
+                        if write.structural_snapshot {
+                            worker_pending_snapshots.fetch_sub(1, Ordering::SeqCst);
                         }
                         if let Some(ack) = ack {
                             let _ = ack.send(result);
                         }
                     }
                     PersistJob::Collaboration(collab, ack) => {
+                        if let Some((kind, message, blocked)) = &failure
+                            && *blocked
+                        {
+                            let _ = ack.send(Err(io::Error::new(*kind, message.clone())));
+                            continue;
+                        }
                         let result = stores.collab.persist(&collab);
                         if let Err(error) = &result {
                             worker_failed.store(true, Ordering::SeqCst);
@@ -228,7 +266,7 @@ impl WorkspaceServer {
                     }
                     PersistJob::Flush(ack) => {
                         let result = match &failure {
-                            Some((kind, message)) => {
+                            Some((kind, message, _)) => {
                                 Err(std::io::Error::new(*kind, message.clone()))
                             }
                             None => Ok(durable),
@@ -264,6 +302,7 @@ impl WorkspaceServer {
             failures,
             failed,
             queued,
+            pending_snapshots,
             handle: Some(handle),
         });
     }
