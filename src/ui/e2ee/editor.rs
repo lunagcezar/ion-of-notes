@@ -228,6 +228,8 @@ pub(in crate::ui) struct Editor {
     conflict_compare: bool,
     confirm_reload: bool,
     conflict_cache: RefCell<Option<CachedConflictComparison>>,
+    /// Plaintext fingerprints already durably persisted as encrypted drafts.
+    persisted_conflict_drafts: HashMap<String, Page>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -480,6 +482,81 @@ impl Editor {
             }
         }
         changed
+    }
+
+    /// Conflict drafts that require durable encrypted persistence (spec 0829).
+    pub(in crate::ui) fn conflict_drafts_to_persist(&self) -> Vec<(String, u64, Page)> {
+        self.pages
+            .as_ref()
+            .map(|pages| {
+                pages
+                    .iter()
+                    .filter(|entry| entry.state == EntryState::Conflict && entry.has_draft())
+                    .map(|entry| (entry.page.id.clone(), entry.revision, entry.page.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub(in crate::ui) fn persisted_conflict_draft(&self, page_id: &str) -> Option<&Page> {
+        self.persisted_conflict_drafts.get(page_id)
+    }
+
+    pub(in crate::ui) fn persisted_conflict_draft_ids(&self) -> Vec<String> {
+        self.persisted_conflict_drafts.keys().cloned().collect()
+    }
+
+    pub(in crate::ui) fn mark_conflict_draft_persisted(&mut self, page_id: &str, page: Page) {
+        self.persisted_conflict_drafts
+            .insert(page_id.to_string(), page);
+    }
+
+    pub(in crate::ui) fn forget_conflict_draft_persisted(&mut self, page_id: &str) {
+        self.persisted_conflict_drafts.remove(page_id);
+    }
+
+    /// Restore a decrypted draft over an entry that has no in-memory draft.
+    pub(in crate::ui) fn restore_persisted_conflict_draft(
+        &mut self,
+        page_id: &str,
+        draft: Page,
+    ) -> bool {
+        let Some(entry) = self
+            .pages
+            .as_mut()
+            .and_then(|pages| pages.iter_mut().find(|entry| entry.page.id == page_id))
+        else {
+            return false;
+        };
+        if entry.has_draft() || entry.revision == 0 || entry.state == EntryState::Removed {
+            return false;
+        }
+        if draft == entry.remote {
+            return false;
+        }
+        entry.page = draft;
+        entry.state = EntryState::Conflict;
+        self.dirty_since.get_or_insert(0.0);
+        self.edit_generation = self.edit_generation.wrapping_add(1);
+        self.invalidate_conflict_comparison();
+        true
+    }
+
+    pub(in crate::ui) fn encrypted_page_ids_eligible_for_draft_restore(&self) -> Vec<String> {
+        self.pages
+            .as_ref()
+            .map(|pages| {
+                pages
+                    .iter()
+                    .filter(|entry| {
+                        !entry.has_draft()
+                            && entry.revision > 0
+                            && entry.state == EntryState::Current
+                    })
+                    .map(|entry| entry.page.id.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub(in crate::ui) fn dirty(&self) -> bool {
@@ -1056,8 +1133,107 @@ impl IonOfNotesApp {
             Intent::Save => self.save_encrypted_editor(ctx, SaveIntent::Manual),
             Intent::None => self.save_encrypted_editor(ctx, SaveIntent::Autosave),
         }
+        self.restore_encrypted_conflict_drafts();
+        self.persist_encrypted_conflict_drafts();
         if self.e2ee.editor.job.is_some() {
             ctx.request_repaint_after(JOB_POLL);
+        }
+    }
+
+    fn persist_encrypted_conflict_drafts(&mut self) {
+        let Some(key) = self.e2ee.content_key.clone() else {
+            return;
+        };
+        let workspace_id = self.workspace.settings.id.clone();
+        let member_id = self.current_member_id();
+        let wanted: HashMap<String, (u64, Page)> = self
+            .e2ee
+            .editor
+            .conflict_drafts_to_persist()
+            .into_iter()
+            .map(|(id, revision, page)| (id, (revision, page)))
+            .collect();
+        let persisted_ids = self.e2ee.editor.persisted_conflict_draft_ids();
+        for page_id in persisted_ids {
+            if wanted.contains_key(&page_id) {
+                continue;
+            }
+            if let Err(error) = crate::e2ee::delete_conflict_draft(
+                self.e2ee_store.as_ref(),
+                &workspace_id,
+                &member_id,
+                &page_id,
+            ) {
+                tracing::warn!(%error, page_id, "failed to delete resolved encrypted conflict draft");
+            } else {
+                self.e2ee.editor.forget_conflict_draft_persisted(&page_id);
+            }
+        }
+        for (page_id, (revision, page)) in wanted {
+            if self.e2ee.editor.persisted_conflict_draft(&page_id) == Some(&page) {
+                continue;
+            }
+            match crate::e2ee::store_conflict_draft(
+                self.e2ee_store.as_ref(),
+                &key,
+                &workspace_id,
+                &member_id,
+                &page,
+                revision,
+            ) {
+                Ok(()) => self
+                    .e2ee
+                    .editor
+                    .mark_conflict_draft_persisted(&page_id, page),
+                Err(error) => {
+                    tracing::warn!(%error, page_id, "failed to persist encrypted conflict draft");
+                }
+            }
+        }
+    }
+
+    fn restore_encrypted_conflict_drafts(&mut self) {
+        let Some(key) = self.e2ee.content_key.clone() else {
+            return;
+        };
+        let workspace_id = self.workspace.settings.id.clone();
+        let member_id = self.current_member_id();
+        let eligible = self
+            .e2ee
+            .editor
+            .encrypted_page_ids_eligible_for_draft_restore();
+        for page_id in eligible {
+            if self
+                .e2ee
+                .editor
+                .persisted_conflict_draft(&page_id)
+                .is_some()
+            {
+                continue;
+            }
+            match crate::e2ee::load_conflict_draft(
+                self.e2ee_store.as_ref(),
+                &key,
+                &workspace_id,
+                &member_id,
+                &page_id,
+            ) {
+                Ok(Some((draft, _revision))) => {
+                    if self
+                        .e2ee
+                        .editor
+                        .restore_persisted_conflict_draft(&page_id, draft.clone())
+                    {
+                        self.e2ee
+                            .editor
+                            .mark_conflict_draft_persisted(&page_id, draft);
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(%error, page_id, "failed to restore encrypted conflict draft");
+                }
+            }
         }
     }
 
@@ -1364,6 +1540,8 @@ impl IonOfNotesApp {
             }
         }
         self.e2ee.editor.invalidate_conflict_comparison();
+        self.restore_encrypted_conflict_drafts();
+        self.persist_encrypted_conflict_drafts();
         if request_conflict_refresh {
             self.refresh_encrypted_pages_after_conflict();
         }

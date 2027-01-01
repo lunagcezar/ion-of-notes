@@ -342,3 +342,46 @@ fn catalog_recovery_survives_workspace_switch_and_reopen() {
     drop(c);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn encrypted_conflict_draft_storage_is_private_ciphertext_and_round_trips() {
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::{
+        conflict_draft_credential_key, delete_conflict_draft, load_conflict_draft,
+        store_conflict_draft,
+    };
+    use ion_of_notes::model::{Page, generate_content_key};
+
+    let workspace = "conflict-draft-workspace";
+    let member = "m-owner";
+    let store = MemoryCredentialStore::default();
+    let content_key = generate_content_key().unwrap();
+    let page = Page::new("encrypted-page", "Secret conflict title", "");
+    store_conflict_draft(&store, &content_key, workspace, member, &page, 7).unwrap();
+    let key = conflict_draft_credential_key(workspace, member, &page.id);
+    let payload = store
+        .get_private_blob(&key)
+        .unwrap()
+        .expect("draft blob stored privately");
+    assert!(
+        !payload.contains("Secret conflict title"),
+        "durable conflict draft must contain ciphertext only: {payload}"
+    );
+    let (loaded, revision) = load_conflict_draft(&store, &content_key, workspace, member, &page.id)
+        .unwrap()
+        .expect("draft reloads");
+    assert_eq!(loaded, page);
+    assert_eq!(revision, 7);
+
+    store.set_private_blob(&key, "corrupt").unwrap();
+    assert!(
+        load_conflict_draft(&store, &content_key, workspace, member, &page.id).is_err(),
+        "corrupt ciphertext metadata must not restore silently"
+    );
+    delete_conflict_draft(&store, workspace, member, &page.id).unwrap();
+    assert!(
+        load_conflict_draft(&store, &content_key, workspace, member, &page.id)
+            .unwrap()
+            .is_none()
+    );
+}

@@ -5915,6 +5915,7 @@ async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page()
         )
         .unwrap();
     let credentials: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    let credentials_check = Arc::clone(&credentials);
     store_workspace_key(credentials.as_ref(), WORKSPACE, &key).unwrap();
     let workspace = local.workspace().unwrap();
     let DesktopApi::Local(local) = local.into_inner() else {
@@ -5978,6 +5979,16 @@ async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page()
             );
             std::thread::yield_now();
         }
+        let draft_key =
+            ion_of_notes::e2ee::conflict_draft_credential_key(WORKSPACE, "m-owner", PAGE);
+        let stored_draft = credentials_check
+            .get_private_blob(&draft_key)
+            .unwrap()
+            .expect("unresolved encrypted conflict draft persisted privately");
+        assert!(
+            !stored_draft.contains("Base title local"),
+            "durable E2EE conflict draft must not contain plaintext"
+        );
         click_desktop(&mut render, &mut desktop, "Compare versions");
         let compared = render(&mut desktop, vec![], false);
         assert!(frame_shows(&compared, "Base title local"));
@@ -6119,6 +6130,13 @@ async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page()
             );
             std::thread::yield_now();
         }
+        assert!(
+            credentials_check
+                .get_private_blob(&draft_key)
+                .unwrap()
+                .is_none(),
+            "resolving the conflict removes the persisted encrypted draft"
+        );
         let pages = other.list_e2ee_pages_v2().unwrap();
         assert_eq!(pages[0].revision, 2);
         assert_eq!(

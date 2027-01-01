@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0829. Persist and restore encrypted E2EE conflict drafts durably as private ciphertext with cleanup on resolution.
+
 - Spec 0828. Add AccessKit/Accessibility and keyboard control for conventional conflict comparison and resolution.
 
 - Spec 0827. Add conventional workspace conflict comparison/resolution panel with confirmation and translations.

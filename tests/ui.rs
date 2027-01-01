@@ -6860,6 +6860,152 @@ fn formatted_verification_code(output: &egui::FullOutput) -> String {
 }
 
 #[test]
+fn e2ee_conflict_draft_survives_restart_encrypted_and_clears_on_resolution() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::{
+        conflict_draft_credential_key, initialize_e2ee_workspace, store_conflict_draft,
+    };
+    use ion_of_notes::model::{
+        EncryptedE2eePageInput, Page, derive_page_key, encrypt_page_content,
+    };
+    use std::time::{Duration, Instant};
+
+    const WORKSPACE: &str = "e2ee-conflict-draft-restart";
+    const PAGE: &str = "encrypted-page";
+    let mut workspace = Workspace::default();
+    workspace.name = "Conflict draft workspace".into();
+    workspace.settings.id = WORKSPACE.into();
+    workspace.settings.onboarding_completed = true;
+    let store: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    let mut client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(workspace))));
+    let setup =
+        initialize_e2ee_workspace(&mut client, WORKSPACE, "m-owner", store.as_ref()).unwrap();
+    let key = setup.content_key.clone();
+    let page_key = derive_page_key(&key, WORKSPACE, PAGE).unwrap();
+    let base_page = Page::new(PAGE, "Base title", "");
+    client
+        .put_e2ee_page_v2(
+            PAGE,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&base_page, &page_key, WORKSPACE).unwrap(),
+                expected_revision: Some(0),
+            },
+        )
+        .unwrap();
+    let (workspace, collab) = {
+        let DesktopApi::Local(server) = client.api_mut() else {
+            panic!("local desktop client");
+        };
+        (server.workspace.clone(), server.collab.clone())
+    };
+    let mut server = WorkspaceServer::new(workspace.clone());
+    server.collab = collab.clone();
+    let mut other = Client::new(DesktopApi::Local(Box::new(server)));
+    let remote_page = Page::new(PAGE, "Remote title", "");
+    other
+        .put_e2ee_page_v2(
+            PAGE,
+            &EncryptedE2eePageInput {
+                blob: encrypt_page_content(&remote_page, &page_key, WORKSPACE).unwrap(),
+                expected_revision: Some(1),
+            },
+        )
+        .unwrap();
+    let (workspace, collab) = {
+        let DesktopApi::Local(server) = other.api_mut() else {
+            panic!("local desktop client");
+        };
+        (server.workspace.clone(), server.collab.clone())
+    };
+    let draft_page = Page::new(PAGE, "Remote title local", "");
+    store_conflict_draft(store.as_ref(), &key, WORKSPACE, "m-owner", &draft_page, 2)
+        .expect("persisted encrypted conflict draft");
+    let draft_key = conflict_draft_credential_key(WORKSPACE, "m-owner", PAGE);
+    let stored = store
+        .get_private_blob(&draft_key)
+        .unwrap()
+        .expect("conflict draft persisted privately");
+    assert!(
+        !stored.contains("Remote title local"),
+        "persisted draft must be ciphertext only"
+    );
+
+    let mut server = WorkspaceServer::new(workspace.clone());
+    server.collab = collab.clone();
+    let client = Client::new(DesktopApi::Local(Box::new(server)));
+    let (_, mut render, app) = desktop_test_frame(
+        workspace.clone(),
+        egui::vec2(1320.0, 930.0),
+        None,
+        client,
+        true,
+    );
+    app.borrow_mut()
+        .set_e2ee_credential_store(Arc::clone(&store));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    render(vec![]);
+    let mut screen;
+    loop {
+        screen = render(vec![]);
+        if preview_has_text(&screen, "Resolve encrypted page conflict")
+            && preview_has_text(&screen, "Save draft as new page")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "persisted conflict draft was not restored after restart: {:?}",
+            frame_debug_texts(&screen)
+        );
+        std::thread::yield_now();
+    }
+    click_preview(&mut render, preview_text(&screen, "Compare versions"));
+    let compared = render(vec![]);
+    assert!(preview_has_text(&compared, "Remote title local"));
+    click_preview(
+        &mut render,
+        preview_text(&compared, "Reload remote version"),
+    );
+    let confirming = render(vec![]);
+    click_preview(
+        &mut render,
+        preview_text(&confirming, "Confirm reload remote version"),
+    );
+    loop {
+        screen = render(vec![]);
+        if !preview_has_text(&screen, "Resolve encrypted page conflict") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "resolved draft conflict did not clear: {:?}",
+            frame_debug_texts(&screen)
+        );
+        std::thread::yield_now();
+    }
+    for _ in 0..3 {
+        let _ = render(vec![]);
+    }
+    assert!(
+        store.get_private_blob(&draft_key).unwrap().is_none(),
+        "resolved conflict draft must be removed from private storage"
+    );
+}
+
+fn frame_debug_texts(output: &egui::FullOutput) -> Vec<String> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(text.galley.text().to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
 fn e2ee_trusted_device_shows_verify_action_and_starts_code_challenge() {
     use ion_of_notes::app::DesktopApi;
     use ion_of_notes::client::Client;

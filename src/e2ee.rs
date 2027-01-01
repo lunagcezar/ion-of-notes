@@ -12,11 +12,11 @@ use crate::credential_store::{CredentialStore, write_private_file};
 use crate::model::{
     CryptoError, DeviceIdentity, DeviceVerificationChallenge, DeviceVerificationComplete,
     DeviceVerificationConfirmInput, DeviceVerificationCreateInput, EncryptedAttachment,
-    EncryptedBlob, EncryptedE2eePage, EncryptedRecoveryInput, SyncHead, Workspace,
-    WorkspaceContentMode, decrypt_recovery_bundle, decrypt_workspace_pages, derive_page_key,
-    device_verification_ack_payload, device_verification_create_payload, encrypt_recovery_bundle,
-    generate_content_key, generate_device_verification_code, generate_recovery_key,
-    seal_device_verification_code,
+    EncryptedBlob, EncryptedE2eePage, EncryptedRecoveryInput, Page, SyncHead, Workspace,
+    WorkspaceContentMode, decrypt_page_content, decrypt_recovery_bundle, decrypt_workspace_pages,
+    derive_page_key, device_verification_ack_payload, device_verification_create_payload,
+    encrypt_page_content, encrypt_recovery_bundle, generate_content_key,
+    generate_device_verification_code, generate_recovery_key, seal_device_verification_code,
 };
 use crate::server::RequestTransport;
 
@@ -24,6 +24,7 @@ const DEVICE_KEY_PREFIX: &str = "ion-e2ee-device";
 const WORKSPACE_KEY_PREFIX: &str = "ion-e2ee-workspace";
 const ACTIVE_DEVICE_PREFIX: &str = "ion-e2ee-active-device";
 const VERIFICATION_CODE_PREFIX: &str = "ion-e2ee-verification-code";
+const CONFLICT_DRAFT_PREFIX: &str = "ion-e2ee-conflict-draft";
 
 /// Stable credential-store key for one workspace/member/device identity.
 pub fn device_credential_key(workspace_id: &str, member_id: &str, device_id: &str) -> String {
@@ -521,6 +522,97 @@ pub fn load_workspace_key(
 
 pub fn delete_workspace_key(store: &dyn CredentialStore, workspace_id: &str) -> io::Result<()> {
     store.delete(&workspace_key_credential_key(workspace_id))
+}
+
+/// One encrypted at-rest snapshot of an unresolved E2EE conflict draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredEncryptedConflictDraft {
+    pub version: u8,
+    pub workspace_id: String,
+    pub member_id: String,
+    pub page_id: String,
+    pub remote_revision: u64,
+    pub blob: EncryptedBlob,
+}
+
+/// Stable private-store key for a durable encrypted conflict draft (spec 0829).
+pub fn conflict_draft_credential_key(workspace_id: &str, member_id: &str, page_id: &str) -> String {
+    format!("{CONFLICT_DRAFT_PREFIX}:{workspace_id}:{member_id}:{page_id}")
+}
+
+/// Encrypt and durably store one unresolved conflict draft as ciphertext only.
+pub fn store_conflict_draft(
+    store: &dyn CredentialStore,
+    content_key: &str,
+    workspace_id: &str,
+    member_id: &str,
+    page: &Page,
+    remote_revision: u64,
+) -> io::Result<()> {
+    let page_key = derive_page_key(content_key, workspace_id, &page.id)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    let blob = encrypt_page_content(page, &page_key, workspace_id)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    let stored = StoredEncryptedConflictDraft {
+        version: 1,
+        workspace_id: workspace_id.to_string(),
+        member_id: member_id.to_string(),
+        page_id: page.id.clone(),
+        remote_revision,
+        blob,
+    };
+    let payload = serde_json::to_string(&stored)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    store.set_private_blob(
+        &conflict_draft_credential_key(workspace_id, member_id, &page.id),
+        &payload,
+    )
+}
+
+/// Load and decrypt a persisted conflict draft, validating its workspace and
+/// page identity. Missing drafts return `Ok(None)`.
+pub fn load_conflict_draft(
+    store: &dyn CredentialStore,
+    content_key: &str,
+    workspace_id: &str,
+    member_id: &str,
+    page_id: &str,
+) -> io::Result<Option<(Page, u64)>> {
+    let key = conflict_draft_credential_key(workspace_id, member_id, page_id);
+    let Some(payload) = store.get_private_blob(&key)? else {
+        return Ok(None);
+    };
+    let stored: StoredEncryptedConflictDraft = serde_json::from_str(&payload)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    if stored.version != 1
+        || stored.workspace_id != workspace_id
+        || stored.member_id != member_id
+        || stored.page_id != page_id
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "stored encrypted conflict draft belongs to another workspace, member or page",
+        ));
+    }
+    let page_key = derive_page_key(content_key, workspace_id, page_id)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    let page = decrypt_page_content(&stored.blob, &page_key, workspace_id, page_id)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    Ok(Some((page, stored.remote_revision)))
+}
+
+/// Delete one persisted conflict draft.
+pub fn delete_conflict_draft(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+    page_id: &str,
+) -> io::Result<()> {
+    store.delete_private_blob(&conflict_draft_credential_key(
+        workspace_id,
+        member_id,
+        page_id,
+    ))
 }
 
 fn active_device_credential_key(workspace_id: &str, member_id: &str) -> String {

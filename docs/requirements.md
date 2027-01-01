@@ -1593,3 +1593,4 @@ versions from the same read transaction.
 - Spec 826. Resolve conflicts by page field, block, order, entity or deletion from chosen local/remote source, preserving independent edits and verifying postconditions/integrity before clearing; save-as-copy reidentifies internal references (R32-05).
 - Spec 827. Add conventional conflict panel with comparison, keep-local/keep-remote/save-copy actions, remote discard confirmation and localized en/pt-BR/eo copy (R32-06).
 - Spec 828. Expose conventional conflict comparison and resolution actions to AccessKit/TalkBack and keyboard shortcuts, preserving drafts on cancel (R32-06 accessibility).
+- Spec 829. Persist unresolved E2EE conflict drafts as ciphertext-only private blobs, restore them after restart/suspension and delete them after explicit resolution (R32 E2EE durability).
