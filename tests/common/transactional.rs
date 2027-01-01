@@ -12,10 +12,20 @@ where
 {
     let mut workspace = Workspace::seed("snapshot-outcome-conformance");
     workspace.settings.id = "snapshot-outcome-conformance".into();
-    let collab = CollabState::new();
+    let mut collab = CollabState::new();
+    collab.version = 1;
+    collab.next_seq = 1;
     store
         .persist_snapshots(&workspace, &collab)
         .expect("seed snapshot");
+    let seeded_collab = CollabStore::load(store)
+        .expect("load seeded collab")
+        .expect("collab");
+    assert_eq!(
+        (seeded_collab.version, seeded_collab.next_seq),
+        (1, 1),
+        "seed snapshot must round-trip collaboration state"
+    );
     let identity = ClusterMutationIdentity {
         id: "snapshot-outcome-operation".into(),
         member_id: "__workspace_snapshot__".into(),
@@ -23,6 +33,7 @@ where
     };
     workspace.name = "Applied during conformance".into();
     workspace.bump_version();
+    collab.version = 2;
     let outcome = ClusterMutationOutcome {
         identity: identity.clone(),
         workspace_revision: workspace.version,
@@ -41,6 +52,13 @@ where
         workspace
     );
     assert_eq!(
+        CollabStore::load(store)
+            .expect("load collab")
+            .expect("collab")
+            .version,
+        collab.version
+    );
+    assert_eq!(
         store
             .load_mutation_outcome(&workspace.settings.id, &identity.member_id, &identity.id)
             .expect("load outcome"),
@@ -52,6 +70,7 @@ where
     let mut later = workspace.clone();
     later.name = "Later snapshot".into();
     later.bump_version();
+    collab.version = 3;
     store
         .persist_with_outcome(&later, &collab, None, None, None)
         .expect("later snapshot");
@@ -62,9 +81,130 @@ where
         later
     );
     assert_eq!(
+        CollabStore::load(store)
+            .expect("load")
+            .expect("collab")
+            .version,
+        collab.version
+    );
+    assert_eq!(
         store
             .load_mutation_outcome(&workspace.settings.id, &identity.member_id, &identity.id)
             .expect("load outcome"),
+        Some(outcome.clone())
+    );
+
+    // Scoped page persistence carries a new outcome atomically while leaving
+    // the earlier outcome and other pages intact.
+    let mut scoped = later.clone();
+    scoped.page_mut("p-start").expect("second seed page").title = "Scoped page title".into();
+    scoped.bump_version();
+    collab.version = 4;
+    let scoped_identity = ClusterMutationIdentity {
+        id: "scoped-page-operation".into(),
+        member_id: "__workspace_snapshot__".into(),
+        fingerprint: "scoped-page-fingerprint".into(),
+    };
+    let scoped_outcome = ClusterMutationOutcome {
+        identity: scoped_identity.clone(),
+        workspace_revision: scoped.version,
+        collaboration_revision: collab.version,
+        created_at: 43,
+        response: None,
+        resource: None,
+    };
+    store
+        .persist_with_outcome(
+            &scoped,
+            &collab,
+            Some("p-start"),
+            None,
+            Some(&scoped_outcome),
+        )
+        .expect("scoped page snapshot with outcome");
+    let loaded = WorkspaceStore::load(store)
+        .expect("load scoped")
+        .expect("workspace");
+    assert_eq!(
+        loaded.page("p-start").expect("p-start").title,
+        "Scoped page title"
+    );
+    assert_eq!(
+        loaded.page("p-home").expect("p-home"),
+        later.page("p-home").expect("p-home")
+    );
+    assert_eq!(
+        store
+            .load_mutation_outcome(
+                &workspace.settings.id,
+                &scoped_identity.member_id,
+                &scoped_identity.id
+            )
+            .expect("load scoped outcome"),
+        Some(scoped_outcome)
+    );
+    assert_eq!(
+        store
+            .load_mutation_outcome(&workspace.settings.id, &identity.member_id, &identity.id)
+            .expect("old outcome remains"),
+        Some(outcome.clone())
+    );
+
+    // Scoped block persistence updates one block without invalidating either
+    // durable mutation outcome.
+    let block_id = scoped
+        .page("p-start")
+        .expect("p-start")
+        .blocks
+        .first()
+        .expect("seed block")
+        .id
+        .clone();
+    let mut block_scoped = scoped.clone();
+    let block = block_scoped
+        .page_mut("p-start")
+        .expect("p-start")
+        .blocks
+        .iter_mut()
+        .find(|block| block.id == block_id)
+        .expect("block");
+    block.text = "Scoped block text".into();
+    block_scoped.bump_version();
+    collab.version = 5;
+    store
+        .persist_with_outcome(
+            &block_scoped,
+            &collab,
+            Some("p-start"),
+            Some(&block_id),
+            None,
+        )
+        .expect("scoped block snapshot");
+    let loaded = WorkspaceStore::load(store)
+        .expect("load block scoped")
+        .expect("workspace");
+    assert_eq!(
+        loaded
+            .page("p-start")
+            .expect("p-start")
+            .blocks
+            .iter()
+            .find(|block| block.id == block_id)
+            .expect("block")
+            .text,
+        "Scoped block text"
+    );
+    assert_eq!(
+        CollabStore::load(store)
+            .expect("load collab")
+            .expect("collab")
+            .version,
+        collab.version
+    );
+    assert_eq!(
+        store
+            .load_mutation_outcome(&workspace.settings.id, &identity.member_id, &identity.id)
+            .expect("old outcome remains"),
         Some(outcome)
     );
 }
