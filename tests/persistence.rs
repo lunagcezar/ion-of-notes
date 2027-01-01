@@ -255,7 +255,7 @@ fn saturated_writer_exposes_admission_without_waiting_for_storage() {
     let mut client = Client::new(server);
     let mut page = client.get_page("p-home").unwrap();
     page.title = "Active write".into();
-    client.update_page(&page).unwrap();
+    page = client.update_page(&page).unwrap();
     assert_eq!(
         writes.recv_timeout(Duration::from_secs(5)).unwrap(),
         "Active write"
@@ -1626,7 +1626,7 @@ fn background_flush_reports_failed_writes_until_a_full_snapshot_recovers() {
     let mut page = client.get_page("p-home").unwrap();
     store.set_fail(true);
     page.title = "Background edit".into();
-    client.update_page(&page).unwrap();
+    page = client.update_page(&page).unwrap();
 
     let error = client.api().flush_persistence().unwrap_err();
     assert!(error.to_string().contains("injected snapshot failure"));
@@ -2286,7 +2286,10 @@ fn rejected_snapshot_recovers_on_same_instance_before_retry_or_full_write() {
         let case = format!("snapshot-same-instance-{after_failure_action}");
         let dir = common::temp_dir(&case);
         let db = dir.join("shared.sqlite");
-        let initial = Workspace::seed(&case);
+        let mut initial = Workspace::seed(&case);
+        initial.ensure_data_sources();
+        initial.ensure_views();
+        initial.sync_revision_digest();
         let collab = CollabState::new();
         SqliteStore::open(&db)
             .expect("seed store")

@@ -269,6 +269,9 @@ pub struct IonOfNotesApp {
     pub(super) sidebar_preset: Option<crate::model::SidebarPreset>,
     pub(super) sidebar_menu: Option<SidebarMenu>,
     pub(super) pending_reload: bool,
+    /// Source page id for a duplicate requested before pending edits were
+    /// confirmed on the server (spec 0780).
+    pub(super) pending_duplicate_page: Option<String>,
     #[cfg(debug_assertions)]
     gallery: Option<super::dialogs::ComponentGallery>,
     pub(super) screenshot: Option<PathBuf>,
@@ -1119,6 +1122,7 @@ impl IonOfNotesApp {
                 _ => None,
             },
             pending_reload: false,
+            pending_duplicate_page: None,
             #[cfg(debug_assertions)]
             gallery: None,
             screenshot,

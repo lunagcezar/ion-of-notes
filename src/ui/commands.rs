@@ -660,6 +660,8 @@ impl Command {
                 | Command::AddSidebarPageShortcut
                 | Command::DeletePage(_)
                 | Command::RestorePage(_)
+                | Command::DuplicatePage
+                | Command::DuplicateSidebarPage(_)
                 | Command::ConfirmWorkspaceDialog
                 | Command::EnableE2eeWorkspace
                 | Command::SwitchWorkspace(_)

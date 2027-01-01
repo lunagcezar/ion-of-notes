@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0780. Coordinate page duplication with pending saves so immediate Ctrl+D copies freshly typed source content after confirmation (R30-05).
+
 - Spec 0779. Add optimistic page edit tokens to PATCH updates and retry only workspace confirmation reads after failed post-PATCH fetches (R30-04).
 
 - Spec 0778. Recover failed desktop snapshots on the same instance before full persistence or retry, preventing rejected state from being written without its outcome (R30-03).

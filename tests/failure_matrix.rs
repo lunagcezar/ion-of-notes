@@ -190,7 +190,10 @@ fn stale_page_patch_cannot_overwrite_later_confirmed_edit() {
 
     let directory = common::temp_dir("stale-page-patch");
     let db = directory.join("shared.sqlite");
-    let initial = Workspace::seed("stale page patch");
+    let mut initial = Workspace::seed("stale page patch");
+    initial.ensure_data_sources();
+    initial.ensure_views();
+    initial.sync_revision_digest();
     let collab = CollabState::new();
     SqliteStore::open(&db)
         .expect("seed store")

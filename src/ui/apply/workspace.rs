@@ -71,37 +71,7 @@ impl IonOfNotesApp {
                 if !eligible {
                     return had_undo_redo;
                 }
-                if self.remote.worker.is_some() {
-                    if !self.dispatch_duplicate_page(source) {
-                        self.page_status = Some("The page duplication could not be queued.".into());
-                    }
-                    return had_undo_redo;
-                }
-                match self.session.client_mut().duplicate_page_v2(&source) {
-                    Ok(copy) => {
-                        let id = copy.id.clone();
-                        match self.session.client_mut().workspace_v2() {
-                            Ok(confirmed) => {
-                                let merged = crate::model::reconcile_workspace_confirmation(
-                                    &self.last_committed,
-                                    &self.workspace,
-                                    &confirmed,
-                                );
-                                self.last_committed = confirmed;
-                                self.workspace = merged;
-                                self.comments.borrow_mut().invalidate();
-                                *self.sidebar_rows.borrow_mut() = Default::default();
-                            }
-                            Err(_) => {
-                                let _ = self.workspace.add_page(copy.clone());
-                                let _ = self.last_committed.add_page(copy);
-                                self.apply_confirmed_local_revision();
-                            }
-                        }
-                        self.open_in_tab(id);
-                    }
-                    Err(error) => self.page_status = Some(error.to_string()),
-                }
+                self.request_duplicate_page(source, ctx.input(|input| input.time));
             }
             Command::Reload => self.pending_reload = true,
             Command::CopyLink => {
@@ -125,5 +95,76 @@ impl IonOfNotesApp {
             other => debug_assert!(false, "unexpected workspace command: {other:?}"),
         }
         had_undo_redo
+    }
+
+    /// Duplicate only after the source page's pending edit base is confirmed;
+    /// otherwise remember the request and retry once the save settles (spec 0780).
+    pub(super) fn request_duplicate_page(&mut self, source: String, now: f64) {
+        if self.duplicate_source_is_confirmed() {
+            self.pending_duplicate_page = None;
+            self.execute_duplicate_page(source);
+            return;
+        }
+        self.pending_duplicate_page = Some(source);
+        self.pending_edits.mark(now);
+    }
+
+    pub(super) fn retry_pending_duplicate_page(&mut self, now: f64) {
+        let Some(source) = self.pending_duplicate_page.clone() else {
+            return;
+        };
+        let eligible = self
+            .workspace
+            .page(&source)
+            .is_some_and(|page| !page.locked && !page.trashed);
+        if !eligible {
+            self.pending_duplicate_page = None;
+            return;
+        }
+        if self.duplicate_source_is_confirmed() {
+            self.pending_duplicate_page = None;
+            self.execute_duplicate_page(source);
+        } else if !self.pending_edits.is_pending() {
+            self.pending_edits.mark(now);
+        }
+    }
+
+    fn duplicate_source_is_confirmed(&self) -> bool {
+        self.last_committed.diff(&self.workspace).is_empty()
+            && !(self.remote.is_remote() && self.remote_commit_busy())
+    }
+
+    fn execute_duplicate_page(&mut self, source: String) {
+        if self.remote.worker.is_some() {
+            if !self.dispatch_duplicate_page(source.clone()) {
+                self.pending_duplicate_page = Some(source);
+            }
+            return;
+        }
+        match self.session.client_mut().duplicate_page_v2(&source) {
+            Ok(copy) => {
+                let id = copy.id.clone();
+                match self.session.client_mut().workspace_v2() {
+                    Ok(confirmed) => {
+                        let merged = crate::model::reconcile_workspace_confirmation(
+                            &self.last_committed,
+                            &self.workspace,
+                            &confirmed,
+                        );
+                        self.last_committed = confirmed;
+                        self.workspace = merged;
+                        self.comments.borrow_mut().invalidate();
+                        *self.sidebar_rows.borrow_mut() = Default::default();
+                    }
+                    Err(_) => {
+                        let _ = self.workspace.add_page(copy.clone());
+                        let _ = self.last_committed.add_page(copy);
+                        self.apply_confirmed_local_revision();
+                    }
+                }
+                self.open_in_tab(id);
+            }
+            Err(error) => self.page_status = Some(error.to_string()),
+        }
     }
 }

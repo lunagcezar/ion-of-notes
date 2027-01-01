@@ -1186,6 +1186,10 @@ impl IonOfNotesApp {
         if workspace_may_have_changed || self.pending_edits.is_pending() {
             self.commit_edits(now, false);
         }
+        self.retry_pending_duplicate_page(now);
+        if self.pending_duplicate_page.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
         if self.shutdown.is_active() {
             ctx.request_repaint();
         }

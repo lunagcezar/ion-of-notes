@@ -1544,3 +1544,4 @@ versions from the same read transaction.
 - Spec 777. Reconcile authoritative confirmations with three-way page/field/block/entity merging and report same-field conflicts explicitly (R30-02).
 - Spec 778. Recover rejected async desktop snapshots on the same instance before retry or full persistence, preserving baseline and atomic outcome (R30-03).
 - Spec 779. Require matching page edit revisions on full-page PATCH, propagate returned tokens in desktop/remote flows, and retry confirmation reads without resending stale page PATCHes (R30-04).
+- Spec 780. Flush and confirm pending source-page edits before duplicating a page so immediate duplicate after typing copies the new content (R30-05).
