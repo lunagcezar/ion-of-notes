@@ -747,3 +747,86 @@ fn shared_comment_error_classification_separates_permanent_and_retryable() {
         CommentOperationError::classify(&ClientError::Decode("truncated".into())).is_retryable()
     );
 }
+
+#[test]
+fn parent_lifecycle_confirmation_supersedes_descendant_lost_ack_intent() {
+    struct LoseFirstChildTrash {
+        inner: WorkspaceServer,
+        lose_next: bool,
+    }
+
+    impl RequestTransport for LoseFirstChildTrash {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            if self.lose_next && request.path == "/api/v2/pages/child/trash" {
+                self.lose_next = false;
+                let committed = self.inner.handle(request);
+                assert_eq!(committed.status, 200, "{}", committed.body);
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated lost child trash response".into(),
+                    request_id: None,
+                };
+            }
+            self.inner.handle(request)
+        }
+    }
+
+    impl CollabTransport for LoseFirstChildTrash {
+        fn crdt_sync(
+            &mut self,
+            page_id: &str,
+            vector: Option<&[u8]>,
+        ) -> Result<(Vec<u8>, Vec<u8>), String> {
+            self.inner.crdt_sync(page_id, vector)
+        }
+        fn apply_crdt_update(
+            &mut self,
+            page_id: &str,
+            update: &[u8],
+            actor: &str,
+        ) -> Result<Vec<u8>, String> {
+            self.inner.apply_crdt_update(page_id, update, actor)
+        }
+        fn subscribe_realtime(
+            &self,
+        ) -> Option<tokio::sync::broadcast::Receiver<ion_of_notes::server::realtime::ServerMessage>>
+        {
+            None
+        }
+        fn publish_awareness(
+            &mut self,
+            awareness: ion_of_notes::server::realtime::Awareness,
+        ) -> Result<(), String> {
+            self.inner.publish_awareness(awareness)
+        }
+    }
+
+    let mut workspace = Workspace::seed("descendant lifecycle slots");
+    let mut child = Page::new("child", "Child", "");
+    child.parent = Some("p-home".to_string());
+    workspace.add_page(child).unwrap();
+    let mut client = Client::new(LoseFirstChildTrash {
+        inner: WorkspaceServer::new(workspace),
+        lose_next: true,
+    });
+    assert!(matches!(
+        client.trash_page_v2("child"),
+        Err(ClientError::Http(503, _))
+    ));
+    assert_eq!(client.pending_mutation_stats().entries, 1);
+    client
+        .trash_page_v2("p-home")
+        .expect("trashing parent confirms the affected child subtree");
+    assert!(!client.get_page_v2("child").unwrap().parent.is_none());
+    client
+        .restore_page_v2("p-home")
+        .expect("restoring parent subtree succeeds");
+    assert!(!client.get_page_v2("child").unwrap().trashed);
+    client
+        .trash_page_v2("child")
+        .expect("new child trash after parent restore executes fresh");
+    assert!(
+        client.get_page_v2("child").unwrap().trashed,
+        "descendant lifecycle previously-uncertain trash must be superseded by parent confirmation"
+    );
+}

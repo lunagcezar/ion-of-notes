@@ -148,7 +148,13 @@ impl<A: RequestTransport> Client<A> {
             None,
             &slots,
         )?;
-        self.call_v2(request)
+        let affected: Vec<String> = self.call_v2(request)?;
+        let affected_slots: Vec<String> = affected
+            .iter()
+            .map(|page_id| format!("page-lifecycle:{page_id}"))
+            .collect();
+        self.complete_pending_slots(&affected_slots);
+        Ok(affected)
     }
 
     pub fn restore_page_v2(&mut self, id: &str) -> Result<Vec<String>, ClientError> {
@@ -159,7 +165,13 @@ impl<A: RequestTransport> Client<A> {
             None,
             &slots,
         )?;
-        self.call_v2(request)
+        let affected: Vec<String> = self.call_v2(request)?;
+        let affected_slots: Vec<String> = affected
+            .iter()
+            .map(|page_id| format!("page-lifecycle:{page_id}"))
+            .collect();
+        self.complete_pending_slots(&affected_slots);
+        Ok(affected)
     }
 
     pub fn reorder_pages_v2(&mut self, ids: &[String]) -> Result<Vec<String>, ClientError> {
@@ -178,7 +190,13 @@ impl<A: RequestTransport> Client<A> {
             None,
             &slots,
         )?;
-        self.call_v2(request)
+        let removed: Vec<String> = self.call_v2(request)?;
+        let removed_slots: Vec<String> = removed
+            .iter()
+            .map(|page_id| format!("page-lifecycle:{page_id}"))
+            .collect();
+        self.complete_pending_slots(&removed_slots);
+        Ok(removed)
     }
 
     pub fn page_versions_v2(&mut self, id: &str) -> Result<Vec<PageVersion>, ClientError> {

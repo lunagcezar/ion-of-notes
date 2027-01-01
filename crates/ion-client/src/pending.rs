@@ -200,6 +200,35 @@ impl PendingMutations {
         true
     }
 
+    /// Supersede every pending intent whose slots are covered by a confirmed
+    /// structural operation affecting a set of resources (spec 0800).
+    pub(crate) fn complete_slots(&mut self, slots: &[String]) -> usize {
+        if slots.is_empty() {
+            return 0;
+        }
+        let stale: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| {
+                !entry.slots.is_empty()
+                    && entry
+                        .slots
+                        .iter()
+                        .all(|slot| slots.iter().any(|completed| completed == slot))
+            })
+            .map(|(fingerprint, _)| *fingerprint)
+            .collect();
+        let mut removed = 0;
+        for fingerprint in stale {
+            if let Some(entry) = self.entries.remove(&fingerprint) {
+                self.bytes = self.bytes.saturating_sub(entry.bytes);
+                self.superseded = self.superseded.saturating_add(1);
+                removed += 1;
+            }
+        }
+        removed
+    }
+
     fn purge_expired(&mut self, now: Instant) {
         let retention = self.retention;
         let expired: Vec<_> = self

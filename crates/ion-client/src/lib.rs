@@ -485,6 +485,13 @@ impl<A: RequestTransport> Client<A> {
     /// consumed or reconciled (specs 0733, 0735, 0750 and 0753). Completion
     /// requires the request's effective key to match the stored pending entry;
     /// only the entry's explicit operation slots can supersede older intents.
+    /// Supersede pending intents for every logical resource slot affected by
+    /// one confirmed structural operation (for example a parent subtree
+    /// trash/restore confirming child lifecycle slots, spec 0800).
+    pub fn complete_pending_slots(&mut self, slots: &[String]) -> usize {
+        self.pending_mutations.complete_slots(slots)
+    }
+
     pub fn complete_pending_mutation(&mut self, request: &ApiRequest) {
         if request.method == Method::Get {
             return;

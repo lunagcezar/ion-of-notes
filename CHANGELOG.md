@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0800. Supersede descendant lifecycle intents from confirmed subtree operations so later child trash executes fresh (R31-06).
+
 - Spec 0799. Suspend autosave on unresolved workspace conflicts and add explicit keep-local/keep-remote resolution (R31-05).
 
 - Spec 0798. Fix reconciliation order merge for pages, blocks and collections with structural order conflicts (R31-04).
