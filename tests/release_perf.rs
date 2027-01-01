@@ -179,6 +179,9 @@ fn release_remote_incremental_save_with_idempotency_benchmark() {
         .map(|index| {
             let id = format!("remote-page-{index}");
             let mut page = Page::new(&id, format!("Remote page {index}"), "");
+            if index > 0 && index % 4 == 0 && index / 4 < index {
+                page.parent = Some(format!("remote-page-{}", index / 4));
+            }
             page.blocks = vec![Block::new(
                 format!("{id}-b0"),
                 BlockKind::Paragraph,
@@ -204,47 +207,133 @@ fn release_remote_incremental_save_with_idempotency_benchmark() {
         .unwrap();
     let (base_url, handle) = runtime.block_on(common::start_loopback(router(server)));
     let rest = RemoteRest::connect(&base_url, "owner-token");
-    let mut client = Client::with_token(rest, "owner-token");
+    let mut client = Client::with_token(rest.clone(), "owner-token");
+    let mut sibling_client = Client::with_token(rest, "owner-token");
     let mut base_workspace = client.workspace_v2().expect("base workspace");
     let initial_confirmation = client
         .workspace_confirmation_since_v2(None)
         .expect("initial confirmation cursor");
     let mut cursor = initial_confirmation.collaboration_cursor;
+
+    // Multiple structural mutations between confirmations must reconstruct
+    // exactly and stay incremental.
+    let duplicate = client
+        .duplicate_page_v2("remote-page-0")
+        .expect("duplicate subtree page");
+    client
+        .move_page_v2(&duplicate.id, Some("remote-page-1"))
+        .expect("move duplicate");
+    client
+        .trash_page_v2(&duplicate.id)
+        .expect("trash duplicate");
+    client
+        .restore_page_v2(&duplicate.id)
+        .expect("restore duplicate");
+    let structural_confirmation = client
+        .workspace_confirmation_since_v2(Some(cursor))
+        .expect("structural confirmation");
+    assert!(
+        !structural_confirmation.reset_required,
+        "covered structural batch stays incremental"
+    );
+    let full_after_structural = client.workspace_v2().expect("full structural workspace");
+    let reconstructed = structural_confirmation
+        .apply_to(&base_workspace)
+        .expect("structural confirmation reconstructs");
+    assert_eq!(reconstructed, full_after_structural);
+    assert_eq!(
+        reconstructed.compute_revision_digest(),
+        reconstructed.revision_digest
+    );
+    base_workspace = reconstructed;
+    cursor = structural_confirmation.collaboration_cursor;
+
     let mut page = client.get_page_v2("remote-page-0").expect("remote page");
-    let mut samples = Vec::with_capacity(mutations);
+    let mut sibling = client.get_page_v2("remote-page-1").expect("sibling page");
+    let mut total_samples = Vec::with_capacity(mutations);
+    let mut patch_samples = Vec::with_capacity(mutations);
+    let mut confirmation_samples = Vec::with_capacity(mutations);
+    let mut reconstruct_samples = Vec::with_capacity(mutations);
+    let mut serialize_samples = Vec::with_capacity(mutations);
+    let mut validation_samples = Vec::with_capacity(mutations);
     let mut last_request_bytes = 0usize;
     let mut last_confirmation_bytes = 0usize;
+    let mut fallbacks = 0usize;
     for edit in 0..mutations {
+        // Simultaneous independent edit on another page before this save.
+        sibling.title = format!("Sibling edit {edit}");
+        sibling = sibling_client
+            .update_page_v2(&sibling)
+            .expect("sibling remote PATCH");
         page.title = format!("Remote incremental edit {edit}");
-        last_request_bytes = serde_json::to_string(&page).unwrap().len();
+        let serialize_start = Instant::now();
+        let request_body = serde_json::to_string(&page).expect("serialize page request");
+        serialize_samples.push(serialize_start.elapsed());
+        last_request_bytes = request_body.len();
         let start = Instant::now();
+        let patch_start = Instant::now();
         let saved = client.update_page_v2(&page).expect("remote PATCH");
+        patch_samples.push(patch_start.elapsed());
+        let confirmation_start = Instant::now();
         let confirmation = client
             .workspace_confirmation_since_v2(Some(cursor))
             .expect("incremental confirmation");
-        samples.push(start.elapsed());
-        assert!(
-            !confirmation.reset_required,
-            "ordinary page save must use incremental confirmation"
-        );
+        confirmation_samples.push(confirmation_start.elapsed());
+        total_samples.push(start.elapsed());
+        if confirmation.reset_required {
+            fallbacks += 1;
+            base_workspace = client.workspace_v2().expect("fallback full workspace");
+            cursor = confirmation.collaboration_cursor;
+            page = saved;
+            continue;
+        }
         last_confirmation_bytes = serde_json::to_vec(&confirmation).unwrap().len();
+        let reconstruct_start = Instant::now();
         let confirmed = confirmation
             .apply_to(&base_workspace)
             .expect("reconstruct workspace");
+        reconstruct_samples.push(reconstruct_start.elapsed());
         assert_eq!(
             confirmed.page("remote-page-0").unwrap().title,
             format!("Remote incremental edit {edit}")
         );
+        assert_eq!(
+            confirmed.page("remote-page-1").unwrap().title,
+            format!("Sibling edit {edit}"),
+            "confirmation delta includes simultaneous sibling edit"
+        );
         assert_eq!(confirmed.pages.len(), base_workspace.pages.len());
+        assert_eq!(
+            confirmed.compute_revision_digest(),
+            confirmed.revision_digest
+        );
+        let validation_start = Instant::now();
+        let full_workspace = client.workspace_v2().expect("full validation workspace");
+        assert_eq!(
+            confirmed, full_workspace,
+            "reconstructed confirmation must equal the full workspace"
+        );
+        validation_samples.push(validation_start.elapsed());
         base_workspace = confirmed;
         cursor = confirmation.collaboration_cursor;
         page = saved;
     }
+    assert_eq!(fallbacks, 0);
     println!(
-        "release remote incremental save pages={} mutations={mutations} request_bytes={last_request_bytes} confirmation_bytes={last_confirmation_bytes} workspace_bytes={workspace_bytes} p50_ms={:.3} p95_ms={:.3}",
+        "release remote incremental save pages={} mutations={mutations} request_bytes={last_request_bytes} confirmation_bytes={last_confirmation_bytes} workspace_bytes={workspace_bytes} fallback_rate={:.3} serialize_ms={:.3} patch_ms={:.3}/{:.3} confirmation_ms={:.3}/{:.3} reconstruct_ms={:.3}/{:.3} full_validation_ms={:.3} p50_ms={:.3} p95_ms={:.3} p99_ms={:.3}",
         base_workspace.pages.len(),
-        percentile_ms(&mut samples, 50),
-        percentile_ms(&mut samples, 95),
+        fallbacks as f64 / mutations as f64,
+        percentile_ms(&mut serialize_samples, 50),
+        percentile_ms(&mut patch_samples, 50),
+        percentile_ms(&mut patch_samples, 95),
+        percentile_ms(&mut confirmation_samples, 50),
+        percentile_ms(&mut confirmation_samples, 95),
+        percentile_ms(&mut reconstruct_samples, 50),
+        percentile_ms(&mut reconstruct_samples, 95),
+        percentile_ms(&mut validation_samples, 50),
+        percentile_ms(&mut total_samples, 50),
+        percentile_ms(&mut total_samples, 95),
+        percentile_ms(&mut total_samples, 99),
     );
     handle.abort();
     runtime.shutdown_timeout(std::time::Duration::from_secs(1));

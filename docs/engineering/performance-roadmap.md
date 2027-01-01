@@ -1095,3 +1095,30 @@ Revision/traffic harness (`ION_OF_NOTES_PERF=1 cargo test --no-default-features 
 | Fingerprint 100 / 1,000 / 10,000 pages | p50 0.78 / 7.35 / 72.29 ms, p95 0.80 / 7.78 / 73.69 ms |
 | Real SQLite receipts 10 / 100 / 1,000 | 0.90 / 4.69 / 47.73 ms; 2,240 / 22,490 / 225,890 serialized payload bytes |
 | Real Axum traffic 10 KiB / 1 MiB / 10 MiB | workspace 17,431 / 996,127 / 9,877,039 bytes; PATCH request/response 1,020/1,060 bytes; confirmation 17,484 / 996,180 / 9,877,092 bytes; PATCH 3.45 / 30.72 / 277.17 ms; confirmation 1.53 / 22.70 / 209.33 ms |
+
+
+## R32 confirmation validation and independent writers (spec 0836)
+
+The release remote-save harness now validates incremental confirmation
+reconstruct against a full workspace GET/digest each iteration, includes
+simultaneous sibling-page edits and a multi-step structural batch (duplicate,
+move, trash, restore) between confirmations, reports fallback rate and splits
+serialization, PATCH, confirmation transfer and reconstruction timings with
+p50/p95/p99. A reduced release-profile run on 2027-01-01 (200 pages, 3
+mutations) recorded: confirmation 7,815 B vs workspace 207,592 B, fallback
+rate 0, serialize p50 0.005 ms, PATCH p50 0.732 ms, confirmation p50 0.445 ms,
+reconstruction p50 0.509 ms, full validation p50 2.401 ms, total p50/p95/p99
+1.182 ms, and full equality passed after every mutation.
+
+Opt-in independent-writer SQLite contention harness:
+
+```sh
+ION_OF_NOTES_INDEPENDENT_WRITER_PERF=1 ION_OF_NOTES_INDEPENDENT_WRITER_PAGES=20 \
+ION_OF_NOTES_INDEPENDENT_WRITER_THREADS=4 ION_OF_NOTES_INDEPENDENT_WRITER_ITERATIONS=3 \
+cargo test --no-default-features --test load independent_sqlite_servers_report_writer_contention -- --nocapture
+```
+
+It uses one independent `WorkspaceServer` + `SqliteStore` connection per
+thread instead of sharing a mutex. The reduced debug run recorded 12 writes in
+23.22 ms (516.7 writes/s), p50 1.863 ms, p95 8.000 ms, max 11.467 ms, with
+per-thread durable titles verified after reopening SQLite.

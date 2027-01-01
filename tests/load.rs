@@ -232,3 +232,136 @@ fn concurrent_sqlite_incremental_writes_report_contention_tail() {
     drop(server);
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn independent_sqlite_servers_report_writer_contention() {
+    use ion_of_notes::collab::CollabState;
+    use ion_of_notes::server::{API_VERSION, Envelope};
+    use ion_of_notes::store::{SnapshotStore, SqliteStore};
+
+    if std::env::var_os("ION_OF_NOTES_INDEPENDENT_WRITER_PERF").is_none() {
+        return;
+    }
+    let pages = std::env::var("ION_OF_NOTES_INDEPENDENT_WRITER_PAGES")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(100);
+    let threads = std::env::var("ION_OF_NOTES_INDEPENDENT_WRITER_THREADS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(4);
+    let iterations = std::env::var("ION_OF_NOTES_INDEPENDENT_WRITER_ITERATIONS")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(10);
+    let directory = std::env::temp_dir().join(format!(
+        "ion-of-notes-independent-writers-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let db = directory.join("independent.sqlite");
+    let mut initial = Workspace::new("independent-writers");
+    initial.replace_pages(
+        (0..pages)
+            .map(|index| {
+                let id = format!("independent-{index}");
+                let mut page = Page::new(&id, format!("Independent {index}"), "");
+                page.blocks = vec![Block::new(
+                    format!("{id}-b0"),
+                    BlockKind::Paragraph,
+                    format!("independent body {index}"),
+                )];
+                page
+            })
+            .collect(),
+    );
+    initial.ensure_data_sources();
+    initial.ensure_views();
+    initial.bump_version();
+    let seed = SqliteStore::open(&db).unwrap();
+    seed.persist_snapshots(&initial, &CollabState::new())
+        .unwrap();
+    drop(seed);
+    let started = Instant::now();
+    let durations = Arc::new(Mutex::new(Vec::with_capacity(threads * iterations)));
+    let mut handles = Vec::new();
+    for thread_index in 0..threads {
+        let db = db.clone();
+        let durations = Arc::clone(&durations);
+        handles.push(thread::spawn(move || {
+            let store = SqliteStore::open(&db).expect("independent store");
+            let loaded = store.load_workspace().expect("load").expect("workspace");
+            let collab = store
+                .load_collab()
+                .expect("collab")
+                .unwrap_or_else(CollabState::new);
+            let mut server =
+                WorkspaceServer::with_stores(loaded, collab, store.clone(), store.clone());
+            server.use_snapshot_store(store);
+            let page_id = format!("independent-{}", thread_index % pages);
+            let mut page = server.workspace.page(&page_id).cloned().expect("page");
+            for iteration in 0..iterations {
+                page.title = format!("Independent writer {thread_index} edit {iteration}");
+                let request = ApiRequest::new(
+                    Method::Patch,
+                    format!("/api/v2/pages/{page_id}"),
+                    Some(serde_json::to_string(&page).unwrap()),
+                )
+                .with_header("ion-of-notes-version", API_VERSION)
+                .with_header("authorization", "Bearer owner-token")
+                .with_header("Idempotency-Key", uuid::Uuid::new_v4().to_string());
+                let started = Instant::now();
+                let response = server.handle(&request);
+                durations.lock().expect("durations").push(started.elapsed());
+                assert_eq!(response.status, 200, "{}", response.body);
+                let envelope: Envelope<ion_of_notes::model::Page> =
+                    serde_json::from_str(&response.body).unwrap();
+                page = envelope.data.expect("saved page");
+            }
+            server
+                .flush_persistence()
+                .expect("flush independent writer");
+        }));
+    }
+    for handle in handles {
+        handle.join().expect("independent writer thread");
+    }
+    let total = started.elapsed();
+    let mut samples = durations.lock().expect("durations").clone();
+    samples.sort_unstable();
+    let percentile = |percent: usize| {
+        let index = (samples.len().saturating_sub(1) * percent) / 100;
+        samples[index]
+    };
+    let writes = threads * iterations;
+    println!(
+        "independent-writer contention: pages={pages} threads={threads} writes={writes} total_ms={:.2} writes_per_sec={:.1} p50_ms={:.3} p95_ms={:.3} max_ms={:.3} store=sqlite-independent",
+        total.as_secs_f64() * 1000.0,
+        writes as f64 / total.as_secs_f64().max(f64::EPSILON),
+        percentile(50).as_secs_f64() * 1000.0,
+        percentile(95).as_secs_f64() * 1000.0,
+        samples.last().unwrap().as_secs_f64() * 1000.0
+    );
+    let persisted = SqliteStore::open(&db)
+        .unwrap()
+        .load_workspace()
+        .unwrap()
+        .unwrap();
+    for thread_index in 0..threads {
+        let page = persisted
+            .page(&format!("independent-{}", thread_index % pages))
+            .unwrap();
+        assert!(
+            page.title
+                .starts_with(&format!("Independent writer {thread_index} edit ")),
+            "independent writer page {thread_index} was not persisted: {}",
+            page.title
+        );
+    }
+    let _ = std::fs::remove_dir_all(directory);
+}
