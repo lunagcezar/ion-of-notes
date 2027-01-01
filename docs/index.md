@@ -25,7 +25,7 @@ toolchain, release evidence and spec history stay here.
 
 ## Current status (2026-12-30)
 
-- **Specs:** `spec-0001` .. `spec-0793` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-0001` .. `spec-0794` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr/adr-025-authoritative-collaborative-generations.md)
@@ -357,8 +357,18 @@ flowchart TD
 ## Recent changes and outstanding work
 
 See the [specification index](../spec/README.md) for implementation status and
-the [seventeenth review](review-response.md#seventeenth-comprehensive-review-r17-01-through-r17-06)
-for current residual risks. Specs 485-558 cover schema v9-v16 publication
+the [R30 disposition](review-response.md#r30-disposition) plus
+[current open findings](review-response.md#current-open-findings) for current
+residual risks. The R30 review (specs 0776-0794) closes destructive reorder,
+three-way confirmation reconciliation, rejected-snapshot retry, page PATCH
+edit tokens and confirmation-read retry, duplicate-after-typing ordering,
+logical reversal slots, protected unknown comment outcomes and progress budgets,
+restore marker recomposition, typed comment errors, v2 editor writes, shared
+confirmation control, admission/worker/recovery persistence modules, expanded
+transactional conformance, a 4x4 failure matrix, corrected release/revision
+benchmarks, real Restic and external PostgreSQL/Redis smoke evidence; physical
+Android, Windows-native, independent crypto audit and full external recovery
+rehearsals remain residual checks. Specs 485-558 cover schema v9-v16 publication
 identity recovery/retention, timestamps, triggers, indexes, revision markers
 and collaboration snapshot hashing; ownership expiry after delayed writes;
 coherent startup; same-lease fencing; scoped/structural/COPY persistence; CRDT

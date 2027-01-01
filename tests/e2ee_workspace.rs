@@ -28,7 +28,8 @@ fn page_keys_are_derived_per_page_and_encrypted_pages_hide_plaintext() {
     );
 
     let workspace = Workspace::seed("encrypted pages");
-    let page = workspace.page("p-home").unwrap().clone();
+    let mut page = workspace.page("p-home").unwrap().clone();
+    page.title = "Encrypted title with spaces — keep private".into();
     let blob = encrypt_page_content(&page, &home_key, "ws").unwrap();
     let serialized = serde_json::to_string(&blob).unwrap();
     assert!(!serialized.contains(&page.title));

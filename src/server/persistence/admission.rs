@@ -84,6 +84,10 @@ impl WorkspaceServer {
     /// durable baseline has not been restored (spec 0778).
     #[cfg(any(feature = "desktop", feature = "android"))]
     pub(crate) fn prepare_snapshot_mutation(&mut self) -> io::Result<()> {
+        // OutcomeUnknown/RecoveryFailed admission stays fail-closed: only a
+        // healthy server with a rejected snapshot worker failure is recovered
+        // here before retry (specs 0778 and 0794).
+        self.ensure_persistence_write_admitted()?;
         self.ensure_persistence_ready()?;
         if self.has_unrecovered_snapshot_failure() {
             self.recover_failed_async_mutation()?;

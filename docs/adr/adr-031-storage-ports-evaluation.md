@@ -82,3 +82,21 @@ and added a shared transactional conformance contract exercised by SQLite and
 opt-in PostgreSQL. Extraction criteria remain: one stable adapter contract
 across memory/SQLite/PostgreSQL, atomic snapshot+outcome persistence, bounded
 retention/maintenance and no root-crate-only lifecycle dependencies.
+
+## Amendment (2027-01-01, R30 / specs 0787–0794)
+
+The R30 cycle split the persistence coordinator internally into
+`src/server/persistence/{mod,admission,worker,recovery,outcomes,snapshots}.rs`
+without changing the public port boundary, and expanded the shared
+transactional conformance contract to collaboration round trips, preserved
+outcomes and scoped page/block writes exercised by SQLite by default and
+PostgreSQL in the opt-in target.  The decision remains **not to extract
+`ion-storage` yet**: adapters still depend on root-owned collaboration and
+cluster coordination DTOs, and extraction criteria remain one stable
+adapter-neutral transactional mutation contract, consistent retention and
+lifecycle semantics, shared error taxonomy and conformance coverage across
+memory/SQLite/PostgreSQL.  R30 verified the current in-crate boundary with
+SQLite/indexed defaults, real PostgreSQL/Redis external smoke and a real Restic
+restore drill; physical Android, Windows-native and independent cryptographic
+verification remain external release checks rather than reasons to split the
+crate prematurely.

@@ -194,7 +194,7 @@ fn run(
                     .map_err(|error| error.to_string());
                 let workspace = result
                     .is_ok()
-                    .then(|| client.workspace().ok().map(Box::new))
+                    .then(|| client.workspace_v2().ok().map(Box::new))
                     .flatten();
                 RemoteResult::SavePage {
                     page_id,
@@ -204,7 +204,7 @@ fn run(
             }
             RemoteCommand::FetchWorkspace => RemoteResult::WorkspaceSnapshot {
                 result: client
-                    .workspace()
+                    .workspace_v2()
                     .map(Box::new)
                     .map_err(|error| error.to_string()),
             },

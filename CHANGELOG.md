@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0794. Add R30 review disposition ledger, ADR-031 amendment, study-guide section and honest residual verification record.
+
 - Spec 0793. Verify R30 cross-node PostgreSQL/Redis and real Restic smoke regressions; propagate PATCH edit tokens in the external matrix fixture.
 
 - Spec 0792. Record full release E2EE/AccessKit/MLS and 10k incremental mutation results plus corrected revision/traffic/receipt measurements.

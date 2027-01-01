@@ -2417,3 +2417,50 @@ pending save followed by a newer draft, and a failed MLS page after a valid
 page using the single baseline checkpoint. Finally run
 `python3 scripts/package_manifest.py verify` against a staged package and its
 archive and explain why the tested APK hash must match the manifest.
+
+## 30. R30: reconciliation, persistence split and benchmark evidence
+
+**Problem.** R30 found that several independent correctness mechanisms could
+still interfere: a rejected reorder partially drained pages, confirmation
+reconciliation kept only local changes, a failed desktop snapshot left the
+candidate in memory, stale page PATCHes could overwrite a peer edit, duplicate
+reused old content, uncertain comment submissions could be evicted and
+duplicated, restore dropped subpage markers, and benchmark numbers mixed
+synthetic sizing with real paths.
+
+**Mechanism.** Page reorder validates the full permutation before mutation;
+confirmations run through `ion_model::ConfirmationController` with three-way
+field/block/entity merging and explicit local-draft conflicts; full-page PATCH
+carries `edit_revision` and remote confirmation retries only the workspace read;
+duplication flushes/defers until its source baseline is confirmed; reversible
+page commands carry logical operation slots; unknown comment outcomes and
+in-flight submissions stay protected and progress accounting enforces budgets;
+restore recomposes missing `ChildPage` markers idempotently; remote comment
+results carry typed permanent/retryable errors; editor saves use v2 endpoints;
+and persistence coordination is split into admission, worker and recovery
+modules with expanded shared conformance and a 4x4 operation/fault matrix.
+
+**Where to read.** [`crates/ion-model/src/diff.rs`](../crates/ion-model/src/diff.rs),
+[`crates/ion-model/src/workspace.rs`](../crates/ion-model/src/workspace.rs),
+[`crates/ion-client/src/pages.rs`](../crates/ion-client/src/pages.rs),
+[`src/client/comments.rs`](../src/client/comments.rs),
+[`src/ui/comment_submissions.rs`](../src/ui/comment_submissions.rs),
+[`src/server/persistence/admission.rs`](../src/server/persistence/admission.rs),
+[`src/server/persistence/worker.rs`](../src/server/persistence/worker.rs),
+[`src/server/persistence/recovery.rs`](../src/server/persistence/recovery.rs),
+[`tests/common/transactional.rs`](../tests/common/transactional.rs),
+[`tests/failure_matrix.rs`](../tests/failure_matrix.rs),
+[`tests/release_perf.rs`](../tests/release_perf.rs).
+
+**Limits.** The benchmark numbers are host-local evidence, not cross-host
+budgets; external physical Android, Windows-native installation, independent
+cryptographic audit and full rolling/recovery rehearsals beyond the executed
+Restic and Docker PostgreSQL/Redis checks remain external verification items.
+`ion-storage` remains deferred under ADR-031.
+
+**Exercises.** Trace a failed page reorder that is followed by a stale retry,
+then explain why the three-way controller keeps the local draft on conflict.
+Follow a lost remote comment acknowledgement through the protected submission
+slot and typed error classification, then measure a 10,000-page incremental
+PATCH with the opt-in release harness and identify which values are asserted
+rather than merely printed.

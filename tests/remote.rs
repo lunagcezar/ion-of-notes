@@ -3794,10 +3794,10 @@ async fn departing_during_a_remote_write(disconnect: bool, clock_case: Departure
                 if path == "/api/workspace" && request.method() == Method::GET {
                     return axum::Json(ion_of_notes::server::Envelope::ok(initial)).into_response();
                 }
-                if (path == "/api/v2/crdt/update"
-                    || path == "/api/pages/p-home" && request.method() == Method::PATCH)
-                    && !entered.swap(true, Ordering::SeqCst)
-                {
+                let is_edit = path == "/api/v2/crdt/update"
+                    || (path == "/api/pages/p-home" || path == "/api/v2/pages/p-home")
+                        && request.method() == Method::PATCH;
+                if is_edit && !entered.swap(true, Ordering::SeqCst) {
                     release.notified().await;
                 }
                 next.run(request).await

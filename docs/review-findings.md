@@ -555,3 +555,13 @@ probe demonstrated a SQLite full-snapshot contract gap.
 ## Eighteenth review at d690366
 
 See the [R18 evidence and disposition ledger](review-response.md#r18-verification-and-release-decision) for findings R18-01 through R18-17, the local verification and the outstanding production evidence.
+
+## R30 review disposition (specs 0776–0794)
+
+R30's reorder, confirmation reconciliation, rejected-snapshot retry, safe PATCH
+confirmation, pending-edit duplicate, logical slot, comment lifecycle/budget,
+restore marker, typed comment error, architecture/conformance, benchmark and
+external-validation findings are tracked in the
+[R30 disposition](review-response.md#r30-disposition) and implemented in specs
+0776–0794. Residual external checks are listed in
+[current open findings](review-response.md#current-open-findings).
