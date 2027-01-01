@@ -1291,8 +1291,7 @@ fn postgres_cross_node_matrix_preserves_state_across_unrelated_writes_and_restar
         Some(serde_json::to_string(&page).unwrap()),
     ));
     assert_eq!(response.status, 200, "{}", response.body);
-    let updated: Page = response_data(&response);
-    edit_revision = updated.edit_revision;
+    let _updated: Page = response_data(&response);
     assert!(
         store_a
             .load_workspace()
@@ -1316,6 +1315,11 @@ fn postgres_cross_node_matrix_preserves_state_across_unrelated_writes_and_restar
         Some(serde_json::to_string(&replaced).unwrap()),
     ));
     assert_eq!(response.status, 200, "{}", response.body);
+    let replaced_confirmed: Workspace = response_data(&response);
+    edit_revision = replaced_confirmed
+        .page("p-home")
+        .expect("replaced page")
+        .edit_revision;
     let page = unrelated_page("After workspace", edit_revision);
     let response = node_a.handle(&v1(
         &token,

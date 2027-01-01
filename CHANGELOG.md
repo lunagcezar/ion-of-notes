@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0815. Verify R31 on disposable PostgreSQL/Redis/Docker and real Linux+Android multi-node rehearsal over Redis with desktop-shutdown failover evidence.
+
 - Spec 0814. Add read-only semantic integrity checks before publishing restored workspace bundles.
 
 - Spec 0813. Add concurrent SQLite incremental write contention benchmark with final-state/digest verification.

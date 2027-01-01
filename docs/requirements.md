@@ -1579,3 +1579,4 @@ versions from the same read transaction.
 - Spec 812. Add a release benchmark for the complete remote save path using real idempotent client PATCH plus incremental confirmation bytes/latency and cursor reuse (R31 performance).
 - Spec 813. Add an opt-in concurrent SQLite incremental V2 write contention benchmark with throughput, p50/p95/max and reopen integrity checks (R31 performance).
 - Spec 814. Verify restored workspace semantic integrity (digest, page tree, markers, upload bodies and comment attachment references) before publishing restored bundles (R31 operational).
+- Spec 815. Verify R31 regressions on real PostgreSQL/Redis and Linux desktop + Android tablet server nodes, including Redis shared rate keys and desktop-shutdown continuation on the tablet (R31 external validation).

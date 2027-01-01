@@ -137,7 +137,16 @@ pwsh -File scripts/powershell/smoke-android-node.ps1 -Serial RXGL80HHHSP -Profil
 bash scripts/bash/smoke-android-node.sh --serial RXGL80HHHSP --skip-build
 ```
 
-Recorded 2026-12-29 on Galaxy Tab A11+ Wi-Fi `SM-X230` (Android 17 / API 37)
+R31 re-verified on 2027-01-01 with the same physical tablet (`SM-X230`,
+`RXGL80HHHSP`): both nodes started over disposable PostgreSQL 16 and Redis 7,
+Redis contained shared `ion:rate:*` keys while both served the same session,
+and stopping the Linux desktop node left the Android node ready and accepting
+writes; restarting Linux returned the Android-acknowledged write. Summary and
+logs are in `target/android-node/summary.json`, `target/android-node/linux-node.log`
+and `target/android-node/android-node.log`. This directly covers the desktop
+shutdown use case where the tablet server keeps access available.
+
+Earlier recording: 2026-12-29 on Galaxy Tab A11+ Wi-Fi `SM-X230` (Android 17 / API 37)
 with `node-linux` + `node-android`, disposable PostgreSQL 16 and Redis 7
 containers, PostgreSQL `cluster_content_objects` media storage (no shared
 filesystem) and `adb reverse` for the database/Redis ports plus `adb forward`

@@ -429,6 +429,12 @@ def main() -> int:
             fail(f"Linux node did not read Android edit: {status} {raw[:200]!r}")
         note("cross-node-pages", "create on Linux, edit on Android, read exact title on Linux")
 
+        redis_keys = docker("exec", redis, "redis-cli", "--scan", "--pattern", "ion:rate:*").stdout.decode().splitlines()
+        if not redis_keys:
+            fail("Redis shared rate-limit keys were not written by the two-node requests")
+        note("redis-shared-rate-store",
+             f"Redis contains {len(redis_keys)} shared ion:rate:* keys while Linux and Android nodes serve the same session")
+
         status, raw, _ = invoke_json("POST", f"{android_base}/api/v2/crdt/sync", token, {"page_id": "p-home"}, versioned=True)
         if status != 200:
             fail(f"Android CRDT seed failed: {status} {raw[:200]!r}")
