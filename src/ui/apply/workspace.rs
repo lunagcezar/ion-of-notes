@@ -171,6 +171,12 @@ impl IonOfNotesApp {
         self.workspace = outcome.workspace;
         self.conflict_confirm_remote = false;
         if !crate::model::ConflictPolicy::autosave_allowed(&outcome.conflicts) {
+            self.editing_cycle.record_conflicts(outcome.conflicts.len());
+        } else {
+            self.editing_cycle
+                .observe_draft(!self.last_committed.diff(&self.workspace).is_empty());
+        }
+        if !crate::model::ConflictPolicy::autosave_allowed(&outcome.conflicts) {
             self.pending_edits.force();
             self.page_status = Some(
                 "Some local changes conflict with the server. Review and resolve them before saving."
@@ -189,7 +195,12 @@ impl IonOfNotesApp {
     /// Current editor save lifecycle, including the explicit conflict gate.
     pub fn editor_save_state(&self) -> crate::ui::EditorSaveState {
         use crate::ui::EditorSaveState;
-        if self.confirmation.has_conflicts() {
+        if self.confirmation.has_conflicts()
+            || matches!(
+                self.editing_cycle.phase(),
+                crate::model::EditingPhase::Conflicted
+            )
+        {
             return EditorSaveState::Conflicted;
         }
         if self.recovery_baseline.is_some() || self.recovery_message.is_some() {
@@ -283,6 +294,8 @@ impl IonOfNotesApp {
         }
         self.workspace = candidate;
         self.confirmation.clear_conflicts();
+        self.editing_cycle
+            .resolve_conflicts(!self.last_committed.diff(&self.workspace).is_empty());
         self.conflict_compare = false;
         self.conflict_confirm_remote = false;
         self.pending_edits.force();

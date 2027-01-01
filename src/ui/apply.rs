@@ -655,8 +655,16 @@ impl IonOfNotesApp {
     pub(super) fn commit_edits(&mut self, now: f64, force: bool) {
         let _span = tracing::trace_span!("ui.commit_edits").entered();
         if !crate::model::ConflictPolicy::autosave_allowed(self.confirmation.conflicts()) {
+            self.editing_cycle
+                .record_conflicts(self.confirmation.conflicts().len());
             // Conflict resolution is explicit: never auto-write a draft over
             // a confirmed remote field until the user chooses (spec 0799).
+            self.pending_edits.waiting();
+            return;
+        }
+        self.editing_cycle
+            .observe_draft(!self.last_committed.diff(&self.workspace).is_empty());
+        if !self.editing_cycle.autosave_allowed() {
             self.pending_edits.waiting();
             return;
         }

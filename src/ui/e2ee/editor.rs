@@ -230,6 +230,8 @@ pub(in crate::ui) struct Editor {
     conflict_cache: RefCell<Option<CachedConflictComparison>>,
     /// Plaintext fingerprints already durably persisted as encrypted drafts.
     persisted_conflict_drafts: HashMap<String, Page>,
+    /// Shared recovery/edit lifecycle controller (spec 0830).
+    editing_cycle: crate::model::EditingCycle,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -402,6 +404,7 @@ impl Editor {
         let page = Page::new(uuid::Uuid::new_v4().to_string(), "", "");
         self.selected = pages.len();
         pages.push(Entry::draft(page));
+        self.editing_cycle.observe_draft(true);
         self.dirty_since = Some(now);
         self.edit_generation = self.edit_generation.wrapping_add(1);
         self.invalidate_conflict_comparison();
@@ -420,6 +423,7 @@ impl Editor {
             BlockKind::Paragraph,
             "",
         ));
+        self.editing_cycle.observe_draft(true);
         self.dirty_since = Some(now);
         self.edit_generation = self.edit_generation.wrapping_add(1);
         self.invalidate_conflict_comparison();
@@ -474,6 +478,7 @@ impl Editor {
             }
         };
         if changed {
+            self.editing_cycle.observe_draft(true);
             self.dirty_since = Some(now);
             self.edit_generation = self.edit_generation.wrapping_add(1);
             self.invalidate_conflict_comparison();
@@ -536,6 +541,7 @@ impl Editor {
         }
         entry.page = draft;
         entry.state = EntryState::Conflict;
+        self.editing_cycle.record_conflicts(1);
         self.dirty_since.get_or_insert(0.0);
         self.edit_generation = self.edit_generation.wrapping_add(1);
         self.invalidate_conflict_comparison();
@@ -725,6 +731,8 @@ impl Editor {
         let index = pages.len();
         pages.push(Entry::draft(copy));
         self.selected = index;
+        self.editing_cycle.resolve_conflicts(true);
+        self.editing_cycle.observe_draft(true);
         self.dirty_since = Some(now);
         self.edit_generation = self.edit_generation.wrapping_add(1);
         self.error = None;
@@ -762,6 +770,7 @@ impl Editor {
         };
         entry.page = entry.remote.clone();
         entry.state = EntryState::Current;
+        self.editing_cycle.resolve_conflicts(false);
         self.error = None;
         self.dirty_since = None;
         self.conflict_compare = false;
@@ -1357,6 +1366,9 @@ impl IonOfNotesApp {
                         .cloned();
                     if let Some(mut entry) = kept {
                         entry.merge_confirmed(loaded);
+                        if entry.state == EntryState::Conflict {
+                            editor.editing_cycle.record_conflicts(1);
+                        }
                         merged.push(entry);
                     } else {
                         merged.push(loaded);
@@ -1490,6 +1502,9 @@ impl IonOfNotesApp {
                     entry.state = saved.state;
                     if draft_unchanged {
                         self.e2ee.editor.dirty_since = None;
+                        self.e2ee.editor.editing_cycle.confirm_saved(false);
+                    } else {
+                        self.e2ee.editor.editing_cycle.observe_draft(true);
                     }
                 }
             }
@@ -1508,6 +1523,7 @@ impl IonOfNotesApp {
                         .editor
                         .issues
                         .retain(|issue| issue.page_id != page_id);
+                    self.e2ee.editor.editing_cycle.recovery_completed(false);
                     self.e2ee.editor.next_refresh = 0.;
                 }
             }
@@ -1533,6 +1549,7 @@ impl IonOfNotesApp {
                     && let Some(entry) = editor.entry()
                 {
                     entry.state = EntryState::Conflict;
+                    editor.editing_cycle.record_conflicts(1);
                     request_conflict_refresh = true;
                 } else {
                     editor.error = Some(error);

@@ -18,6 +18,7 @@ mod database_ops;
 mod decimal;
 mod diff;
 mod dto;
+mod editing;
 mod file;
 mod formula;
 mod image_asset;
@@ -57,6 +58,7 @@ pub use dto::{
     CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,
     CommentStateInput, ParentDto,
 };
+pub use editing::{EditingCycle, EditingPhase};
 pub use file::{CommentAttachment, FileObject, FileUpload, FileUploadInput, UploadStatus};
 pub use formula::{
     FormulaError, evaluate as evaluate_formula, evaluate_property as evaluate_formula_property,

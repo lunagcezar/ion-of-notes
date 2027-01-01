@@ -1489,3 +1489,47 @@ fn shared_integrity_validator_rejects_duplicate_page_ids() {
     workspace.pages.push(Page::new("a", "A again", ""));
     assert!(WorkspaceIntegrity::validate(&workspace).is_err());
 }
+
+#[test]
+fn shared_editing_cycle_keeps_conflicts_and_recovery_absorbing_until_resolved() {
+    use ion_of_notes::model::{EditingCycle, EditingPhase};
+    let mut cycle = EditingCycle::new();
+    assert_eq!(cycle.phase(), EditingPhase::Clean);
+    assert!(cycle.autosave_allowed());
+
+    cycle.observe_draft(true);
+    assert_eq!(cycle.phase(), EditingPhase::Dirty);
+    cycle.record_conflicts(1);
+    assert_eq!(cycle.phase(), EditingPhase::Conflicted);
+    assert!(!cycle.autosave_allowed());
+    assert!(!cycle.begin_save());
+
+    // Repeated confirmation with no new conflict list must not clear it.
+    cycle.observe_draft(true);
+    assert_eq!(cycle.phase(), EditingPhase::Conflicted);
+    cycle.record_conflicts(0);
+    assert_eq!(cycle.phase(), EditingPhase::Conflicted);
+
+    cycle.resolve_conflicts(true);
+    assert_eq!(cycle.phase(), EditingPhase::Dirty);
+    assert!(cycle.autosave_allowed());
+    assert!(cycle.begin_save());
+    assert_eq!(cycle.phase(), EditingPhase::Saving);
+    cycle.confirmation_pending();
+    assert_eq!(cycle.phase(), EditingPhase::ConfirmationPending);
+    cycle.confirm_saved(false);
+    assert_eq!(cycle.phase(), EditingPhase::Clean);
+
+    cycle.observe_draft(true);
+    cycle.require_recovery();
+    assert!(!cycle.autosave_allowed());
+    cycle.observe_draft(false);
+    assert_eq!(cycle.phase(), EditingPhase::RecoveryRequired);
+    cycle.recovery_completed(true);
+    assert_eq!(cycle.phase(), EditingPhase::Dirty);
+
+    cycle.record_conflicts(2);
+    cycle.switch_session(false);
+    assert_eq!(cycle.phase(), EditingPhase::Clean);
+    assert_eq!(cycle.conflict_count(), 0);
+}

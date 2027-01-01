@@ -290,6 +290,8 @@ pub struct IonOfNotesApp {
     pub(super) pending_duplicate_page: Option<String>,
     /// Shared three-way confirmation/conflict controller (spec 0785).
     pub(super) confirmation: crate::model::ConfirmationController,
+    /// Shared recovery/edit lifecycle controller (spec 0830).
+    pub(super) editing_cycle: crate::model::EditingCycle,
     /// Conventional conflict comparison/confirmation UI state (spec 0827).
     pub(super) conflict_compare: bool,
     pub(super) conflict_confirm_remote: bool,
@@ -1145,6 +1147,7 @@ impl IonOfNotesApp {
             pending_reload: false,
             pending_duplicate_page: None,
             confirmation: crate::model::ConfirmationController::new(),
+            editing_cycle: crate::model::EditingCycle::new(),
             conflict_compare: false,
             conflict_confirm_remote: false,
             #[cfg(debug_assertions)]

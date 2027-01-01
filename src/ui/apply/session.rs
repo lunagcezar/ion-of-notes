@@ -79,6 +79,9 @@ impl IonOfNotesApp {
         let keep_server_settings = self.settings.open && self.settings.page == "Server";
         self.recovery_baseline =
             matches!(storage_mode, DesktopStorageMode::Temporary { .. }).then(|| workspace.clone());
+        if self.recovery_baseline.is_some() {
+            self.editing_cycle.require_recovery();
+        }
         self.recovery_message = None;
         self.storage_mode = storage_mode;
         self.remote = RemoteState::for_client(self.session.client());
@@ -132,6 +135,7 @@ impl IonOfNotesApp {
             .collect();
         self.nav_pos = 0;
         self.pending_edits = PendingEdits::typing();
+        self.editing_cycle.switch_session(false);
         self.pending_reload = false;
         self.undo_stack.clear();
         self.redo_stack.clear();
