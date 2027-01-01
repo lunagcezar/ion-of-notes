@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0821. Centralize server-owned monotonic page edit revisions across workspace replacement and reject stale PATCH tokens.
+
 - Spec 0820. Validate reconstructed confirmation digest/content and advance the remote confirmation cursor only after verified installation.
 
 - Spec 0819. Record per-mutation confirmation scopes so incremental confirmations include all structural descendants, markers and moved pages.

@@ -142,6 +142,16 @@ impl Page {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
+    /// Compare page content while ignoring the server-owned edit token.
+    pub fn same_content_ignoring_revision(&self, other: &Self) -> bool {
+        if self.ptr_eq(other) {
+            return true;
+        }
+        let mut left = (**self).clone();
+        left.edit_revision = other.edit_revision;
+        left == **other
+    }
+
     pub fn new(id: impl Into<String>, title: impl Into<String>, icon: impl Into<String>) -> Self {
         let id = id.into();
         Self(Arc::new(PageData {

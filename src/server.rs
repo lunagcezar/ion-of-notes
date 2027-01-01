@@ -2023,13 +2023,19 @@ impl WorkspaceServer {
         let baseline = self.runtime.edit_revision_baseline.lock_or_log().clone();
         let plan = crate::model::WorkspaceMutationPlan::between(&baseline, &self.workspace);
         for id in plan.changed_pages {
-            let Some(old_revision) = baseline.page(&id).map(|page| page.edit_revision) else {
-                continue;
-            };
-            if let Some(page) = self.workspace.page_mut(&id)
-                && page.edit_revision == old_revision
-            {
-                page.edit_revision = old_revision.saturating_add(1);
+            match (baseline.page(&id), self.workspace.page_mut(&id)) {
+                (Some(old), Some(page)) => {
+                    if old.same_content_ignoring_revision(page) {
+                        page.edit_revision = old.edit_revision;
+                    } else {
+                        page.edit_revision = old.edit_revision.saturating_add(1);
+                    }
+                }
+                (None, Some(page)) => {
+                    // Server policy: newly created/recreated pages start at 0.
+                    page.edit_revision = 0;
+                }
+                _ => {}
             }
         }
     }

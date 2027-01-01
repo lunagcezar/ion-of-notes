@@ -1585,3 +1585,4 @@ versions from the same read transaction.
 - Spec 818. Consolidate the R31 ledger, update ADR-031/study guide/current open findings, correct final-gate regressions in full-replacement persistence and desktop snapshot edit revisions, and run the complete final gate matrix (R31 traceability).
 - Spec 819. Drive incremental confirmation deltas from the canonical workspace mutation plan so structural changes include every edited/removed descendant and marker page, with fail-closed reset when scope metadata is absent (R32-01).
 - Spec 820. Recompute the workspace revision digest when applying incremental confirmation, fall back to a full snapshot on mismatch, and advance remote confirmation cursors only after verified installation (R32-01).
+- Spec 821. Make page edit revisions server-owned and monotonic across workspace replacement, preserving unchanged tokens and advancing modified pages from the persisted baseline regardless of incoming values (R32-02).

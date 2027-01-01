@@ -948,6 +948,51 @@ fn incremental_confirmation_tracks_moves_restores_markers_and_duplicates() {
 }
 
 #[test]
+fn workspace_replace_keeps_server_owned_edit_revisions_monotonic() {
+    let workspace = Workspace::seed("replace revisions");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let original_page = client.get_page_v2("p-home").expect("original page");
+    assert_eq!(original_page.edit_revision, 0);
+    let mut updated = original_page.clone();
+    updated.title = "Updated title".into();
+    let updated = client.update_page_v2(&updated).expect("confirmed edit");
+    assert_eq!(updated.edit_revision, 1);
+
+    let mut replacement = client.workspace_v2().expect("current workspace");
+    let retained_digest = replacement.revision_digest.clone();
+    let mut historical = original_page.clone();
+    historical.title = "Restored title".into();
+    historical.edit_revision = 0;
+    *replacement.page_mut("p-home").unwrap() = historical;
+    replacement.revision_digest = retained_digest;
+    let replaced = client
+        .replace_workspace_v2(&replacement)
+        .expect("workspace replacement");
+    let restored = replaced.page("p-home").expect("replaced page");
+    assert_eq!(restored.title, "Restored title");
+    assert_eq!(
+        restored.edit_revision, 2,
+        "server must advance the persisted revision instead of accepting a regressed token"
+    );
+
+    let mut stale = original_page;
+    stale.favorite = !stale.favorite;
+    stale.title = "Stale overwrite".into();
+    let result = client.update_page_v2(&stale);
+    assert!(
+        result.is_err(),
+        "a PATCH using the pre-replacement token must be rejected"
+    );
+    assert_eq!(
+        client
+            .get_page_v2("p-home")
+            .expect("page after stale patch")
+            .title,
+        "Restored title"
+    );
+}
+
+#[test]
 fn incremental_confirmation_rejects_tampered_digest_and_content() {
     let workspace = Workspace::seed("confirmation digest validation");
     let mut client = Client::new(WorkspaceServer::new(workspace));
