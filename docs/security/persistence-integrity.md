@@ -275,3 +275,7 @@ save_collab writes collaboration metadata with an empty ersions vector in the J
    projection refresh succeeds; failures leave retryable identity, not a
    historical DTO success. The desktop central registry is bounded and
    session-scoped for uncertain comment submissions.
+
+## Semantic restore verification (spec 0814)
+
+Workspace bundle restore now performs read-only semantic checks before publishing: recomputes the revision digest when present, validates unique page IDs, parent/active-trash consistency, `ChildPage` marker targets, completed upload bodies and comment attachment references. A bundle whose database integrity matches its manifest but whose workspace semantics are inconsistent is rejected before destination publication.

@@ -797,3 +797,44 @@ fn sqlite_backup_restore_preserves_workspace_accounts_and_history() {
     assert!(!target.exists(), "failed restore leaves no target");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn restore_rejects_semantically_inconsistent_workspace_bundle() {
+    use ion_of_notes::collab::CollabState;
+    use ion_of_notes::store::SnapshotStore;
+
+    let root = common::temp_dir("restore-semantic-integrity");
+    let source = root.join("source");
+    let uploads = source.join("uploads");
+    std::fs::create_dir_all(&uploads).unwrap();
+    let database = source.join("database.sqlite3");
+    let bundle = root.join("bundle");
+    let destination = root.join("restored");
+    let mut workspace = Workspace::seed("semantic restore");
+    workspace.ensure_data_sources();
+    workspace.ensure_views();
+    workspace.sync_revision_digest();
+    SqliteStore::open(&database)
+        .unwrap()
+        .persist_snapshots(&workspace, &CollabState::new())
+        .unwrap();
+    let admin = rusqlite::Connection::open(&database).unwrap();
+    admin
+        .execute(
+            "UPDATE workspace_meta SET json = json_set(json, '$.revision_digest', 'corrupted') WHERE id = 1",
+            [],
+        )
+        .unwrap();
+    drop(admin);
+    backup_workspace(&database, &uploads, &bundle).expect("backup copies raw database");
+    let error = restore_workspace(&bundle, &destination).unwrap_err();
+    assert_eq!(error.ops_kind(), OpsErrorKind::IntegrityMismatch);
+    assert_eq!(error.phase(), OpsPhase::Verification);
+    assert!(
+        error.to_string().contains("revision digest"),
+        "semantic restore error should explain digest mismatch: {}",
+        error.to_string()
+    );
+    assert!(!destination.exists());
+    std::fs::remove_dir_all(root).unwrap();
+}

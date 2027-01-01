@@ -1370,6 +1370,41 @@ impl SqliteStore {
         }))
     }
 
+    /// Read-only workspace/collaboration load for semantic restore validation
+    /// without running migrations or modifying a staged backup (spec 0814).
+    pub(crate) fn load_snapshot_read_only(
+        path: &Path,
+    ) -> io::Result<(Workspace, Option<CollabState>)> {
+        let mut connection =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(io::Error::other)?;
+        let transaction = connection.transaction().map_err(io::Error::other)?;
+        let meta_json: Option<String> = transaction
+            .query_row("SELECT json FROM workspace_meta WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(io::Error::other)?;
+        let meta_json = meta_json.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "workspace metadata is missing")
+        })?;
+        let meta: WorkspaceMeta = serde_json::from_str(&meta_json).map_err(io::Error::other)?;
+        let mut pages = read_pages(&transaction).map_err(io::Error::other)?;
+        let mut blocks = read_blocks(&transaction).map_err(io::Error::other)?;
+        for page in &mut pages {
+            attach_blocks(page, blocks.remove(&page.id).unwrap_or_default());
+        }
+        let collab_json: Option<String> = transaction
+            .query_row("SELECT json FROM collab WHERE id = 1", [], |row| row.get(0))
+            .optional()
+            .map_err(io::Error::other)?;
+        let collab = collab_json
+            .map(|json| serde_json::from_str::<CollabState>(&json).map_err(io::Error::other))
+            .transpose()?;
+        transaction.commit().map_err(io::Error::other)?;
+        Ok((meta.into_workspace(pages), collab))
+    }
+
     /// Load the workspace document, if present, from one read transaction so
     /// metadata and page rows always come from one committed snapshot.
     pub fn load_workspace(&self) -> io::Result<Option<Workspace>> {

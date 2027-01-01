@@ -4,7 +4,7 @@ use super::{
     OperationKind, OpsError, OpsErrorKind, OpsPhase, StorageLock, backup_sqlite,
     lock_path_for_uploads, sync_directory, verify_backup_inner,
 };
-use crate::model::{UploadStatus, now_iso};
+use crate::model::{BlockKind, UploadStatus, now_iso};
 use crate::store::sqlite::BackupSnapshot;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -345,6 +345,7 @@ pub fn restore_workspace(bundle: &Path, destination: &Path) -> Result<(), OpsErr
             ));
         }
     }
+    verify_restored_workspace_semantics(&staged_database, &staged_uploads, operation)?;
     stage
         .publish(destination, &[UPLOADS, DATABASE])
         .map_err(|error| {
@@ -356,6 +357,104 @@ pub fn restore_workspace(bundle: &Path, destination: &Path) -> Result<(), OpsErr
                 error,
             )
         })
+}
+
+fn verify_restored_workspace_semantics(
+    database: &Path,
+    uploads: &Path,
+    operation: OperationKind,
+) -> Result<(), OpsError> {
+    use std::collections::HashSet;
+    let (workspace, _) = crate::store::sqlite::SqliteStore::load_snapshot_read_only(database)
+        .map_err(|error| {
+            OpsError::new(
+                operation,
+                OpsPhase::Verification,
+                OpsErrorKind::InvalidDatabase,
+                error.kind(),
+                format!("load restored workspace for semantic verification: {error}"),
+            )
+        })?;
+    let integrity_error = |message: &str| {
+        OpsError::new(
+            operation,
+            OpsPhase::Verification,
+            OpsErrorKind::IntegrityMismatch,
+            io::ErrorKind::InvalidData,
+            message,
+        )
+    };
+    if !workspace.revision_digest.is_empty()
+        && workspace.compute_revision_digest() != workspace.revision_digest
+    {
+        return Err(integrity_error(
+            "restored workspace content does not match its revision digest",
+        ));
+    }
+    let page_ids: HashSet<&str> = workspace
+        .pages
+        .iter()
+        .map(|page| page.id.as_str())
+        .collect();
+    if page_ids.len() != workspace.pages.len() {
+        return Err(integrity_error(
+            "restored workspace contains duplicate page IDs",
+        ));
+    }
+    fn check_markers(blocks: &[crate::model::Block], page_ids: &HashSet<&str>) -> bool {
+        blocks.iter().all(|block| {
+            (block.kind != BlockKind::ChildPage || page_ids.contains(block.text.as_str()))
+                && check_markers(&block.children, page_ids)
+        })
+    }
+    for page in &workspace.pages {
+        if let Some(parent) = page.parent.as_deref() {
+            if parent == page.id || !page_ids.contains(parent) {
+                return Err(integrity_error(
+                    "restored page has an invalid or missing parent reference",
+                ));
+            }
+            if !page.trashed
+                && workspace
+                    .page(parent)
+                    .is_some_and(|parent_page| parent_page.trashed)
+            {
+                return Err(integrity_error("restored active page has a trashed parent"));
+            }
+        }
+        if !check_markers(&page.blocks, &page_ids) {
+            return Err(integrity_error(
+                "restored page has a ChildPage marker pointing to a missing page",
+            ));
+        }
+    }
+    let upload_ids: HashSet<&str> = workspace
+        .file_uploads
+        .iter()
+        .map(|upload| upload.id.as_str())
+        .collect();
+    for upload in &workspace.file_uploads {
+        if upload.status == UploadStatus::Uploaded {
+            if upload.id.is_empty() || upload.id.contains('/') || upload.id.contains('\\') {
+                return Err(integrity_error("restored upload has an invalid ID"));
+            }
+            if !uploads.join(&upload.id).is_file() {
+                return Err(integrity_error("restored completed upload body is missing"));
+            }
+        }
+    }
+    for comment in &workspace.comments {
+        for attachment in &comment.attachments {
+            if let crate::model::FileObject::FileUpload { id } = &attachment.file {
+                if !upload_ids.contains(id.as_str()) || !uploads.join(id).is_file() {
+                    return Err(integrity_error(
+                        "restored comment attachment references a missing upload",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_completion_marker(bundle: &Path, operation: OperationKind) -> Result<(), OpsError> {

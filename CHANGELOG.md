@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0814. Add read-only semantic integrity checks before publishing restored workspace bundles.
+
 - Spec 0813. Add concurrent SQLite incremental write contention benchmark with final-state/digest verification.
 
 - Spec 0812. Add release benchmark for idempotent remote save path with incremental confirmation and track remote confirmation cursor.
