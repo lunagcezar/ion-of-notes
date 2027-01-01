@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0754. Make visual matrix media filename assertions date-independent and recover locale lock poisoning so one scenario cannot cascade into unrelated failures (R28-08).
+
 - Spec 0753. Record R27 dispositions for specs 0751-0752, align internal spec references and final verification/deferred scope (R27 traceability).
 
 - Spec 0752. Preserve composite comment intents, protect referenced uploads from eviction, persist upload-stage progress across client reconstruction, reconcile intermediate intents and make upload completion/comment retry idempotent (R27-04/05/06/07/08).

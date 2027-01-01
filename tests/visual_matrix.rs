@@ -11,6 +11,12 @@ use ion_of_notes::ui::IonOfNotesApp;
 // Each scenario changes the process-wide translation locale.
 static VISUAL_LOCALE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+fn lock_visual_locale() -> std::sync::MutexGuard<'static, ()> {
+    VISUAL_LOCALE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 mod common;
 
 fn text_rect(shape: &Shape, label: &str) -> Option<Rect> {
@@ -45,7 +51,7 @@ fn shortcut(key: Key, shift: bool) -> Vec<Event> {
 
 #[test]
 fn android_tablet_densities_keep_controls_visible_accessible_and_keyboard_ready() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     use egui::accesskit::Role;
     assert_eq!(MIN_TOUCH_TARGET, 44.0);
     assert!(touch_target_satisfied(MIN_TOUCH_TARGET));
@@ -142,7 +148,7 @@ fn android_tablet_densities_keep_controls_visible_accessible_and_keyboard_ready(
 
 #[test]
 fn finger_swipe_scrolls_document_without_selecting_blocks() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     for block_count in [8, 60] {
         exercise_document_touch_swipe(block_count);
     }
@@ -250,7 +256,7 @@ fn exercise_document_touch_swipe(block_count: usize) {
 
 #[test]
 fn desktop_header_layout_survives_theme_locale_and_scale_changes() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     for (locale, width, scale, dark, collapsed, locked) in [
         ("en", 760.0, 1.0, true, false, false),
         ("pt-BR", 760.0, 1.5, false, true, true),
@@ -326,7 +332,7 @@ fn visible_text(output: &egui::FullOutput, screen: Rect, label: &str) -> Rect {
 
 #[test]
 fn first_run_defers_local_storage_until_the_user_chooses_it() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     for (choice, persistent) in [
         ("Use a local workspace", true),
         ("Continue anonymously", false),
@@ -390,7 +396,7 @@ fn first_run_defers_local_storage_until_the_user_chooses_it() {
 
 #[test]
 fn workspace_switcher_footer_displays_workspace_identity() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     let mut workspace = Workspace::seed("Research Atelier");
     workspace.settings.icon = "Q".into();
     let ctx = egui::Context::default();
@@ -475,7 +481,7 @@ fn workspace_switcher_footer_displays_workspace_identity() {
 
 #[test]
 fn workspace_logout_opens_the_sign_in_popup_steps() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     let workspace = Workspace::seed("Workspace before signing out");
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
@@ -557,7 +563,7 @@ fn workspace_logout_opens_the_sign_in_popup_steps() {
 
 #[test]
 fn sidebar_page_actions_precede_document_tabs_in_keyboard_traversal() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     let ctx = egui::Context::default();
     ctx.enable_accesskit();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
@@ -641,7 +647,7 @@ fn sidebar_page_actions_precede_document_tabs_in_keyboard_traversal() {
 
 #[test]
 fn sidebar_move_to_keeps_the_parent_menu_open() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut frame = eframe::Frame::_new_kittest();
@@ -698,7 +704,7 @@ fn native_image_drop_without_pointer_uses_the_last_editor_boundary() {
 }
 
 fn verify_image_drop(positioned: bool) {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     #[derive(Debug)]
     struct FileDrop(std::path::PathBuf);
     impl egui::DroppedFile for FileDrop {
@@ -803,15 +809,20 @@ fn verify_image_drop(positioned: bool) {
         .expect("dropped image committed to the page");
     let image = saved.image.as_ref().unwrap();
     assert_eq!(saved.kind, ion_of_notes::model::BlockKind::Image);
+    let prefix = "image-block-workspace-home-";
     assert!(
-        image
-            .asset
-            .name
-            .starts_with("image-block-workspace-home-2026"),
+        image.asset.name.starts_with(prefix),
         "{}",
         image.asset.name
     );
     assert!(image.asset.name.ends_with(".webp"), "{}", image.asset.name);
+    let date = &image.asset.name[prefix.len()..image.asset.name.len() - ".webp".len()];
+    assert_eq!(date.len(), 8, "canonical date suffix: {}", image.asset.name);
+    assert!(
+        date.chars().all(|character| character.is_ascii_digit()),
+        "canonical date suffix: {}",
+        image.asset.name
+    );
     assert_eq!(image.asset.mime, "image/webp");
     assert_eq!((image.asset.width, image.asset.height), (12, 8));
     assert_eq!(image.width_percent, 100);
@@ -953,7 +964,7 @@ fn verify_image_drop(positioned: bool) {
 fn dragging_over_empty_blocks_then_backspace_removes_the_selected_rows() {
     use ion_of_notes::model::{Block, BlockKind};
 
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     let mut workspace = Workspace::seed("Empty range");
     workspace.settings.landing_page = Some("p-home".into());
     workspace.page_mut("p-home").unwrap().blocks = vec![
@@ -1033,7 +1044,7 @@ fn dragging_over_empty_blocks_then_backspace_removes_the_selected_rows() {
 
 #[test]
 fn focused_block_opens_its_action_menu_with_control_slash() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     let mut workspace = Workspace::seed("Block actions");
     workspace.settings.landing_page = Some("p-home".into());
     workspace.page_mut("p-home").unwrap().blocks = vec![
@@ -1150,7 +1161,7 @@ fn focused_block_opens_its_action_menu_with_control_slash() {
 
 #[test]
 fn document_link_hover_previews_local_content_and_external_address() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     use ion_of_notes::model::{Block, BlockKind, Page, RichText};
     let mut workspace = Workspace::seed("Preview fixture");
     workspace.settings.landing_page = Some("p-home".into());
@@ -1226,7 +1237,7 @@ fn document_link_hover_previews_local_content_and_external_address() {
 
 #[test]
 fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};
 
     for (locale, width, scale) in [
@@ -1348,7 +1359,7 @@ fn sidebar_editor_menus_and_settings_are_visible_and_accessible_across_locales()
 
 #[test]
 fn notification_switches_expose_localized_accessible_labels() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};
 
     let desktop_alert = ion_of_notes::ui::rows_for("Notifications")
@@ -1425,7 +1436,7 @@ fn notification_switches_expose_localized_accessible_labels() {
 
 #[test]
 fn menu_resize_escape_focus_and_dialog_language_changes_stay_usable() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     use egui::accesskit::{Action, ActionRequest, Role, TreeId};
 
     ion_of_notes::i18n::set_locale("en");
@@ -1537,7 +1548,7 @@ fn menu_resize_escape_focus_and_dialog_language_changes_stay_usable() {
 
 #[test]
 fn deep_sidebar_tree_stays_aligned_and_truncated_across_scale() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     use ion_of_notes::model::Page;
 
     ion_of_notes::i18n::set_locale("en");
@@ -1647,7 +1658,7 @@ fn shape_text_prefix<'a>(shape: &'a Shape, prefix: &str) -> Option<(&'a str, Rec
 
 #[test]
 fn save_failure_keeps_document_content_and_retry_accessible() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     use egui::accesskit::Role;
     use ion_of_notes::store::WorkspaceStore;
     use std::time::{Duration, Instant};
@@ -1770,7 +1781,7 @@ fn save_failure_keeps_document_content_and_retry_accessible() {
 #[cfg(debug_assertions)]
 #[test]
 fn development_gallery_uses_accessible_actions_and_dialogs() {
-    let _locale_guard = VISUAL_LOCALE.lock().unwrap();
+    let _locale_guard = lock_visual_locale();
     use egui::accesskit::{Action, ActionRequest, TreeId};
 
     let ctx = egui::Context::default();
@@ -1833,9 +1844,7 @@ fn development_gallery_uses_accessible_actions_and_dialogs() {
 
 #[test]
 fn server_settings_render_localized_labels_and_accessible_fields() {
-    let _locale_guard = VISUAL_LOCALE
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
+    let _locale_guard = lock_visual_locale();
     for locale in ["en", "pt-BR", "eo"] {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
