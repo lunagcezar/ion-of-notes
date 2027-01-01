@@ -394,5 +394,6 @@ impl CommentSubmissionRegistry {
 /// Whether a client error is a definitive rejection whose retained submission
 /// should be discarded instead of retried with the same intent (spec 0766).
 pub fn is_permanent_comment_error(error: &ClientError) -> bool {
-    crate::client::CommentOperationError::classify(error).is_permanent()
+    let classified = crate::client::CommentOperationError::classify(error);
+    classified.is_permanent() || classified.is_local_rejection()
 }

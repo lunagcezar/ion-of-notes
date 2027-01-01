@@ -746,6 +746,10 @@ fn shared_comment_error_classification_separates_permanent_and_retryable() {
     assert!(
         CommentOperationError::classify(&ClientError::Decode("truncated".into())).is_retryable()
     );
+    let local = CommentOperationError::classify(&ClientError::Encode("missing file".into()));
+    assert_eq!(local.kind, CommentErrorKind::LocalRejected);
+    assert!(local.is_local_rejection());
+    assert!(!local.is_retryable());
 }
 
 #[test]

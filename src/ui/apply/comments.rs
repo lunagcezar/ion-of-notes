@@ -116,7 +116,7 @@ impl IonOfNotesApp {
     /// keyed by the user's intent so a lost response or rebuilt transport
     /// resumes the same upload/comment operation (spec 0759). The registry is
     /// session-scoped, bounded and evicts only settled entries (spec 0766).
-    pub(super) fn submit_comment(
+    pub fn submit_comment(
         &mut self,
         input: CommentInput,
         attachment_path: Option<String>,
@@ -186,12 +186,7 @@ impl IonOfNotesApp {
             }
             Err(error) => {
                 let error = CommentOperationError::classify(&error);
-                if error.is_permanent() {
-                    self.cancel_comment_submission_operation(&operation_key);
-                } else {
-                    self.comment_submissions
-                        .store_failure(operation_key, submission);
-                }
+                self.handle_comment_submission_failure(operation_key, submission, &error);
                 self.inline_comment_status = Some(error.to_string());
                 false
             }
@@ -245,6 +240,35 @@ impl IonOfNotesApp {
 
     fn cancel_comment_submission_operation(&mut self, operation_key: &str) -> bool {
         self.comment_submissions.complete(operation_key)
+    }
+
+    /// Classify a failed comment attempt by stage: permanent/local pre-request
+    /// rejections remove a fresh intent, retryable failures retain outcome
+    /// unknown, and a local rejection after an earlier uncertain attempt keeps
+    /// that uncertainty protected (specs 0782 and 0803).
+    fn handle_comment_submission_failure(
+        &mut self,
+        operation_key: String,
+        submission: crate::client::CommentSubmission,
+        error: &CommentOperationError,
+    ) {
+        if error.is_permanent() {
+            self.cancel_comment_submission_operation(&operation_key);
+            return;
+        }
+        if error.is_local_rejection() {
+            let previously_uncertain = self.comment_submissions.lifecycle(&operation_key)
+                == Some(crate::ui::comment_submissions::CommentSubmissionLifecycle::OutcomeUnknown);
+            if previously_uncertain {
+                self.comment_submissions
+                    .store_settled_failure(operation_key, submission);
+            } else {
+                self.cancel_comment_submission_operation(&operation_key);
+            }
+            return;
+        }
+        self.comment_submissions
+            .store_failure(operation_key, submission);
     }
 
     fn remember_upload(&mut self, upload: crate::model::FileUpload) {
@@ -412,12 +436,7 @@ impl IonOfNotesApp {
                         }
                         _ => {}
                     }
-                    if error.is_permanent() {
-                        self.cancel_comment_submission_operation(&operation_key);
-                    } else {
-                        self.comment_submissions
-                            .store_failure(operation_key, submission);
-                    }
+                    self.handle_comment_submission_failure(operation_key, submission, &error);
                     self.remove_pending_comment(&temp_id);
                     self.inline_comment_status = Some(error.message);
                 }

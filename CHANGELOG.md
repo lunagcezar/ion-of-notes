@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0803. Classify local comment rejections and discard fresh local failures so missing attachments cannot exhaust the registry (R31-09).
+
 - Spec 0802. Reserve recovery metadata space in comment submissions, preserving confirmed upload progress within budget (R31-08).
 
 - Spec 0801. Separate attempt-in-flight from durable outcome-unknown in comment submissions, preserving protection across unqueued retries (R31-07).

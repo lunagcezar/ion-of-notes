@@ -10,7 +10,11 @@ use std::path::{Path, PathBuf};
 /// (spec 0784).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommentErrorKind {
+    /// Definitive server-side rejection (validation/auth/not-found).
     Permanent,
+    /// Failure occurred locally before any request could reach the server.
+    LocalRejected,
+    /// Transient/ambiguous failure whose server outcome may be unknown.
     Retryable,
 }
 
@@ -25,30 +29,43 @@ pub struct CommentOperationError {
 
 impl CommentOperationError {
     pub fn classify(error: &ClientError) -> Self {
-        let (permanent, status) = match error {
-            ClientError::Api(api) => (
-                (400..500).contains(&api.status) && !matches!(api.status, 408 | 409 | 425 | 429),
-                Some(api.status),
-            ),
-            ClientError::Http(status, _) => (
-                (400..500).contains(status) && !matches!(*status, 408 | 409 | 425 | 429),
-                Some(*status),
-            ),
-            ClientError::NotFound(_) => (true, Some(404)),
-            ClientError::Encode(_)
-            | ClientError::Decode(_)
-            | ClientError::MissingToken
+        let (kind, status) = match error {
+            ClientError::Api(api) => {
+                let permanent = (400..500).contains(&api.status)
+                    && !matches!(api.status, 408 | 409 | 425 | 429);
+                (
+                    if permanent {
+                        CommentErrorKind::Permanent
+                    } else {
+                        CommentErrorKind::Retryable
+                    },
+                    Some(api.status),
+                )
+            }
+            ClientError::Http(status, _) => {
+                let permanent =
+                    (400..500).contains(status) && !matches!(*status, 408 | 409 | 425 | 429);
+                (
+                    if permanent {
+                        CommentErrorKind::Permanent
+                    } else {
+                        CommentErrorKind::Retryable
+                    },
+                    Some(*status),
+                )
+            }
+            ClientError::NotFound(_) => (CommentErrorKind::Permanent, Some(404)),
+            ClientError::Encode(_) => (CommentErrorKind::LocalRejected, None),
+            ClientError::Decode(_) | ClientError::CommittedWithoutResponse { .. } => {
+                (CommentErrorKind::Retryable, None)
+            }
+            ClientError::MissingToken
             | ClientError::Realtime(_)
             | ClientError::PendingLimit { .. }
-            | ClientError::AttachmentCacheLimit { .. }
-            | ClientError::CommittedWithoutResponse { .. } => (false, None),
+            | ClientError::AttachmentCacheLimit { .. } => (CommentErrorKind::LocalRejected, None),
         };
         Self {
-            kind: if permanent {
-                CommentErrorKind::Permanent
-            } else {
-                CommentErrorKind::Retryable
-            },
+            kind,
             status,
             message: error.to_string(),
         }
@@ -60,6 +77,10 @@ impl CommentOperationError {
 
     pub fn is_retryable(&self) -> bool {
         self.kind == CommentErrorKind::Retryable
+    }
+
+    pub fn is_local_rejection(&self) -> bool {
+        self.kind == CommentErrorKind::LocalRejected
     }
 }
 

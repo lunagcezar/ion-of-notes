@@ -7858,3 +7858,56 @@ fn comment_submission_budget_reserves_recovery_progress() {
     );
     assert_eq!(resumed.state, CommentSubmissionState::UploadCompleted);
 }
+
+#[test]
+fn local_comment_rejections_do_not_fill_or_block_the_registry() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::model::{CommentInput, ParentDto, RichText};
+
+    let workspace = Workspace::seed("local comment rejection");
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let (_, mut render, app) =
+        desktop_test_frame(workspace, egui::vec2(1320.0, 930.0), None, client, false);
+    render(vec![]);
+    for index in 0..64 {
+        let input = CommentInput {
+            parent: ParentDto::Page {
+                page_id: "p-home".into(),
+            },
+            discussion_id: None,
+            property_id: None,
+            anchor: None,
+            rich_text: vec![RichText::text(format!("missing attachment {index}"))],
+            attachments: Vec::new(),
+            display_name: None,
+        };
+        assert!(!app.borrow_mut().submit_comment(
+            input,
+            Some(format!("/tmp/missing-comment-attachment-{index}.bin")),
+            "p-home",
+        ));
+    }
+    let stats = app.borrow_mut().comment_submission_stats();
+    assert_eq!(
+        stats.entries, 0,
+        "local pre-request rejections must not retain protected unknown intents: {stats:?}"
+    );
+    assert_eq!(stats.outcome_unknown, 0);
+    let valid = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("valid after local rejections")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    assert!(
+        app.borrow_mut().submit_comment(valid, None, "p-home"),
+        "local rejections must not block a valid submission"
+    );
+}

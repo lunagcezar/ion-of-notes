@@ -1567,3 +1567,4 @@ versions from the same read transaction.
 - Spec 800. Supersede pending logical lifecycle intents for every affected subtree page when parent trash/restore/delete confirms (R31-06).
 - Spec 801. Separate current retry attempt state from durable outcome uncertainty so an unqueued retry cannot downgrade/potentially evict a previously uncertain comment submission (R31-07).
 - Spec 802. Reserve bounded recovery metadata capacity in comment submission entries so upload/comment progress survives budget pressure and resumes after local files move (R31-08).
+- Spec 803. Classify local pre-request comment failures separately so they do not become permanent protected unknown entries or block registry capacity, while preserving earlier uncertainty (R31-09).
