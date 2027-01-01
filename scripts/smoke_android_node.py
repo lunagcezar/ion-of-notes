@@ -200,6 +200,8 @@ def main() -> int:
     android_logs: list[Path] = []
     linux_start_count = 0
     android_start_count = 0
+    linux_rate_env: dict[str, str] = {}
+    android_rate_vars: list[str] = []
     remote_log = "/data/local/tmp/ion-of-notes-server-node.log"
     linux_proc: subprocess.Popen | None = None
     android_launcher: subprocess.Popen | None = None
@@ -261,9 +263,10 @@ def main() -> int:
         linux_log = output / f"linux-node-{linux_start_count}.log"
         linux_logs.append(linux_log)
         log = open(linux_log, "wb")
+        run_env = {**linux_env, **linux_rate_env}
         linux_proc = subprocess.Popen(
             [str(linux_binary), "--serve", f"127.0.0.1:{linux_port}"],
-            env=linux_env, stdout=log, stderr=subprocess.STDOUT, cwd=str(ROOT))
+            env=run_env, stdout=log, stderr=subprocess.STDOUT, cwd=str(ROOT))
         log.close()
         wait_http(f"http://127.0.0.1:{linux_port}/ready", args.timeout, "Linux node")
 
@@ -315,6 +318,7 @@ def main() -> int:
             f"ION_OF_NOTES_POSTGRES_URL=postgres://postgres:{password}@127.0.0.1:{pg_port}/{database}",
             f"ION_OF_NOTES_REDIS_URL=redis://127.0.0.1:{redis_port}",
             f"ION_OF_NOTES_DATA_DIR={remote_data}",
+            *android_rate_vars,
         ])
         # Keep an interactive adb shell alive so Android does not wait on the
         # background server's pseudo-terminal; record the process id in a file.
@@ -568,6 +572,67 @@ def main() -> int:
         note("client-endpoint-failover",
              "both endpoints share workspace/session/media/CRDT; with one node offline only the surviving endpoint answers, "
              "matching the client failover pool behavior tested in tests/remote.rs")
+
+        # Shared Redis workspace quota: configure both nodes with a 10-request
+        # workspace budget in a short fixed window. Six Linux + four Android
+        # requests succeed; the next request on either node receives HTTP 429;
+        # the following fixed window resets the shared counter.
+        stop_android_node(android_pid)
+        android_pid = ""
+        stop_linux_node()
+        linux_rate_env.update({
+            "ION_OF_NOTES_RATE_LIMIT_CONNECTION": "100",
+            "ION_OF_NOTES_RATE_LIMIT_WORKSPACE": "10",
+            "ION_OF_NOTES_RATE_LIMIT_WINDOW_SECS": "6",
+        })
+        android_rate_vars[:] = [
+            "ION_OF_NOTES_RATE_LIMIT_CONNECTION=100",
+            "ION_OF_NOTES_RATE_LIMIT_WORKSPACE=10",
+            "ION_OF_NOTES_RATE_LIMIT_WINDOW_SECS=6",
+        ]
+        start_linux_node()
+        android_pid = start_android_node()
+        for key in docker("exec", redis, "redis-cli", "--scan", "--pattern", "ion:rate:*").stdout.decode().splitlines():
+            if key:
+                docker("exec", redis, "redis-cli", "DEL", key)
+        # Align just after a fixed-window boundary so the 12-request sequence
+        # stays inside one six-second window without timing flake.
+        time.sleep(6 - (time.time() % 6) + 0.15)
+        quota_allowed = 0
+        for _ in range(6):
+            status, raw, _ = invoke_json("GET", f"{linux_base}/api/v2/workspace", token, versioned=True)
+            if status != 200:
+                fail(f"Linux quota request unexpectedly failed: {status} {raw[:200]!r}")
+            quota_allowed += 1
+        for _ in range(4):
+            status, raw, _ = invoke_json("GET", f"{android_base}/api/v2/workspace", token, versioned=True)
+            if status != 200:
+                fail(f"Android quota request unexpectedly failed: {status} {raw[:200]!r}")
+            quota_allowed += 1
+        denied_linux_status, denied_linux_raw, denied_linux = invoke_json(
+            "GET", f"{linux_base}/api/v2/workspace", token, versioned=True)
+        denied_android_status, denied_android_raw, denied_android = invoke_json(
+            "GET", f"{android_base}/api/v2/workspace", token, versioned=True)
+        if denied_linux_status != 429 or denied_android_status != 429:
+            fail(f"shared quota did not deny both nodes: {denied_linux_status}/{denied_android_status}")
+        if (denied_linux or {}).get("error", {}).get("code") != "rate_limited" and b"rate_limited" not in denied_linux_raw:
+            fail(f"Linux quota error was not rate_limited: {denied_linux_raw[:200]!r}")
+        if b"rate_limited" not in denied_android_raw:
+            fail(f"Android quota error was not rate_limited: {denied_android_raw[:200]!r}")
+        reset_deadline = time.time() + 10
+        reset_linux = reset_android = 0
+        while time.time() < reset_deadline:
+            reset_linux = invoke_json("GET", f"{linux_base}/api/v2/workspace", token, versioned=True)[0]
+            res = invoke_json("GET", f"{android_base}/api/v2/workspace", token, versioned=True)[0]
+            reset_android = res
+            if reset_linux == 200 and reset_android == 200:
+                break
+            time.sleep(0.25)
+        if reset_linux != 200 or reset_android != 200:
+            fail(f"shared quota did not reset: {reset_linux}/{reset_android}")
+        note("redis-shared-quota",
+             "per-workspace limit 10 in shared Redis: 6 Linux + 4 Android requests accepted, "
+             "next request on each node returned 429 rate_limited, following window reset accepted both")
 
         pull_android_logs()
         assert_logs_have_no_panics()

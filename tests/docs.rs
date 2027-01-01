@@ -696,6 +696,7 @@ fn scripts_are_grouped_by_language_with_bilingual_counterparts() {
         "cluster_content_objects",
         "android-offline-linux-serves",
         "linux-offline-android-serves",
+        "redis-shared-quota",
         "LINUX + ANDROID MULTI-NODE SMOKE PASSED",
         "summary.json",
         "assert_logs_have_no_panics",

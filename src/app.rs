@@ -372,7 +372,7 @@ pub(crate) fn compose_http_server(database: Option<PathBuf>) -> io::Result<Works
         }
         crate::cluster::RuntimeDatabase::JsonFiles => build_server()?,
     };
-    configure_redis(&mut server, resolved.redis_url.as_deref())?;
+    configure_redis(&mut server, resolved.redis_url.as_deref(), &vars)?;
     configure_idempotency_cache(&mut server, &vars)?;
     server.validate_readiness()?;
     Ok(server)
@@ -502,13 +502,51 @@ pub fn build_server_postgres_clustered(
 }
 
 /// Replace the shared rate limiter with Redis when the resolver selected it.
-fn configure_redis(server: &mut WorkspaceServer, redis_url: Option<&str>) -> io::Result<()> {
+fn configure_redis(
+    server: &mut WorkspaceServer,
+    redis_url: Option<&str>,
+    vars: &std::collections::BTreeMap<String, String>,
+) -> io::Result<()> {
     #[cfg(feature = "redis")]
     if let Some(url) = redis_url {
         let store = store::RedisRateLimitStore::open(url)?;
-        server.use_shared_rate_limits(Arc::new(store));
+        let parse_u32 = |name: &str| -> io::Result<Option<u32>> {
+            vars.get(name)
+                .map(|value| {
+                    value.parse::<u32>().map_err(|_| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("{name} must be a non-negative integer"),
+                        )
+                    })
+                })
+                .transpose()
+        };
+        let parse_u64 = |name: &str| -> io::Result<Option<u64>> {
+            vars.get(name)
+                .map(|value| {
+                    value.parse::<u64>().map_err(|_| {
+                        io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            format!("{name} must be a non-negative integer"),
+                        )
+                    })
+                })
+                .transpose()
+        };
+        let connection = parse_u32("ION_OF_NOTES_RATE_LIMIT_CONNECTION")?;
+        let workspace = parse_u32("ION_OF_NOTES_RATE_LIMIT_WORKSPACE")?;
+        let window = parse_u64("ION_OF_NOTES_RATE_LIMIT_WINDOW_SECS")?;
+        if connection.is_some() || workspace.is_some() || window.is_some() {
+            let connection = connection.unwrap_or(180);
+            let workspace = workspace.unwrap_or(connection.saturating_mul(10));
+            let window = std::time::Duration::from_secs(window.unwrap_or(60).max(1));
+            server.configure_shared_rate_limits(Arc::new(store), connection, workspace, window);
+        } else {
+            server.use_shared_rate_limits(Arc::new(store));
+        }
     }
-    let _ = (server, redis_url);
+    let _ = (server, redis_url, vars);
     Ok(())
 }
 

@@ -599,6 +599,103 @@ async fn runtime_rest_and_media_transport_fail_over_to_a_live_node() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn real_client_fails_over_after_primary_node_stops_with_shared_store() {
+    let dir = common::temp_dir("failover-shared-stop");
+    let db = dir.join("shared.sqlite");
+    let workspace = Workspace::seed("failover-shared-stop");
+    let collab = CollabState::new();
+    let seed = SqliteStore::open(&db).expect("seed store");
+    seed.persist_snapshots(&workspace, &collab)
+        .expect("seed snapshot");
+    let mut first = WorkspaceServer::with_stores(
+        workspace.clone(),
+        collab.clone(),
+        seed.clone(),
+        seed.clone(),
+    );
+    first.use_snapshot_store(seed.clone());
+    let (base_first, first_handle) = start_server(first).await;
+    let bases = vec![base_first.clone()];
+    let first_client = bases.clone();
+    let created = tokio::task::spawn_blocking(move || {
+        let rest = RemoteRest::connect_endpoints(&first_client, "owner-token");
+        let mut client = Client::with_token(rest.clone(), "owner-token");
+        let page = client
+            .create_page_v2(&PageDraft {
+                title: "Persisted before failure".into(),
+                icon: String::new(),
+                parent: None,
+            })
+            .expect("create on primary");
+        (page.id.clone(), rest.base_url().to_string())
+    })
+    .await
+    .expect("initial client task");
+    assert_eq!(created.1, base_first);
+    let page_id = created.0;
+    let page_id_for_client = page_id.clone();
+    first_handle.abort();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let second_store = SqliteStore::open(&db).expect("second store");
+    let persisted = second_store
+        .load_workspace()
+        .expect("load shared store")
+        .expect("shared workspace");
+    let persisted_collab = second_store
+        .load_collab()
+        .expect("load shared collab")
+        .unwrap_or_else(|| CollabState::new());
+    let mut second = WorkspaceServer::with_stores(
+        persisted,
+        persisted_collab,
+        second_store.clone(),
+        second_store.clone(),
+    );
+    second.use_snapshot_store(second_store);
+    let (base_second, second_handle) = start_server(second).await;
+    let mut second_client = bases.clone();
+    second_client.push(base_second.clone());
+    let failed_over = tokio::task::spawn_blocking(move || {
+        let rest = RemoteRest::connect_endpoints(&second_client, "owner-token");
+        let mut client = Client::with_token(rest.clone(), "owner-token");
+        let page = client
+            .get_page_v2(&page_id_for_client)
+            .expect("read persisted page on secondary");
+        assert_eq!(page.title, "Persisted before failure");
+        let next = client
+            .create_page_v2(&PageDraft {
+                title: "Written after failover".into(),
+                icon: String::new(),
+                parent: None,
+            })
+            .expect("write on secondary");
+        (next.id.clone(), rest.base_url().to_string())
+    });
+    let failed_over = failed_over.await.expect("failover client task");
+    assert_eq!(failed_over.1, base_second);
+    assert_ne!(failed_over.0, page_id);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen shared store")
+        .load_workspace()
+        .expect("load workspace")
+        .expect("persisted workspace");
+    assert!(
+        persisted
+            .pages
+            .iter()
+            .any(|page| page.id == page_id && page.title == "Persisted before failure")
+    );
+    assert!(
+        persisted
+            .pages
+            .iter()
+            .any(|page| page.title == "Written after failover")
+    );
+    second_handle.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn failover_create_page_after_lost_commit_ack_is_idempotent() {
     let dir = common::temp_dir("failover-idempotent");
     let db = dir.join("shared.sqlite");

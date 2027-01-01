@@ -1597,3 +1597,4 @@ versions from the same read transaction.
 - Spec 830. Share one recovery/edit lifecycle controller across conventional and encrypted editors with absorbing conflict/recovery states and explicit resolution transitions (R32 lifecycle).
 - Spec 831. Fix synchronous PostgreSQL client drop inside Tokio runtime using deferred pool disposal and weak webhook server ownership, with reproducible regression coverage (R32-07).
 - Spec 832. Preserve Linux and Android node logs per startup and fail the multi-node smoke on any detected panic, recording all log paths and binary hashes (R32-07).
+- Spec 833. Configure shared Redis rate limits, prove a functional two-node shared workspace quota with window reset, and verify real remote client automatic failover to a secondary node sharing durable state (R32-07).
