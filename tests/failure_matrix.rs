@@ -927,3 +927,187 @@ fn shared_workspace_mutation_plan_reports_entity_changes_once() {
     assert!(plan.is_structural());
     assert!(WorkspaceMutationPlan::between(&before, &before).is_empty());
 }
+
+#[test]
+fn heterogeneous_intermediate_operation_matrix_preserves_final_state() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::store::SnapshotStore;
+    use ion_of_notes::store::sqlite::SqliteStore;
+    use yrs::updates::decoder::Decode;
+    use yrs::{Doc, ReadTxn, StateVector, Text, Transact, Update};
+
+    for chain in [
+        "reorder_then_restart",
+        "crdt_then_stale_patch",
+        "trash_restore_then_child_trash",
+        "replace_then_stale_patch",
+    ] {
+        let directory = common::temp_dir(&format!("heterogeneous-{chain}"));
+        let db = directory.join("shared.sqlite");
+        let mut initial = Workspace::seed(&format!("heterogeneous {chain}"));
+        let mut child = Page::new("child", "Child", "");
+        child.parent = Some("p-home".into());
+        initial.add_page(child).unwrap();
+        initial.normalize_subpage_lists();
+        initial.ensure_data_sources();
+        initial.ensure_views();
+        initial.sync_revision_digest();
+        let collab = CollabState::new();
+        SqliteStore::open(&db)
+            .expect("seed store")
+            .persist_snapshots(&initial, &collab)
+            .expect("seed");
+        let open = || {
+            let store = SqliteStore::open(&db).expect("store");
+            let workspace = store.load_workspace().unwrap().unwrap();
+            let collab = store.load_collab().unwrap().unwrap();
+            let mut server =
+                WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+            server.use_snapshot_store(store);
+            server
+        };
+        let mut server = open();
+        let stale = server.workspace.page("p-home").unwrap().clone();
+        match chain {
+            "reorder_then_restart" => {
+                let ids: Vec<String> = server
+                    .workspace
+                    .pages
+                    .iter()
+                    .rev()
+                    .map(|page| page.id.clone())
+                    .collect();
+                let response = server.handle(&v2(
+                    Method::Post,
+                    "/api/v2/pages/reorder",
+                    Some(serde_json::json!({ "ids": ids }).to_string()),
+                ));
+                assert_eq!(response.status, 200, "{}", response.body);
+            }
+            "crdt_then_stale_patch" => {
+                let block_id = stale.blocks[0].id.clone();
+                let (initial_update, _) = server.crdt_sync("p-home", None).unwrap();
+                let doc = Doc::new();
+                let text_ref = doc.get_or_insert_text(format!("block:{block_id}"));
+                doc.transact_mut()
+                    .apply_update(Update::decode_v1(&initial_update).unwrap())
+                    .unwrap();
+                let update = {
+                    let mut txn = doc.transact_mut();
+                    text_ref.insert(&mut txn, 0, "CHAIN ");
+                    txn.encode_diff_v1(&StateVector::default())
+                };
+                server
+                    .apply_crdt_update("p-home", &update, "m-owner")
+                    .unwrap();
+                let mut stale_edit = stale.clone();
+                stale_edit.favorite = !stale_edit.favorite;
+                assert_eq!(
+                    server
+                        .handle(&v2(
+                            Method::Patch,
+                            "/api/v2/pages/p-home",
+                            Some(serde_json::to_string(&stale_edit).unwrap()),
+                        ))
+                        .status,
+                    400
+                );
+            }
+            "trash_restore_then_child_trash" => {
+                for path in [
+                    "/api/v2/pages/child/trash",
+                    "/api/v2/pages/p-home/restore",
+                    "/api/v2/pages/child/trash",
+                ] {
+                    let response = server.handle(&v2(Method::Post, path, None));
+                    assert_eq!(response.status, 200, "{path}: {}", response.body);
+                }
+                let response =
+                    server.handle(&v2(Method::Post, "/api/v2/pages/child/restore", None));
+                assert_eq!(response.status, 200, "{}", response.body);
+                let response = server.handle(&v2(Method::Post, "/api/v2/pages/p-home/trash", None));
+                assert_eq!(response.status, 200, "{}", response.body);
+                let response =
+                    server.handle(&v2(Method::Post, "/api/v2/pages/p-home/restore", None));
+                assert_eq!(response.status, 200, "{}", response.body);
+                let response = server.handle(&v2(Method::Post, "/api/v2/pages/child/trash", None));
+                assert_eq!(response.status, 200, "{}", response.body);
+            }
+            "replace_then_stale_patch" => {
+                let mut peer = server.workspace.clone();
+                peer.page_mut("p-home").unwrap().title = "chain peer".into();
+                let response = server.handle(&v2(
+                    Method::Put,
+                    "/api/v2/workspace",
+                    Some(serde_json::to_string(&peer).unwrap()),
+                ));
+                assert_eq!(response.status, 200, "{}", response.body);
+                let mut stale_edit = stale.clone();
+                stale_edit.favorite = !stale_edit.favorite;
+                assert_eq!(
+                    server
+                        .handle(&v2(
+                            Method::Patch,
+                            "/api/v2/pages/p-home",
+                            Some(serde_json::to_string(&stale_edit).unwrap()),
+                        ))
+                        .status,
+                    400
+                );
+            }
+            _ => unreachable!(),
+        }
+        drop(server);
+        let reopened = open();
+        let persisted = &reopened.workspace;
+        assert_eq!(
+            persisted.compute_revision_digest(),
+            persisted.revision_digest,
+            "{chain}"
+        );
+        match chain {
+            "reorder_then_restart" => {
+                assert_eq!(
+                    persisted.pages.first().map(|page| page.id.as_str()),
+                    Some("child"),
+                    "{chain}"
+                );
+            }
+            "crdt_then_stale_patch" => {
+                assert!(
+                    persisted
+                        .page("p-home")
+                        .unwrap()
+                        .blocks
+                        .iter()
+                        .any(|block| block.text.starts_with("CHAIN "))
+                );
+                assert_eq!(persisted.page("p-home").unwrap().favorite, stale.favorite);
+            }
+            "trash_restore_then_child_trash" => {
+                assert!(persisted.page("child").unwrap().trashed);
+                assert!(
+                    persisted
+                        .page("p-home")
+                        .unwrap()
+                        .blocks
+                        .iter()
+                        .all(
+                            |block| !(block.kind == ion_of_notes::model::BlockKind::ChildPage
+                                && block.text == "child")
+                        )
+                );
+            }
+            "replace_then_stale_patch" => {
+                assert_eq!(persisted.page("p-home").unwrap().title, "chain peer");
+                assert_eq!(persisted.page("p-home").unwrap().favorite, stale.favorite);
+            }
+            _ => unreachable!(),
+        }
+        let _ = std::fs::remove_dir_all(directory);
+    }
+    // Client-side chains are covered by dedicated regressions:
+    // lifecycle descendant slot supersession (spec 0800), conflict autosave
+    // suspension (spec 0799), and comment registry capacity/recovery (0801-0803).
+    let _ = Client::new(WorkspaceServer::new(Workspace::seed("matrix control")));
+}
