@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0776. Validate complete page-order permutations before moving pages so rejected reorders cannot drop pages or contaminate later writes and restarts (R30-01).
+
 - Spec 0775. Record R29 dispositions, four durable consistency guarantees and ion-storage re-evaluation through spec 0775 (R29 traceability).
 
 - Spec 0774. Exercise real Restic backup/restore and PostgreSQL/Redis container validation where available and record unrun external/platform checks honestly.

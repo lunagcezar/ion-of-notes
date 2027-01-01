@@ -2162,3 +2162,116 @@ fn snapshot_submission_persists_effect_and_outcome_atomically() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+#[test]
+fn rejected_reorder_preserves_complete_workspace_after_write_and_restart() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::model::Comment;
+    use ion_of_notes::server::WorkspaceServer;
+
+    let dir = common::temp_dir("reorder-rejected-atomic");
+    let db = dir.join("shared.sqlite");
+    let mut initial = Workspace::seed("reorder atomic");
+    for page in &mut initial.pages {
+        let title = page.title.clone();
+        page.blocks[0] = ion_of_notes::model::Block::new(
+            format!("{title}-block"),
+            ion_of_notes::model::BlockKind::Paragraph,
+            format!("{title} block"),
+        );
+    }
+    initial.pages[0].comments.push(Comment::new(
+        "preserved-comment",
+        "Author",
+        "Keep me",
+        "now",
+    ));
+    initial.ensure_data_sources();
+    initial.ensure_views();
+    initial.sync_revision_digest();
+    let collab = CollabState::new();
+    SqliteStore::open(&db)
+        .expect("seed store")
+        .persist_snapshots(&initial, &collab)
+        .expect("seed");
+    let open = || {
+        let store = SqliteStore::open(&db).expect("store");
+        let workspace = store.load_workspace().unwrap().unwrap();
+        let collab = store.load_collab().unwrap().unwrap();
+        let mut server =
+            WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+        server.use_snapshot_store(store);
+        Client::new(server)
+    };
+    let mut client = open();
+    let before = client.workspace().expect("workspace");
+    let ids: Vec<String> = before.pages.iter().map(|page| page.id.clone()).collect();
+    assert_eq!(ids.len(), 5);
+    for invalid in [
+        vec![
+            ids[0].clone(),
+            ids[0].clone(),
+            ids[2].clone(),
+            ids[3].clone(),
+            ids[4].clone(),
+        ],
+        vec![
+            ids[0].clone(),
+            ids[1].clone(),
+            "missing".into(),
+            ids[3].clone(),
+            ids[4].clone(),
+        ],
+        ids[..4].to_vec(),
+        vec![
+            ids[0].clone(),
+            ids[1].clone(),
+            ids[2].clone(),
+            ids[3].clone(),
+            ids[4].clone(),
+            "extra".into(),
+        ],
+    ] {
+        assert!(client.reorder_pages_v2(&invalid).is_err());
+        let after = client.workspace().expect("workspace after rejection");
+        assert_eq!(after.pages.len(), 5);
+        assert_eq!(after.pages, before.pages);
+        assert_eq!(after.comments, before.comments);
+        assert_eq!(after.version, before.version);
+        assert_eq!(after.revision_digest, before.revision_digest);
+        assert_eq!(after.compute_revision_digest(), after.revision_digest);
+    }
+    let mut renamed = client.workspace().expect("workspace");
+    renamed.name = "after rejected reorder".into();
+    client
+        .replace_workspace_v2(&renamed)
+        .expect("legitimate later write");
+    drop(client);
+    let persisted = SqliteStore::open(&db)
+        .expect("reopen")
+        .load_workspace()
+        .expect("load")
+        .expect("workspace");
+    assert_eq!(persisted.name, "after rejected reorder");
+    assert_eq!(persisted.pages.len(), 5);
+    assert_eq!(
+        persisted
+            .pages
+            .iter()
+            .map(|page| page.id.clone())
+            .collect::<Vec<_>>(),
+        ids
+    );
+    assert_eq!(persisted.pages[0].blocks[0].text, "Home block");
+    assert!(
+        persisted.pages[0]
+            .comments
+            .iter()
+            .any(|comment| comment.id == "preserved-comment")
+    );
+    assert_eq!(
+        persisted.compute_revision_digest(),
+        persisted.revision_digest
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

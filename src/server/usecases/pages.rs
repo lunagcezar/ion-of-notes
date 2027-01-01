@@ -293,35 +293,43 @@ pub(in crate::server) fn restore_page(
 }
 
 /// Reorder the page list to the exact supplied permutation (spec 0767).
+///
+/// The complete permutation is validated before any page collection is moved
+/// so a rejected request cannot partially drop pages (spec 0776).
 pub(in crate::server) fn reorder_pages(
     server: &mut WorkspaceServer,
     ids: Vec<String>,
 ) -> Result<Vec<String>, UseCaseError> {
-    if ids.len() != server.workspace.pages.len() {
+    let page_count = server.workspace.pages.len();
+    if ids.len() != page_count {
         return Err(UseCaseError::Invalid(
             "page order must list every page exactly once".to_string(),
         ));
     }
-    let mut pages = std::collections::BTreeMap::new();
-    for page in std::mem::take(&mut server.workspace.pages) {
-        pages.insert(page.id.clone(), page);
+    let mut unique = std::collections::HashSet::with_capacity(ids.len());
+    if !ids.iter().all(|id| unique.insert(id.as_str())) {
+        return Err(UseCaseError::Invalid(
+            "page order contains an unknown or duplicate page".to_string(),
+        ));
     }
-    let mut ordered = Vec::with_capacity(ids.len());
+    let mut positions = std::collections::HashMap::with_capacity(page_count);
+    for (index, page) in server.workspace.pages.iter().enumerate() {
+        positions.insert(page.id.as_str(), index);
+    }
+    let mut order = Vec::with_capacity(page_count);
     for id in &ids {
-        let Some(page) = pages.remove(id) else {
-            server.workspace.pages = pages.into_values().collect();
+        let Some(index) = positions.get(id.as_str()).copied() else {
             return Err(UseCaseError::Invalid(
                 "page order contains an unknown or duplicate page".to_string(),
             ));
         };
-        ordered.push(page);
+        order.push(index);
     }
-    if !pages.is_empty() {
-        server.workspace.pages = ordered;
-        return Err(UseCaseError::Invalid(
-            "page order must list every page exactly once".to_string(),
-        ));
-    }
+    let mut slots: Vec<Option<Page>> = server.workspace.pages.drain(..).map(Some).collect();
+    let ordered: Vec<Page> = order
+        .into_iter()
+        .map(|index| slots[index].take().expect("validated page index"))
+        .collect();
     server.workspace.replace_pages(ordered);
     server.prepare_mutation_response(200, &ids);
     server

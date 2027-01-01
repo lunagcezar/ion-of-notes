@@ -878,6 +878,7 @@ Where the code goes and why.
 | [0773](spec-0773-release-e2ee-accesskit-mls-benchmark.md) | Release-mode E2EE, AccessKit and MLS benchmark harness | implemented | Opt-in release harness for conflict/catalog/MLS and AccessKit frame projection with configurable sizes |
 | [0774](spec-0774-operational-validation.md) | Operational PostgreSQL, Redis, Restic and platform validation | implemented | Local real Restic drill and PostgreSQL/Redis container validation executed with unrun items recorded |
 | [0775](spec-0775-r29-traceability.md) | R29 disposition, guarantees and ion-storage re-evaluation | implemented | R29-01..08 ledger rows, four durable guarantees, module split and ADR-031 amendment |
+| [0776](spec-0776-transactional-page-reorder.md) | Transactional page reorder validation | implemented | Complete permutation validated before moving pages; rejected reorder preserves all pages/blocks/comments/digest across later write and SQLite restart (R30-01) |
 | [0713](spec-0713-conflict-safe-encrypted-workspace-locking.md) | Conflict-safe encrypted workspace locking | implemented | Preserve both versions until explicit resolution (R22-01) |
 | [0714](spec-0714-bounded-crdt-text-reconciliation.md) | Bounded CRDT text reconciliation | implemented | Cap Myers trace memory and retain small multi-range edits (R22-02) |
 | [0715](spec-0715-encrypted-editor-save-policy.md) | Encrypted editor save policy | implemented | Shared writable-entry and conflict guard across desktop, accessibility and lifecycle actions (R22-09) |

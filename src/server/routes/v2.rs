@@ -624,8 +624,20 @@ impl WorkspaceServer {
             return Ok(response);
         }
 
+        let before_defaults = (
+            self.workspace.data_sources.len(),
+            self.workspace.views.len(),
+        );
         self.workspace.ensure_data_sources();
         self.workspace.ensure_views();
+        if before_defaults
+            != (
+                self.workspace.data_sources.len(),
+                self.workspace.views.len(),
+            )
+        {
+            self.workspace.bump_version();
+        }
         if let Some(response) = self
             .handle_v2_webhook(request, path, request_id)
             .map_err(|error| handler_error(error, request_id))?
