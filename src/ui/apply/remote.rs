@@ -94,7 +94,7 @@ impl IonOfNotesApp {
             };
             worker.send(RemoteCommand::SavePage {
                 page: Box::new(page),
-                since: self.last_committed.version,
+                since: self.remote.confirmation_cursor,
             })
         };
         if sent {
@@ -315,6 +315,8 @@ impl IonOfNotesApp {
                             *committed = saved;
                         }
                         if let Some(confirmation) = confirmation {
+                            self.remote.confirmation_cursor =
+                                Some(confirmation.collaboration_cursor);
                             if let Some(confirmed) = confirmation.apply_to(&self.last_committed) {
                                 self.apply_workspace_confirmation(confirmed);
                             } else {

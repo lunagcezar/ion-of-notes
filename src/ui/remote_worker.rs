@@ -26,7 +26,7 @@ pub(super) enum RemoteCommand {
     },
     SavePage {
         page: Box<Page>,
-        since: u64,
+        since: Option<u64>,
     },
     FetchWorkspace,
     ReplaceWorkspace {
@@ -197,7 +197,7 @@ fn run(
                 let mut workspace = None;
                 let mut confirmation = None;
                 if result.is_ok() {
-                    match client.workspace_confirmation_v2(since) {
+                    match client.workspace_confirmation_since_v2(since) {
                         Ok(confirmation_value) if !confirmation_value.reset_required => {
                             confirmation = Some(Box::new(confirmation_value));
                         }

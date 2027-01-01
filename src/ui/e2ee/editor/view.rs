@@ -157,7 +157,11 @@ impl Editor {
                                 )
                                 .clicked()
                             {
-                                self.save_conflict_draft_as_new_page(now, unlocked);
+                                self.apply_conflict_resolution(
+                                    crate::model::ConflictResolution::SaveAsCopy,
+                                    now,
+                                    unlocked,
+                                );
                             }
                             if ui
                                 .add_enabled(
@@ -166,7 +170,11 @@ impl Editor {
                                 )
                                 .clicked()
                             {
-                                self.request_reload_conflict_remote_version();
+                                self.apply_conflict_resolution(
+                                    crate::model::ConflictResolution::KeepRemote,
+                                    now,
+                                    unlocked,
+                                );
                             }
                         });
                         if self.confirm_reload {
@@ -181,7 +189,11 @@ impl Editor {
                                     )
                                     .clicked()
                                 {
-                                    self.confirm_reload_conflict_remote_version();
+                                    self.apply_conflict_resolution(
+                                        crate::model::ConflictResolution::KeepRemote,
+                                        now,
+                                        unlocked,
+                                    );
                                 }
                                 if ui.button(ui_text("Cancel")).clicked() {
                                     self.cancel_reload_conflict_remote_version();

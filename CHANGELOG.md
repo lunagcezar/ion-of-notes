@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0812. Add release benchmark for idempotent remote save path with incremental confirmation and track remote confirmation cursor.
+
 - Spec 0811. Add ADR-033 for operational capacity without legacy commercial plans and neutralize capacity error copy.
 
 - Spec 0810. Add shared ConflictPolicy/ConflictResolution governing conventional and E2EE conflict handling.

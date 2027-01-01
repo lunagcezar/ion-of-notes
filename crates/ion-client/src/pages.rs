@@ -86,11 +86,21 @@ impl<A: RequestTransport> Client<A> {
         &mut self,
         since: u64,
     ) -> Result<WorkspaceConfirmation, ClientError> {
-        let request = self.v2_request(
-            Method::Get,
-            format!("/api/v2/workspace/confirmation?since={since}"),
-            None,
-        )?;
+        self.workspace_confirmation_since_v2(Some(since))
+    }
+
+    /// Incremental confirmation with an optional collaboration cursor. Without
+    /// a known cursor the server compares from the retained change window and
+    /// returns a reset flag when a full snapshot is required (spec 0809).
+    pub fn workspace_confirmation_since_v2(
+        &mut self,
+        since: Option<u64>,
+    ) -> Result<WorkspaceConfirmation, ClientError> {
+        let path = match since {
+            Some(since) => format!("/api/v2/workspace/confirmation?since={since}"),
+            None => "/api/v2/workspace/confirmation".to_string(),
+        };
+        let request = self.v2_request(Method::Get, path, None)?;
         self.call_v2(request)
     }
 

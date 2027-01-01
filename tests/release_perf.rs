@@ -163,6 +163,94 @@ fn release_e2ee_conflict_and_mls_matrix() {
 }
 
 #[test]
+fn release_remote_incremental_save_with_idempotency_benchmark() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::remote::RemoteRest;
+    use ion_of_notes::server::web::router;
+    use ion_of_notes::server::{Plan, WorkspaceServer};
+
+    if !enabled() {
+        return;
+    }
+    let pages = env_usize("ION_OF_NOTES_RELEASE_PERF_REMOTE_PAGES", 10_000);
+    let mutations = env_usize("ION_OF_NOTES_RELEASE_PERF_REMOTE_MUTATIONS", 10);
+    let mut workspace = ion_of_notes::model::Workspace::new("release-remote-save");
+    let pages: Vec<Page> = (0..pages)
+        .map(|index| {
+            let id = format!("remote-page-{index}");
+            let mut page = Page::new(&id, format!("Remote page {index}"), "");
+            page.blocks = vec![Block::new(
+                format!("{id}-b0"),
+                BlockKind::Paragraph,
+                format!("remote body for page {index}"),
+            )];
+            page
+        })
+        .collect();
+    workspace.replace_pages(pages);
+    workspace.bump_version();
+    let workspace_bytes = serde_json::to_vec(&workspace).unwrap().len();
+    let mut server = WorkspaceServer::with_stores(
+        workspace,
+        ion_of_notes::collab::CollabState::new(),
+        ion_of_notes::store::NoStore,
+        ion_of_notes::store::NoCollabStore,
+    );
+    server.set_plan(Plan::Business);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let (base_url, handle) = runtime.block_on(common::start_loopback(router(server)));
+    let rest = RemoteRest::connect(&base_url, "owner-token");
+    let mut client = Client::with_token(rest, "owner-token");
+    let mut base_workspace = client.workspace_v2().expect("base workspace");
+    let initial_confirmation = client
+        .workspace_confirmation_since_v2(None)
+        .expect("initial confirmation cursor");
+    let mut cursor = initial_confirmation.collaboration_cursor;
+    let mut page = client.get_page_v2("remote-page-0").expect("remote page");
+    let mut samples = Vec::with_capacity(mutations);
+    let mut last_request_bytes = 0usize;
+    let mut last_confirmation_bytes = 0usize;
+    for edit in 0..mutations {
+        page.title = format!("Remote incremental edit {edit}");
+        last_request_bytes = serde_json::to_string(&page).unwrap().len();
+        let start = Instant::now();
+        let saved = client.update_page_v2(&page).expect("remote PATCH");
+        let confirmation = client
+            .workspace_confirmation_since_v2(Some(cursor))
+            .expect("incremental confirmation");
+        samples.push(start.elapsed());
+        assert!(
+            !confirmation.reset_required,
+            "ordinary page save must use incremental confirmation"
+        );
+        last_confirmation_bytes = serde_json::to_vec(&confirmation).unwrap().len();
+        let confirmed = confirmation
+            .apply_to(&base_workspace)
+            .expect("reconstruct workspace");
+        assert_eq!(
+            confirmed.page("remote-page-0").unwrap().title,
+            format!("Remote incremental edit {edit}")
+        );
+        assert_eq!(confirmed.pages.len(), base_workspace.pages.len());
+        base_workspace = confirmed;
+        cursor = confirmation.collaboration_cursor;
+        page = saved;
+    }
+    println!(
+        "release remote incremental save pages={} mutations={mutations} request_bytes={last_request_bytes} confirmation_bytes={last_confirmation_bytes} workspace_bytes={workspace_bytes} p50_ms={:.3} p95_ms={:.3}",
+        base_workspace.pages.len(),
+        percentile_ms(&mut samples, 50),
+        percentile_ms(&mut samples, 95),
+    );
+    handle.abort();
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+}
+
+#[test]
 fn release_incremental_mutation_10k_page_benchmark() {
     use ion_of_notes::collab::CollabState;
     use ion_of_notes::server::{

@@ -1576,3 +1576,4 @@ versions from the same read transaction.
 - Spec 809. Add incremental workspace save confirmation (metadata, page order, changed pages, sync cursor, reset fallback) and use it in remote save confirmation instead of full workspace GETs (R31 performance).
 - Spec 810. Share autosave-blocking and explicit conflict-resolution policy (keep-local/keep-remote/save-as-copy) across conventional and encrypted editors (R31 collaboration).
 - Spec 811. Record ADR-033 replacing legacy commercial-plan semantics with deployment-configured operational capacity and remove commercial upgrade wording from capacity errors (R31 product decision).
+- Spec 812. Add a release benchmark for the complete remote save path using real idempotent client PATCH plus incremental confirmation bytes/latency and cursor reuse (R31 performance).

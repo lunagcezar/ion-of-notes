@@ -170,6 +170,9 @@ pub(super) struct RemoteState {
     /// (spec 0779).
     pub workspace_confirmation_pending: bool,
     pub workspace_fetch_in_flight: bool,
+    /// Last collaboration cursor received in an incremental confirmation
+    /// (spec 0809).
+    pub confirmation_cursor: Option<u64>,
 }
 
 impl RemoteState {
@@ -189,6 +192,7 @@ impl RemoteState {
             crdt_commit_baseline: None,
             workspace_confirmation_pending: false,
             workspace_fetch_in_flight: false,
+            confirmation_cursor: None,
         }
     }
 
