@@ -118,7 +118,7 @@ v2 operational contract adds `409 conflict_error`, `429 rate_limited`,
 | `GET` | `/portal.js` / `/portal.css` | — | script/style | Portal assets, same-origin CSP |
 | `GET` | `/app` | — | redirect | Temporary alias redirecting to `/admin`; web editor retired (spec 0667) |
 | `GET` | `/api/workspace` | — | `Workspace` | Full snapshot |
-| `PUT` | `/api/workspace` | `Workspace` | `Workspace` | Structural/settings replace; records versions for changed pages, then one `Replace` change |
+| `PUT` | `/api/workspace` | `Workspace` | `Workspace` | Structural/settings replace; same-workspace `version` must equal the current server revision (stale returns `400`); records versions for changed pages, then one `Replace` change |
 | `GET` | `/api/pages` | — | `Vec<PageSummary>` | Sidebar/list view |
 | `POST` | `/api/pages` | `PageDraft` | `Page` (`201`) | Title must be non-empty; parent must exist; default icon `"P"` |
 | `GET` | `/api/pages/{id}` | — | `Page` | `404` when missing |
@@ -294,7 +294,15 @@ retried after the node applies the remaining events (spec-426).
 
 Clustered `PUT /api/workspace` preserves the active workspace ID and advances
 its server revision when replacing the content. The revision supplied in the
-body describes the imported snapshot (spec-427).
+body describes the imported snapshot (spec-427). For an ordinary replacement
+of the active workspace id, `PUT /api/workspace` and `PUT /api/v2/workspace`
+require `workspace.version` to equal the current server revision; a stale
+snapshot returns `400` without removing pages (spec 0756). Replacing a
+different workspace id remains the explicit catalog switch path. Explicit
+desktop `WorkspaceSnapshotSubmission` calls require
+`expected_revision == workspace.version`, a non-empty `operation_id`, and
+replay/conflict-check that operation id by content fingerprint without another
+workspace revision bump (spec 0756).
 
 v2 writes (workspace, pages, blocks, databases, data sources, views,
 comments, shares, templates, media uploads, E2EE/MLS and CRDT update) carry an
@@ -317,6 +325,12 @@ resource identity without creating a second resource (specs 0728 and 0734).
 Legacy outcomes without resource identity stay ambiguous and are not matched by
 comment text or attachment presence. Successful reconciliation completes the
 pending intent so a later identical submission is a new operation (spec 0735).
+A replayed response is a historical receipt: typed clients detect the replay
+marker and refetch mutable comment projections instead of overwriting newer
+state with the stored DTO (spec 0757). Composite comment submissions retain
+stable upload create/complete operation ids, the original send fingerprint and
+attachment digest so reconstructed clients replay committed upload stages and
+reconcile accepted bytes after local file changes (specs 0758 and 0759).
 Authentication still applies on every retry. Responses are stored in memory
 and durably in the existing `cluster_mutations` table for SQLite/PostgreSQL so
 another endpoint or a restart can replay them (specs 0429 and 0681). The

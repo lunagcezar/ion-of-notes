@@ -148,8 +148,7 @@ impl IonOfNotesApp {
                 })
             });
             if sent {
-                self.comment_submissions
-                    .insert(operation_key, submission);
+                self.comment_submissions.insert(operation_key, submission);
                 return true;
             }
             self.comment_submissions.insert(operation_key, submission);
@@ -175,8 +174,7 @@ impl IonOfNotesApp {
                 true
             }
             Err(error) => {
-                self.comment_submissions
-                    .insert(operation_key, submission);
+                self.comment_submissions.insert(operation_key, submission);
                 self.inline_comment_status = Some(error.to_string());
                 false
             }
@@ -347,8 +345,7 @@ impl IonOfNotesApp {
                         }
                         _ => {}
                     }
-                    self.comment_submissions
-                        .insert(operation_key, submission);
+                    self.comment_submissions.insert(operation_key, submission);
                     self.remove_pending_comment(&temp_id);
                     self.inline_comment_status = Some(error);
                 }

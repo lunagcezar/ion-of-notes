@@ -7303,19 +7303,11 @@ fn incremental_edit_propagates_revision_for_following_structural_save() {
         WorkspaceServer::with_paths(workspace.clone(), workspace_path.clone(), collab_path)
             .expect("persistent server");
     let client = Client::new(DesktopApi::Local(Box::new(server)));
-    let (_, mut render, _app) = desktop_test_frame(
-        workspace,
-        egui::vec2(1320.0, 930.0),
-        None,
-        client,
-        false,
-    );
+    let (_, mut render, _app) =
+        desktop_test_frame(workspace, egui::vec2(1320.0, 930.0), None, client, false);
     render(vec![]);
     let initial = render(vec![]);
-    click_preview(
-        &mut render,
-        preview_page_title(&initial, "Revision home"),
-    );
+    click_preview(&mut render, preview_page_title(&initial, "Revision home"));
     let edited = render(vec![
         Event::Key {
             key: Key::End,

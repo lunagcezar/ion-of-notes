@@ -810,11 +810,7 @@ fn verify_image_drop(positioned: bool) {
     let image = saved.image.as_ref().unwrap();
     assert_eq!(saved.kind, ion_of_notes::model::BlockKind::Image);
     let prefix = "image-block-workspace-home-";
-    assert!(
-        image.asset.name.starts_with(prefix),
-        "{}",
-        image.asset.name
-    );
+    assert!(image.asset.name.starts_with(prefix), "{}", image.asset.name);
     assert!(image.asset.name.ends_with(".webp"), "{}", image.asset.name);
     let date = &image.asset.name[prefix.len()..image.asset.name.len() - ".webp".len()];
     assert_eq!(date.len(), 8, "canonical date suffix: {}", image.asset.name);

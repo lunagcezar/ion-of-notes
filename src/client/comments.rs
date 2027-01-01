@@ -389,9 +389,7 @@ impl<A: RequestTransport> Client<A> {
         )?;
         let comment = match self.call_v2_with_replay::<CommentDto>(request.clone()) {
             Ok((comment, false)) => comment,
-            Ok((historical, true)) => {
-                self.get_comment_v2(&historical.id).unwrap_or(historical)
-            }
+            Ok((historical, true)) => self.get_comment_v2(&historical.id).unwrap_or(historical),
             Err(ClientError::CommittedWithoutResponse {
                 resource_kind: Some(kind),
                 resource_id: Some(id),
@@ -451,7 +449,26 @@ impl<A: RequestTransport> Client<A> {
                     crate::model::ParentDto::Page { page_id } => Some(page_id.clone()),
                     _ => None,
                 };
-                let (bytes, filename) = read_comment_attachment(path)?;
+                let (bytes, filename) = match read_comment_attachment(path) {
+                    Ok(read) => read,
+                    Err(error) => {
+                        let Some(created) = &submission.created_upload else {
+                            return Err(error);
+                        };
+                        let upload = self.get_file_upload_v2(&created.id)?;
+                        if upload.status != UploadStatus::Uploaded {
+                            return Err(error);
+                        }
+                        // The server already owns the accepted bytes; finish the
+                        // stage without requiring the local file.
+                        (
+                            Vec::new(),
+                            path.file_name()
+                                .and_then(|name| name.to_str())
+                                .map(str::to_string),
+                        )
+                    }
+                };
                 let digest = attachment_digest(filename.as_deref(), &bytes);
                 let expected_digest = match submission.attachment_digest {
                     Some(existing) => Some(existing),
@@ -492,9 +509,7 @@ impl<A: RequestTransport> Client<A> {
         )?;
         let comment = match self.call_v2_with_replay::<CommentDto>(request) {
             Ok((comment, false)) => comment,
-            Ok((historical, true)) => self
-                .get_comment_v2(&historical.id)
-                .unwrap_or(historical),
+            Ok((historical, true)) => self.get_comment_v2(&historical.id).unwrap_or(historical),
             Err(ClientError::CommittedWithoutResponse {
                 resource_kind: Some(kind),
                 resource_id: Some(id),

@@ -9,8 +9,7 @@ use crate::app::DesktopApi;
 use crate::client::Client;
 use crate::collab::{Member, MemberDraft, Share};
 use crate::model::{
-    CommentDto, CommentStateInput, FileUpload, Page, PageDraft, SearchResult,
-    Workspace,
+    CommentDto, CommentStateInput, FileUpload, Page, PageDraft, SearchResult, Workspace,
 };
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::thread;

@@ -1807,20 +1807,15 @@ fn workspace_replacements_require_the_current_source_revision() {
     use ion_of_notes::model::Page;
     use ion_of_notes::server::{API_VERSION, Envelope};
 
-    fn data<T: serde::de::DeserializeOwned>(
-        response: ion_of_notes::server::ApiResponse,
-    ) -> T {
+    fn data<T: serde::de::DeserializeOwned>(response: ion_of_notes::server::ApiResponse) -> T {
         let envelope: Envelope<T> = serde_json::from_str(&response.body).unwrap();
         envelope.data.unwrap()
     }
 
     let initial = Workspace::seed("revision-guard");
     let mut server = WorkspaceServer::new(initial.clone());
-    let mut page: Page = data(server.handle(&ApiRequest::new(
-        Method::Get,
-        "/api/pages/p-home",
-        None,
-    )));
+    let mut page: Page =
+        data(server.handle(&ApiRequest::new(Method::Get, "/api/pages/p-home", None)));
     page.title = "Advanced revision".into();
     let patch = server.handle(&ApiRequest::new(
         Method::Patch,
@@ -1874,11 +1869,7 @@ fn workspace_replacements_require_the_current_source_revision() {
     let accepted = envelope.data.unwrap();
     assert_eq!(accepted.version, 2);
     assert_eq!(accepted.name, "Current replacement");
-    assert_eq!(
-        accepted.page("p-home").unwrap().title,
-        "Advanced revision"
-    );
-
+    assert_eq!(accepted.page("p-home").unwrap().title, "Advanced revision");
 }
 
 #[cfg(feature = "desktop")]
@@ -1899,31 +1890,27 @@ fn snapshot_submission_validates_coherence_and_operation_identity() {
         operation_id: "snapshot-operation-1".into(),
         workspace: workspace.clone(),
     };
-    let accepted = DesktopSession::submit_workspace_snapshot_submission(
-        &mut client,
-        submission.clone(),
-    )
-    .expect("current coherent snapshot");
+    let accepted =
+        DesktopSession::submit_workspace_snapshot_submission(&mut client, submission.clone())
+            .expect("current coherent snapshot");
     assert_eq!(accepted.version, 1);
     assert_eq!(accepted.name, "Applied once");
 
-    let replay = DesktopSession::submit_workspace_snapshot_submission(
-        &mut client,
-        submission.clone(),
-    )
-    .expect("same operation identity replays without another write");
-    assert_eq!(replay.version, 1, "replay must not bump the workspace revision");
+    let replay =
+        DesktopSession::submit_workspace_snapshot_submission(&mut client, submission.clone())
+            .expect("same operation identity replays without another write");
+    assert_eq!(
+        replay.version, 1,
+        "replay must not bump the workspace revision"
+    );
     assert_eq!(replay.name, "Applied once");
 
     let mut contradictory = submission.clone();
     contradictory.operation_id = "snapshot-operation-2".into();
     contradictory.expected_revision = 1;
     contradictory.workspace.version = 0;
-    let error = DesktopSession::submit_workspace_snapshot_submission(
-        &mut client,
-        contradictory,
-    )
-    .expect_err("contradictory expected/workspace revisions must be rejected");
+    let error = DesktopSession::submit_workspace_snapshot_submission(&mut client, contradictory)
+        .expect_err("contradictory expected/workspace revisions must be rejected");
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     assert_eq!(client.workspace().unwrap().version, 1);
 

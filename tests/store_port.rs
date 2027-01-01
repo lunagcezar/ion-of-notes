@@ -58,7 +58,9 @@ fn server_accepts_a_swappable_store_without_touching_disk() {
     assert_eq!(created.status, 201);
     assert_eq!(*store.count.lock().unwrap(), 1);
 
-    let replacement = serde_json::to_string(&Workspace::new("replaced")).unwrap();
+    let mut replacement = Workspace::new("replaced");
+    replacement.version = server.workspace.version;
+    let replacement = serde_json::to_string(&replacement).unwrap();
     let put = server.handle(&ApiRequest::new(
         Method::Put,
         "/api/workspace",

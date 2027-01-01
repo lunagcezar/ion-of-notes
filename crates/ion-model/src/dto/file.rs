@@ -38,7 +38,7 @@ pub struct FileUpload {
     pub expiry_time: Option<String>,
     pub status: UploadStatus,
     /// Whether `/complete` finalized this upload. Send-only uploads stay false
-    /// so retries can distinguish content-sent from completed (spec 0761).
+    /// so retries can distinguish content-sent from completed (spec 0752).
     #[serde(default, skip_serializing_if = "is_false")]
     pub completed: bool,
     #[serde(default)]

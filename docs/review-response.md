@@ -8,7 +8,7 @@ See [current open findings](#current-open-findings) for the current status. Earl
 
 ## Current open findings
 
-The eight R27 findings are tracked in the [R27 disposition](#r27-disposition); earlier rounds remain in their dated dispositions below.
+The eight R28 findings are tracked in the [R28 disposition](#r28-disposition); earlier rounds remain in their dated dispositions below.
 **E2EE production status (spec 0670, clarified by spec 0691):** E2EE is
 supported for production use by project decision with the README production
 disclaimer and no absolute security guarantee; independent third-party
@@ -820,3 +820,16 @@ specs are implemented sequentially with one local commit per spec.
 | R27-06 reconstructed client loses intermediate upload progress | [0752](../spec/spec-0752-composite-operation-integrity.md) | Fixed | Submission progress writes directly to owning `created_upload`/`confirmed_upload`/state at each transition; reconstructed client resumes the same upload with one upload/comment |
 | R27-07 reconciled upload leaves pending intent and blocks at capacity | [0752](../spec/spec-0752-composite-operation-integrity.md) | Fixed | Authoritative GET reconciles/removes pending send/complete intents before next stage; max-entry=1 recovery completes and pending entries return to zero |
 | R27-08 confirmed comment retry completes upload again | [0752](../spec/spec-0752-composite-operation-integrity.md) | Fixed | Explicit `FileUpload.completed` skips redundant completion client-side and server `/complete` returns existing record without write/event; retry keeps workspace revision unchanged |
+
+## R28 disposition (specs 0754–0759)
+
+| Finding | Spec | Status | Evidence |
+| --- | --- | --- | --- |
+| R28-01 incremental PATCH leaves desktop source revision stale | [0755](../spec/spec-0755-desktop-revision-propagation.md) | Fixed | Desktop `commit_edits` learns the local authoritative revision after successful incremental PATCH commits; headless UI regression edits the page then duplicates it and verifies the structural snapshot persists |
+| R28-02 V1/V2 full replace accepts stale workspace snapshots | [0756](../spec/spec-0756-revision-guarded-workspace-replacements.md) | Fixed | V1/V2 replacements require the current same-workspace revision, reject stale snapshots without mutation and accept current ones; remote page/CRDT saves propagate authoritative revisions |
+| R28-03 snapshot submission ignores coherence and operation id | [0756](../spec/spec-0756-revision-guarded-workspace-replacements.md) | Fixed | `WorkspaceSnapshotSubmission` rejects contradictory `expected_revision`/`workspace.version`, empty ids and conflicting id reuse; identical operation id replays without another revision bump |
+| R28-04 replayed mutation returns historical DTO projection | [0757](../spec/spec-0757-replayed-projection-refresh.md) | Fixed | Replay-aware client refetches current comment state after stored receipt replay; regression returns newer `read=false` projection with reaction preserved after a lost composite response plus intervening update |
+| R28-05 lost upload creation response duplicates upload after rebuild | [0758](../spec/spec-0758-upload-stage-identity-and-file-change.md) | Fixed | Submission-owned create/complete operation ids replay committed upload creation across reconstructed clients; regression yields one upload/comment |
+| R28-06 desktop/worker bypass composite comment submissions | [0759](../spec/spec-0759-desktop-comment-submission-ownership.md) | Fixed | Intent-keyed `CommentSubmission` state is retained by the application; local and worker flows execute `submit_comment_submission`, return updated state on errors and deduplicate uploads; architecture guard forbids direct UI helper calls |
+| R28-07 retry rereads changed file and strands send intent | [0758](../spec/spec-0758-upload-stage-identity-and-file-change.md) | Fixed | Submission stores the original send fingerprint and attachment digest; regression changes the local file after an accepted send at capacity 1 and reconciles to zero pending entries with one upload/comment |
+| R28-08 visual matrix date and locale poison cascade | [0754](../spec/spec-0754-visual-matrix-determinism.md) | Fixed | Canonical media name asserted by prefix/eight-digit date/extension; poison-recovering visual locale lock; all 20 visual matrix scenarios pass |
