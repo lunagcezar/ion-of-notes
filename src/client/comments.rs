@@ -25,6 +25,15 @@ pub enum CommentSubmissionState {
 #[derive(Debug, Clone)]
 pub struct CommentSubmission {
     pub operation_id: String,
+    /// Stable identities for the composite upload stages so a reconstructed
+    /// client can replay a committed create/complete response (spec 0758).
+    pub create_upload_operation_id: String,
+    pub complete_upload_operation_id: String,
+    /// Original send-request fingerprint used to reconcile a pending `/send`
+    /// intent even when the local attachment file changed afterwards.
+    pub send_pending_fingerprint: Option<[u8; 32]>,
+    /// Digest of the attachment bytes accepted by the first submission read.
+    pub attachment_digest: Option<[u8; 32]>,
     pub input: CommentInput,
     pub attachment_path: Option<PathBuf>,
     pub created_upload: Option<FileUpload>,
@@ -38,6 +47,10 @@ impl CommentSubmission {
     pub fn new(input: CommentInput, attachment_path: Option<PathBuf>) -> Self {
         Self {
             operation_id: new_idempotency_key(),
+            create_upload_operation_id: new_idempotency_key(),
+            complete_upload_operation_id: new_idempotency_key(),
+            send_pending_fingerprint: None,
+            attachment_digest: None,
             input,
             attachment_path,
             created_upload: None,
@@ -141,6 +154,15 @@ fn attachment_cache_key(page_id: Option<&str>, filename: Option<&str>, bytes: &[
     hasher.finalize().into()
 }
 
+fn attachment_digest(filename: Option<&str>, bytes: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    for part in [filename.unwrap_or_default().as_bytes(), bytes] {
+        hasher.update((part.len() as u64).to_be_bytes());
+        hasher.update(part);
+    }
+    hasher.finalize().into()
+}
+
 fn read_comment_attachment(path: &Path) -> Result<(Vec<u8>, Option<String>), ClientError> {
     let metadata = std::fs::metadata(path)
         .map_err(|error| ClientError::Encode(format!("could not read attachment: {error}")))?;
@@ -169,6 +191,10 @@ fn progress_comment_upload<A: RequestTransport>(
     bytes: &[u8],
     filename: Option<String>,
     page_id: Option<&str>,
+    create_operation_id: Option<&str>,
+    complete_operation_id: Option<&str>,
+    send_fingerprint: &mut Option<[u8; 32]>,
+    expected_digest: Option<[u8; 32]>,
 ) -> Result<(AttachmentInput, FileUpload), ClientError> {
     if created.is_none() {
         *created = client.comment_attachments.get(&cache_key);
@@ -178,12 +204,18 @@ fn progress_comment_upload<A: RequestTransport>(
     }
     if created.is_none() {
         client.ensure_attachment_cache_capacity()?;
-        let upload = client.create_file_upload_v2(&FileUploadInput {
-            filename,
+        let input = FileUploadInput {
+            filename: filename.clone(),
             content_type: None,
             content_length: Some(bytes.len() as u64),
             page_id: page_id.map(str::to_string),
-        })?;
+        };
+        let upload = match create_operation_id {
+            Some(operation_id) => {
+                client.create_file_upload_with_operation_id_v2(&input, operation_id)?
+            }
+            None => client.create_file_upload_v2(&input)?,
+        };
         *created = Some(upload.clone());
         *state = CommentSubmissionState::UploadCreated;
         client.remember_comment_upload(cache_key, upload)?;
@@ -193,13 +225,31 @@ fn progress_comment_upload<A: RequestTransport>(
     let send_path = format!("/api/v2/file_uploads/{}/send", upload.id);
     let complete_path = format!("/api/v2/file_uploads/{}/complete", upload.id);
     if upload.status == UploadStatus::Pending {
-        upload = client.send_file_upload_bytes_v2(&upload.id, bytes)?;
+        if let Some(expected) = expected_digest
+            && attachment_digest(filename.as_deref(), bytes) != expected
+        {
+            return Err(ClientError::Encode(
+                "attachment changed after upload creation; restore the original file to resume"
+                    .to_string(),
+            ));
+        }
+        let request = client.v2_binary_request(
+            Method::Post,
+            format!("/api/v2/file_uploads/{}/send", upload.id),
+            bytes,
+        )?;
+        *send_fingerprint = Some(client.request_fingerprint(&request));
+        upload = client.call_v2(request)?;
         *created = Some(upload.clone());
         *state = CommentSubmissionState::ContentSent;
         client.remember_comment_upload_best_effort(cache_key, upload.clone());
     } else if upload.status == UploadStatus::Uploaded {
         *state = CommentSubmissionState::ContentSent;
-        client.reconcile_pending_binary_mutation(Method::Post, &send_path, bytes);
+        if let Some(fingerprint) = send_fingerprint.as_ref() {
+            client.reconcile_pending_fingerprint(fingerprint);
+        } else {
+            client.reconcile_pending_binary_mutation(Method::Post, &send_path, bytes);
+        }
     }
     if upload.status != UploadStatus::Uploaded {
         return Err(ClientError::Encode(format!(
@@ -220,7 +270,12 @@ fn progress_comment_upload<A: RequestTransport>(
             upload,
         ));
     }
-    let completed = client.complete_file_upload_v2(&upload.id)?;
+    let completed = match complete_operation_id {
+        Some(operation_id) => {
+            client.complete_file_upload_with_operation_id_v2(&upload.id, operation_id)?
+        }
+        None => client.complete_file_upload_v2(&upload.id)?,
+    };
     *created = Some(completed.clone());
     *confirmed = Some(completed.clone());
     *state = CommentSubmissionState::UploadCompleted;
@@ -248,6 +303,7 @@ pub fn upload_comment_attachment<A: RequestTransport>(
     let mut created = None;
     let mut confirmed = None;
     let mut state = CommentSubmissionState::Prepared;
+    let mut send_fingerprint = None;
     progress_comment_upload(
         client,
         cache_key,
@@ -257,6 +313,10 @@ pub fn upload_comment_attachment<A: RequestTransport>(
         &bytes,
         filename,
         page_id,
+        None,
+        None,
+        &mut send_fingerprint,
+        None,
     )
 }
 
@@ -392,6 +452,14 @@ impl<A: RequestTransport> Client<A> {
                     _ => None,
                 };
                 let (bytes, filename) = read_comment_attachment(path)?;
+                let digest = attachment_digest(filename.as_deref(), &bytes);
+                let expected_digest = match submission.attachment_digest {
+                    Some(existing) => Some(existing),
+                    None => {
+                        submission.attachment_digest = Some(digest);
+                        Some(digest)
+                    }
+                };
                 let cache_key =
                     attachment_cache_key(page_id.as_deref(), filename.as_deref(), &bytes);
                 let (attachment, upload) = progress_comment_upload(
@@ -403,6 +471,10 @@ impl<A: RequestTransport> Client<A> {
                     &bytes,
                     filename,
                     page_id.as_deref(),
+                    Some(&submission.create_upload_operation_id),
+                    Some(&submission.complete_upload_operation_id),
+                    &mut submission.send_pending_fingerprint,
+                    expected_digest,
                 )?;
                 input.attachments.push(attachment.clone());
                 submission.attachment = Some(attachment);
@@ -526,6 +598,24 @@ impl<A: RequestTransport> Client<A> {
         self.call_v2(request)
     }
 
+    /// Create an upload using a caller-owned operation identity so a
+    /// reconstructed client can replay a committed creation response
+    /// (spec 0758).
+    pub fn create_file_upload_with_operation_id_v2(
+        &mut self,
+        input: &FileUploadInput,
+        operation_id: &str,
+    ) -> Result<FileUpload, ClientError> {
+        let body = encode_body(input)?;
+        let request = self.v2_request_with_idempotency_key(
+            Method::Post,
+            "/api/v2/file_uploads",
+            Some(body),
+            operation_id,
+        )?;
+        self.call_v2(request)
+    }
+
     pub fn send_file_upload_v2(
         &mut self,
         id: &str,
@@ -558,6 +648,21 @@ impl<A: RequestTransport> Client<A> {
             Method::Post,
             format!("/api/v2/file_uploads/{id}/complete"),
             None,
+        )?;
+        self.call_v2(request)
+    }
+
+    /// Complete an upload with the submission's stable stage operation id.
+    pub fn complete_file_upload_with_operation_id_v2(
+        &mut self,
+        id: &str,
+        operation_id: &str,
+    ) -> Result<FileUpload, ClientError> {
+        let request = self.v2_request_with_idempotency_key(
+            Method::Post,
+            format!("/api/v2/file_uploads/{id}/complete"),
+            None,
+            operation_id,
         )?;
         self.call_v2(request)
     }

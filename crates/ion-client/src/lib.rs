@@ -458,6 +458,18 @@ impl<A: RequestTransport> Client<A> {
         self.pending_mutations.has_reference(reference)
     }
 
+    /// Digest used to identify one built request with the pending store.
+    pub fn request_fingerprint(&self, request: &ApiRequest) -> [u8; 32] {
+        Self::mutation_fingerprint(request)
+    }
+
+    /// Reconcile a pending intent when its original request fingerprint was
+    /// persisted by the caller (for example an upload stage across local file
+    /// changes, spec 0758).
+    pub fn reconcile_pending_fingerprint(&mut self, fingerprint: &[u8; 32]) -> bool {
+        self.pending_mutations.complete_existing(fingerprint)
+    }
+
     /// Mark one pending mutation intent complete once its typed result was
     /// consumed or reconciled (specs 0733, 0735, 0750 and 0753). Completion
     /// requires the request's effective key to match the stored pending entry;

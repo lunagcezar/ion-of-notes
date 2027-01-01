@@ -2761,6 +2761,158 @@ fn reconstructed_client_resumes_submission_and_releases_intermediate_intents() {
 }
 
 #[test]
+fn reconstructed_client_reuses_upload_creation_identity_after_lost_response() {
+    use ion_of_notes::client::CommentSubmission;
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct TruncateFirstUploadCreate {
+        inner: WorkspaceServer,
+        truncate_next: bool,
+    }
+
+    impl RequestTransport for TruncateFirstUploadCreate {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.truncate_next
+                && request.method == Method::Post
+                && request.path == "/api/v2/file_uploads"
+                && (200..300).contains(&response.status)
+            {
+                self.truncate_next = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    let directory = common::temp_dir("upload-create-identity");
+    let attachment = directory.join("attachment.txt");
+    std::fs::write(&attachment, b"upload create bytes").unwrap();
+    let mut server = WorkspaceServer::new(Workspace::seed("upload-create-identity"));
+    server.use_uploads_dir(directory.join("uploads"));
+    let mut client = Client::new(TruncateFirstUploadCreate {
+        inner: server,
+        truncate_next: true,
+    });
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Create identity comment")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let mut submission = CommentSubmission::new(input, Some(attachment));
+    assert!(matches!(
+        client.submit_comment_submission(&mut submission),
+        Err(ClientError::Decode(_))
+    ));
+    assert!(
+        submission.created_upload.is_none(),
+        "the lost create response cannot expose the upload id yet"
+    );
+    let transport = client.into_inner();
+    let mut reconstructed = Client::new(TruncateFirstUploadCreate {
+        inner: transport.inner,
+        truncate_next: false,
+    });
+    let (comment, upload) = reconstructed
+        .submit_comment_submission(&mut submission)
+        .expect("reconstructed client reuses the creation operation id");
+    assert_eq!(comment.rich_text[0].plain_text(), "Create identity comment");
+    assert!(upload.is_some());
+    let uploads = reconstructed.list_file_uploads_v2().expect("uploads");
+    assert_eq!(
+        uploads.len(),
+        1,
+        "lost upload creation response must not create a second upload"
+    );
+    let comments = reconstructed
+        .list_comments_v2(Some("p-home"), None)
+        .expect("comments");
+    assert_eq!(comments.len(), 1);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn attachment_change_after_accepted_send_reconciles_original_intent() {
+    use ion_of_notes::client::CommentSubmission;
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct TruncateFirstSend {
+        inner: WorkspaceServer,
+        truncate_next: bool,
+    }
+
+    impl RequestTransport for TruncateFirstSend {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.truncate_next
+                && request.method == Method::Post
+                && request.path.ends_with("/send")
+                && (200..300).contains(&response.status)
+            {
+                self.truncate_next = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    let directory = common::temp_dir("attachment-changed-after-send");
+    let attachment = directory.join("attachment.txt");
+    std::fs::write(&attachment, b"original attachment bytes").unwrap();
+    let mut server = WorkspaceServer::new(Workspace::seed("attachment-changed-after-send"));
+    server.use_uploads_dir(directory.join("uploads"));
+    let mut client = Client::new(TruncateFirstSend {
+        inner: server,
+        truncate_next: true,
+    });
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Original attachment comment")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let mut submission = CommentSubmission::new(input, Some(attachment.clone()));
+    assert!(matches!(
+        client.submit_comment_submission(&mut submission),
+        Err(ClientError::Decode(_))
+    ));
+    std::fs::write(&attachment, b"changed attachment bytes after send").unwrap();
+    client.configure_pending_mutations(1, 4096, std::time::Duration::from_secs(60));
+    assert_eq!(client.pending_mutation_stats().entries, 1);
+    let (comment, upload) = client
+        .submit_comment_submission(&mut submission)
+        .expect("changed local file must not block recovery of accepted bytes");
+    assert_eq!(
+        comment.rich_text[0].plain_text(),
+        "Original attachment comment"
+    );
+    assert!(upload.is_some());
+    assert_eq!(
+        client.pending_mutation_stats().entries,
+        0,
+        "the original send intent must be reconciled by its stored identity"
+    );
+    let uploads = client.list_file_uploads_v2().expect("uploads");
+    assert_eq!(uploads.len(), 1);
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("comments");
+    assert_eq!(comments.len(), 1);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
 fn confirmed_comment_retry_does_not_complete_upload_again() {
     use ion_of_notes::client::CommentSubmission;
     use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
