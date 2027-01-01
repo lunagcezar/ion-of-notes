@@ -59,6 +59,8 @@ struct HistoryBaseline {
 struct WorkspaceMeta {
     name: String,
     version: u64,
+    #[serde(default)]
+    revision_digest: String,
     settings: WorkspaceSettings,
     #[serde(default)]
     databases: Vec<Database>,
@@ -79,6 +81,7 @@ impl WorkspaceMeta {
         Self {
             name: workspace.name.clone(),
             version: workspace.version,
+            revision_digest: workspace.revision_digest.clone(),
             settings: workspace.settings.clone(),
             databases: workspace.databases.clone(),
             data_sources: workspace.data_sources.clone(),
@@ -90,7 +93,7 @@ impl WorkspaceMeta {
     }
 
     fn into_workspace(self, pages: Vec<Page>) -> Workspace {
-        Workspace::from_stored_parts(
+        let mut workspace = Workspace::from_stored_parts(
             self.name,
             pages,
             self.version,
@@ -101,7 +104,9 @@ impl WorkspaceMeta {
             self.comments,
             self.file_uploads,
             self.assets,
-        )
+        );
+        workspace.revision_digest = self.revision_digest;
+        workspace
     }
 }
 

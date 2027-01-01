@@ -70,3 +70,15 @@ Until then SQLite/PostgreSQL/Redis adapters remain in the root crate behind the
 existing ports, and `ion-server` continues to own coordination DTOs. Extraction
 should be revisited only after these invariants are exercised in production-like
 recovery rehearsals.
+
+
+## Amendment (2026-07-01, R29 / spec 0770 and 0775)
+
+The R29 review again recommended deferring extraction of `ion-storage` until
+transactional snapshot/outcome semantics and failure matrices are stable. The
+decision remains **deferred**. This cycle split the existing persistence
+coordinator internally (`src/server/persistence/{mod,outcomes,snapshots}.rs`)
+and added a shared transactional conformance contract exercised by SQLite and
+opt-in PostgreSQL. Extraction criteria remain: one stable adapter contract
+across memory/SQLite/PostgreSQL, atomic snapshot+outcome persistence, bounded
+retention/maintenance and no root-crate-only lifecycle dependencies.

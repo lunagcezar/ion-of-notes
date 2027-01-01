@@ -123,6 +123,10 @@ v2 operational contract adds `409 conflict_error`, `429 rate_limited`,
 | `POST` | `/api/pages` | `PageDraft` | `Page` (`201`) | Title must be non-empty; parent must exist; default icon `"P"` |
 | `GET` | `/api/pages/{id}` | — | `Page` | `404` when missing |
 | `PATCH` | `/api/pages/{id}` | `Page` | `Page` | The id in the path wins; records a version and an `Update` change |
+| `POST` | `/api/pages/{id}/duplicate` | — | `Page` (`201`) | Incremental duplicate with fresh block/row identities (spec 0767) |
+| `POST` | `/api/pages/{id}/trash` | — | `Vec<String>` | Soft-trash subtree and remove parent markers (spec 0768) |
+| `POST` | `/api/pages/{id}/restore` | — | `Vec<String>` | Restore trashed subtree (spec 0768) |
+| `POST` | `/api/pages/reorder` | `{ids}` | `Vec<String>` | Exact page-order permutation command (spec 0767) |
 | `DELETE` | `/api/pages/{id}` | — | `Vec<String>` | Removes the subtree and returns removed ids |
 | `GET` | `/api/pages/{id}/versions` | — | `Vec<PageVersion>` | Newest first; at most 50 per page |
 | `GET` | `/api/search?q=` | — | `Vec<SearchResult>` | Ranked, case-insensitive |
@@ -296,13 +300,15 @@ Clustered `PUT /api/workspace` preserves the active workspace ID and advances
 its server revision when replacing the content. The revision supplied in the
 body describes the imported snapshot (spec-427). For an ordinary replacement
 of the active workspace id, `PUT /api/workspace` and `PUT /api/v2/workspace`
-require `workspace.version` to equal the current server revision; a stale
-snapshot returns `400` without removing pages (spec 0756). Replacing a
-different workspace id remains the explicit catalog switch path. Explicit
-desktop `WorkspaceSnapshotSubmission` calls require
-`expected_revision == workspace.version`, a non-empty `operation_id`, and
-replay/conflict-check that operation id by content fingerprint without another
-workspace revision bump (spec 0756).
+require both `workspace.version` and `workspace.revision_digest` to match the
+current content base; a stale snapshot returns `400` without removing pages
+(specs 0756 and 0761). Replacing a different workspace id remains the explicit
+catalog switch path. Explicit desktop `WorkspaceSnapshotSubmission` calls
+require `expected_revision == workspace.version`, matching content digest, a
+non-empty `operation_id`, and replay/conflict-check that operation id through
+the same durable mutation outcome transaction as the snapshot without another
+workspace revision bump (specs 0756 and 0762). A failed snapshot/outcome write
+leaves neither effect nor replay receipt durable.
 
 v2 writes (workspace, pages, blocks, databases, data sources, views,
 comments, shares, templates, media uploads, E2EE/MLS and CRDT update) carry an
@@ -327,10 +333,13 @@ comment text or attachment presence. Successful reconciliation completes the
 pending intent so a later identical submission is a new operation (spec 0735).
 A replayed response is a historical receipt: typed clients detect the replay
 marker and refetch mutable comment projections instead of overwriting newer
-state with the stored DTO (spec 0757). Composite comment submissions retain
-stable upload create/complete operation ids, the original send fingerprint and
-attachment digest so reconstructed clients replay committed upload stages and
-reconcile accepted bytes after local file changes (specs 0758 and 0759).
+state with the stored DTO (spec 0757); the pending intent is completed only
+after the refresh succeeds and a refresh outage keeps it retryable (spec 0764).
+Composite comment submissions retain stable upload create/complete operation
+ids, the original send fingerprint and immutable attachment cache
+identity/digest/length so reconstructed clients replay committed upload stages
+and changed local files create new uploads instead of reusing old bytes (specs
+0758, 0759 and 0763).
 Authentication still applies on every retry. Responses are stored in memory
 and durably in the existing `cluster_mutations` table for SQLite/PostgreSQL so
 another endpoint or a restart can replay them (specs 0429 and 0681). The

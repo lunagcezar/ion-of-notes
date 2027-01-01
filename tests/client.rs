@@ -592,3 +592,53 @@ fn typed_video_download_validates_ids_and_forwards_the_bearer_token() {
         )]
     );
 }
+
+#[test]
+fn incremental_page_commands_duplicate_trash_restore_and_reorder() {
+    let workspace = Workspace::seed("page commands");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let initial = client.workspace().expect("workspace");
+    let copy = client.duplicate_page_v2("p-home").expect("duplicate page");
+    assert!(!copy.id.is_empty());
+    assert!(copy.title.ends_with("(copy)"));
+    assert_ne!(copy.id, "p-home");
+    let original = initial.page("p-home").unwrap();
+    for (old, new) in original.blocks.iter().zip(copy.blocks.iter()) {
+        assert_ne!(old.id, new.id, "duplicated blocks get fresh identities");
+    }
+    let after_copy = client.workspace().expect("workspace");
+    assert_eq!(after_copy.pages.len(), initial.pages.len() + 1);
+
+    let trashed = client.trash_page_v2("p-home").expect("trash");
+    assert!(trashed.contains(&"p-home".to_string()));
+    let after_trash = client.workspace().expect("workspace");
+    assert!(after_trash.page("p-home").unwrap().trashed);
+    let restored = client.restore_page_v2("p-home").expect("restore");
+    assert!(restored.contains(&"p-home".to_string()));
+    let after_restore = client.workspace().expect("workspace");
+    assert!(!after_restore.page("p-home").unwrap().trashed);
+
+    let ids: Vec<String> = after_restore
+        .pages
+        .iter()
+        .rev()
+        .map(|page| page.id.clone())
+        .collect();
+    let reordered = client.reorder_pages_v2(&ids).expect("reorder");
+    assert_eq!(reordered, ids);
+    let after_reorder = client.workspace().expect("workspace");
+    assert_eq!(
+        after_reorder
+            .pages
+            .iter()
+            .map(|page| page.id.clone())
+            .collect::<Vec<_>>(),
+        ids
+    );
+    let version = after_reorder.version;
+    assert!(
+        client.reorder_pages_v2(&ids[..ids.len() - 1]).is_err(),
+        "incomplete order is rejected"
+    );
+    assert_eq!(client.workspace().unwrap().version, version);
+}

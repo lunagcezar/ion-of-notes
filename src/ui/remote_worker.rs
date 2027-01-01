@@ -34,6 +34,9 @@ pub(super) enum RemoteCommand {
         draft: PageDraft,
         open: Option<crate::ui::commands::PeekMode>,
     },
+    DuplicatePage {
+        source_id: String,
+    },
     InviteMembers {
         drafts: Vec<MemberDraft>,
     },
@@ -87,7 +90,7 @@ pub(super) enum RemoteResult {
     SavePage {
         page_id: String,
         result: Box<Result<Page, String>>,
-        workspace_revision: Option<u64>,
+        workspace: Option<Box<Workspace>>,
     },
     ReplaceWorkspace {
         result: Box<Result<Workspace, String>>,
@@ -95,6 +98,10 @@ pub(super) enum RemoteResult {
     CreatePage {
         result: Result<Box<Page>, String>,
         open: Option<crate::ui::commands::PeekMode>,
+    },
+    DuplicatePage {
+        result: Result<Box<Page>, String>,
+        workspace: Option<Box<Workspace>>,
     },
     InviteMembers {
         invited: usize,
@@ -179,14 +186,14 @@ fn run(
             RemoteCommand::SavePage { page } => {
                 let page_id = page.id.clone();
                 let result = client.update_page(&page).map_err(|error| error.to_string());
-                let workspace_revision = result
+                let workspace = result
                     .is_ok()
-                    .then(|| client.workspace().ok().map(|workspace| workspace.version))
+                    .then(|| client.workspace().ok().map(Box::new))
                     .flatten();
                 RemoteResult::SavePage {
                     page_id,
                     result: Box::new(result),
-                    workspace_revision,
+                    workspace,
                 }
             }
             RemoteCommand::ReplaceWorkspace { workspace } => RemoteResult::ReplaceWorkspace {
@@ -203,6 +210,17 @@ fn run(
                     .map_err(|error| error.to_string()),
                 open,
             },
+            RemoteCommand::DuplicatePage { source_id } => {
+                let result = client
+                    .duplicate_page_v2(&source_id)
+                    .map(Box::new)
+                    .map_err(|error| error.to_string());
+                let workspace = result
+                    .is_ok()
+                    .then(|| client.workspace_v2().ok().map(Box::new))
+                    .flatten();
+                RemoteResult::DuplicatePage { result, workspace }
+            }
             RemoteCommand::Members => {
                 RemoteResult::Members(client.list_members().map_err(|error| error.to_string()))
             }

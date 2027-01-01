@@ -103,6 +103,8 @@ impl IonOfNotesApp {
             .reset_for_workspace(&self.workspace, &member_id, self.e2ee_store.as_ref());
         self.refresh_e2ee_devices();
         self.refresh_sidebar_shares();
+        let scope = self.comment_submission_scope();
+        self.comment_submissions.switch_scope(&scope);
     }
 
     fn reset_session_editor(&mut self, restore: bool) {

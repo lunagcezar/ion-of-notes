@@ -726,14 +726,9 @@ impl IonOfNotesApp {
 
         let outcome = execute_plan_report(self.session.client_mut(), &self.workspace, &plan);
         // A successful incremental PATCH advances the server revision. The
-        // local editor learns that authoritative revision from its in-process
-        // server so a following structural snapshot (spec 0755) is checked
-        // against the content base that actually committed.
-        if let crate::app::DesktopApi::Local(server) = self.session.client().api() {
-            let revision = server.workspace.version;
-            self.workspace.version = revision;
-            self.last_committed.version = revision;
-        }
+        // local editor secondarily reads the authoritative revision and
+        // content digest after its own in-process write (specs 0755/0761).
+        self.apply_confirmed_local_revision();
         if outcome.failure.is_some() || !complete {
             for id in outcome.committed {
                 if let (Some(saved), Some(baseline)) = (
@@ -765,6 +760,7 @@ impl IonOfNotesApp {
         match DesktopSession::submit_workspace_snapshot(self.session.client_mut(), snapshot) {
             Ok(accepted) => {
                 self.workspace.version = accepted.version;
+                self.workspace.revision_digest = accepted.revision_digest.clone();
                 self.last_committed = accepted.clone();
                 self.saves.catalog_candidate = Some(accepted);
                 self.saves.request_error = None;
@@ -776,6 +772,29 @@ impl IonOfNotesApp {
                 self.pending_edits.waiting();
                 self.pending_edits.mark(now);
             }
+        }
+    }
+
+    /// Apply one confirmed revision/content digest to both the active and
+    /// baseline workspace copies without touching content (spec 0761).
+    pub(super) fn set_confirmed_workspace_revision(
+        &mut self,
+        version: u64,
+        revision_digest: String,
+    ) {
+        self.workspace.version = version;
+        self.workspace.revision_digest = revision_digest.clone();
+        self.last_committed.version = version;
+        self.last_committed.revision_digest = revision_digest;
+    }
+
+    /// Learn the revision and content digest produced by a successful local
+    /// in-process mutation (specs 0761/0765).
+    pub(super) fn apply_confirmed_local_revision(&mut self) {
+        if let crate::app::DesktopApi::Local(server) = self.session.client().api() {
+            let version = server.workspace.version;
+            let digest = server.workspace.revision_digest.clone();
+            self.set_confirmed_workspace_revision(version, digest);
         }
     }
 

@@ -2499,6 +2499,126 @@ fn multi_field_comment_state_retry_preserves_composite_intent() {
 }
 
 #[test]
+fn recovered_upload_cache_keeps_original_content_identity() {
+    use ion_of_notes::client::CommentSubmission;
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct LoseSendThenComment {
+        inner: WorkspaceServer,
+        lose_send: bool,
+        lose_comment: bool,
+    }
+
+    impl RequestTransport for LoseSendThenComment {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let mut response = self.inner.handle(request);
+            if self.lose_send
+                && request.method == Method::Post
+                && request.path.ends_with("/send")
+                && (200..300).contains(&response.status)
+            {
+                self.lose_send = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            if self.lose_comment
+                && request.method == Method::Post
+                && request.path == "/api/v2/comments"
+                && (200..300).contains(&response.status)
+            {
+                self.lose_comment = false;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    let directory = common::temp_dir("upload-content-identity");
+    let attachment = directory.join("attachment.txt");
+    let original = b"original upload A bytes".to_vec();
+    let changed = b"changed local file B bytes!!".to_vec();
+    assert_ne!(original.len(), changed.len());
+    std::fs::write(&attachment, &original).unwrap();
+    let uploads_path = directory.join("uploads");
+    let mut server = WorkspaceServer::new(Workspace::seed("upload-content-identity"));
+    server.use_uploads_dir(uploads_path.clone());
+    let mut client = Client::new(LoseSendThenComment {
+        inner: server,
+        lose_send: true,
+        lose_comment: true,
+    });
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("First attachment comment")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let mut first = CommentSubmission::new(input, Some(attachment.clone()));
+    assert!(matches!(
+        client.submit_comment_submission(&mut first),
+        Err(ClientError::Decode(_))
+    ));
+    std::fs::write(&attachment, &changed).unwrap();
+    assert!(matches!(
+        client.submit_comment_submission(&mut first),
+        Err(ClientError::Decode(_))
+    ));
+    let original_upload_id = first
+        .confirmed_upload
+        .as_ref()
+        .expect("original upload recovered")
+        .id
+        .clone();
+
+    let second_input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Second attachment comment")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    let mut second = CommentSubmission::new(second_input, Some(attachment.clone()));
+    let (comment, upload) = client
+        .submit_comment_submission(&mut second)
+        .expect("second comment with changed file");
+    let second_upload_id = upload.expect("second upload").id;
+    assert_ne!(
+        second_upload_id, original_upload_id,
+        "changed file content must not reuse the original upload record"
+    );
+    assert!(matches!(
+        &comment.attachments[0].file,
+        ion_of_notes::model::FileObject::File { url, .. } if url.contains(&second_upload_id)
+    ));
+    assert_eq!(
+        std::fs::read(uploads_path.join(&original_upload_id)).unwrap(),
+        original
+    );
+    assert_eq!(
+        std::fs::read(uploads_path.join(&second_upload_id)).unwrap(),
+        changed
+    );
+    let comments = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("comments");
+    assert_eq!(comments.len(), 2);
+    let second_comment = comments
+        .iter()
+        .find(|candidate| candidate.rich_text[0].plain_text() == "Second attachment comment")
+        .expect("second comment");
+    assert_eq!(second_comment.attachments.len(), 1);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
 fn replayed_comment_state_returns_current_projection_after_newer_update() {
     use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
 
@@ -2579,6 +2699,196 @@ fn replayed_comment_state_returns_current_projection_after_newer_update() {
     let current = client.get_comment_v2(&comment.id).expect("current state");
     assert!(!current.read);
     assert_eq!(current.reactions.len(), 1);
+}
+
+#[test]
+fn replay_projection_refresh_failure_keeps_pending_intent() {
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct LoseCompositeThenGet {
+        inner: WorkspaceServer,
+        lose_composite: bool,
+        fail_get: bool,
+    }
+
+    impl RequestTransport for LoseCompositeThenGet {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let is_composite = request.method == Method::Patch
+                && request.path.ends_with("/state")
+                && request.body.as_deref().is_some_and(|body| {
+                    body.contains("\"read\":true") && body.contains("thumbs_up")
+                });
+            let is_comment_get = request.method == Method::Get
+                && request.path.starts_with("/api/v2/comments/")
+                && !request.path.ends_with("/state");
+            if self.fail_get && is_comment_get {
+                self.fail_get = false;
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated projection refresh outage".into(),
+                    request_id: None,
+                };
+            }
+            let response = self.inner.handle(request);
+            if self.lose_composite && is_composite && (200..300).contains(&response.status) {
+                self.lose_composite = false;
+                self.fail_get = true;
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated lost composite response".into(),
+                    request_id: None,
+                };
+            }
+            response
+        }
+    }
+
+    let mut client = Client::new(LoseCompositeThenGet {
+        inner: WorkspaceServer::new(Workspace::seed("projection-pending-intent")),
+        lose_composite: true,
+        fail_get: false,
+    });
+    let comment = client
+        .create_comment_v2(&CommentInput {
+            parent: ParentDto::Page {
+                page_id: "p-home".into(),
+            },
+            discussion_id: None,
+            property_id: None,
+            anchor: None,
+            rich_text: vec![RichText::text("Projection pending")],
+            attachments: Vec::new(),
+            display_name: None,
+        })
+        .expect("comment");
+    let composite = CommentStateInput {
+        read: Some(true),
+        reaction: Some(CommentReactionToggle {
+            emoji: "thumbs_up".into(),
+        }),
+        ..CommentStateInput::default()
+    };
+    assert!(
+        client
+            .update_comment_state_v2(&comment.id, &composite)
+            .is_err()
+    );
+    client
+        .update_comment_state_v2(
+            &comment.id,
+            &CommentStateInput {
+                read: Some(false),
+                ..CommentStateInput::default()
+            },
+        )
+        .expect("newer read update");
+    assert!(
+        client
+            .update_comment_state_v2(&comment.id, &composite)
+            .is_err(),
+        "failed projection refresh must be an error"
+    );
+    assert!(
+        client.pending_mutation_stats().entries >= 1,
+        "the composite intent must stay pending while its projection is stale"
+    );
+    let replay = client
+        .update_comment_state_v2(&comment.id, &composite)
+        .expect("retry refreshes projection without repeating the mutation");
+    assert!(!replay.read);
+    assert_eq!(replay.reactions.len(), 1);
+    let current = client.get_comment_v2(&comment.id).expect("current state");
+    assert!(!current.read);
+    assert_eq!(current.reactions.len(), 1);
+    assert_eq!(client.pending_mutation_stats().entries, 0);
+}
+
+#[test]
+fn replayed_comment_creation_never_returns_historical_projection() {
+    use ion_of_notes::server::{ApiRequest, ApiResponse, Method, RequestTransport};
+
+    struct LoseCreateThenGet {
+        inner: WorkspaceServer,
+        lose_create: bool,
+        fail_get: bool,
+    }
+
+    impl RequestTransport for LoseCreateThenGet {
+        fn handle(&mut self, request: &ApiRequest) -> ApiResponse {
+            let is_comment_get = request.method == Method::Get
+                && request.path.starts_with("/api/v2/comments/")
+                && !request.path.ends_with("/state");
+            if self.fail_get && is_comment_get {
+                self.fail_get = false;
+                return ApiResponse {
+                    status: 503,
+                    body: "simulated refresh outage".into(),
+                    request_id: None,
+                };
+            }
+            let mut response = self.inner.handle(request);
+            if self.lose_create
+                && request.method == Method::Post
+                && request.path == "/api/v2/comments"
+                && (200..300).contains(&response.status)
+            {
+                self.lose_create = false;
+                self.fail_get = true;
+                response.body = response.body.chars().take(24).collect();
+            }
+            response
+        }
+    }
+
+    let mut client = Client::new(LoseCreateThenGet {
+        inner: WorkspaceServer::new(Workspace::seed("historical-create")),
+        lose_create: true,
+        fail_get: false,
+    });
+    let input = CommentInput {
+        parent: ParentDto::Page {
+            page_id: "p-home".into(),
+        },
+        discussion_id: None,
+        property_id: None,
+        anchor: None,
+        rich_text: vec![RichText::text("Historical create")],
+        attachments: Vec::new(),
+        display_name: None,
+    };
+    assert!(client.create_comment_v2(&input).is_err());
+    let comment = client
+        .list_comments_v2(Some("p-home"), None)
+        .expect("comments")
+        .into_iter()
+        .find(|candidate| candidate.rich_text[0].plain_text() == "Historical create")
+        .expect("committed comment");
+    let resolved = client
+        .update_comment_state_v2(
+            &comment.id,
+            &CommentStateInput {
+                resolved: Some(true),
+                ..CommentStateInput::default()
+            },
+        )
+        .expect("resolve after lost response");
+    assert!(resolved.resolved);
+    assert!(
+        client.create_comment_v2(&input).is_err(),
+        "refresh outage must not return the historical unresolved DTO"
+    );
+    let current = client
+        .create_comment_v2(&input)
+        .expect("retry refreshes the current projection");
+    assert_eq!(current.id, comment.id);
+    assert!(current.resolved);
+    assert_eq!(
+        client
+            .list_comments_v2(Some("p-home"), None)
+            .expect("comments")
+            .len(),
+        1
+    );
 }
 
 #[test]

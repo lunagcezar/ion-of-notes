@@ -16,37 +16,12 @@ use crate::cluster::{
 use crate::collab::CollabState;
 use crate::lock::LockExt;
 use crate::model::Workspace;
-use crate::store::{
-    ClusterCrdtChanges, ClusterDocumentStore, CollabStore, SnapshotStore, WorkspaceStore,
-};
+use crate::store::{ClusterCrdtChanges, ClusterDocumentStore, CollabStore, WorkspaceStore};
 
-/// One keyed request while the handler prepares its durable effect.
-pub(super) struct PendingMutation {
-    identity: ClusterMutationIdentity,
-    created_at: u64,
-    response: Option<super::ApiResponse>,
-    resource: Option<CommittedMutationResource>,
-}
-
-impl PendingMutation {
-    fn outcome(
-        &self,
-        workspace_revision: u64,
-        collaboration_revision: u64,
-    ) -> ClusterMutationOutcome {
-        ClusterMutationOutcome {
-            identity: self.identity.clone(),
-            workspace_revision,
-            collaboration_revision,
-            created_at: self.created_at,
-            response: self.response.clone(),
-            resource: self.resource.clone().map(|mut resource| {
-                resource.committed_revision = workspace_revision;
-                resource
-            }),
-        }
-    }
-}
+mod outcomes;
+mod snapshots;
+pub(super) use outcomes::PendingMutation;
+use snapshots::{PersistSelection, persist_workspace, run_persist_job};
 
 /// Persistence state visible to request admission. Once a failed write may
 /// have left memory ahead of storage, mutations stay blocked until a coherent
@@ -565,18 +540,37 @@ impl WorkspaceServer {
         self.persistence.cluster_documents = Some(store);
     }
 
+    /// Retain an in-memory durable-style outcome for a snapshot submission
+    /// when persistence has no transactional store (spec 0762).
+    #[cfg(any(feature = "desktop", feature = "android"))]
+    pub(super) fn remember_memory_snapshot_outcome(
+        &self,
+        identity: &ClusterMutationIdentity,
+        created_at: u64,
+    ) {
+        let key = format!(
+            "{}:{}:{}",
+            self.workspace.settings.id, identity.member_id, identity.id
+        );
+        let outcome = ClusterMutationOutcome {
+            identity: identity.clone(),
+            workspace_revision: self.workspace.version,
+            collaboration_revision: self.collab.version,
+            created_at,
+            response: None,
+            resource: None,
+        };
+        let mut cache = self.runtime.idempotent_responses.lock_or_log();
+        cache.remember_memory_mutation(&key, outcome, std::time::Instant::now());
+    }
+
     pub(super) fn with_cluster_mutation<T>(
         &mut self,
         identity: Option<ClusterMutationIdentity>,
         created_at: u64,
         operation: impl FnOnce(&mut Self) -> T,
     ) -> (T, Option<CommittedMutationResource>) {
-        let mutation = identity.map(|identity| PendingMutation {
-            identity,
-            created_at,
-            response: None,
-            resource: None,
-        });
+        let mutation = identity.map(|identity| PendingMutation::new(identity, created_at));
         let previous =
             std::mem::replace(&mut *self.runtime.cluster_mutation.lock_or_log(), mutation);
         let result = operation(self);
@@ -1249,45 +1243,4 @@ impl WorkspaceServer {
             },
         )
     }
-}
-
-struct PersistSelection<'a> {
-    page_id: Option<&'a str>,
-    block_id: Option<&'a str>,
-    outcome: Option<&'a ClusterMutationOutcome>,
-}
-
-fn run_persist_job(stores: &PersistStores, job: &PersistWrite) -> io::Result<()> {
-    persist_workspace(
-        stores.workspace.as_ref(),
-        stores.collab.as_ref(),
-        stores.snapshot.as_deref(),
-        &job.workspace,
-        &job.collab,
-        PersistSelection {
-            page_id: job.page_id.as_deref(),
-            block_id: job.block_id.as_deref(),
-            outcome: job.outcome.as_ref(),
-        },
-    )
-}
-
-fn persist_workspace(
-    workspace_store: &dyn WorkspaceStore,
-    collab_store: &dyn CollabStore,
-    snapshot: Option<&dyn SnapshotStore>,
-    workspace: &Workspace,
-    collab: &CollabState,
-    selection: PersistSelection<'_>,
-) -> io::Result<()> {
-    if let Some(store) = snapshot {
-        let (page_id, block_id) = if selection.page_id == Some("*") {
-            (None, None)
-        } else {
-            (selection.page_id, selection.block_id)
-        };
-        return store.persist_with_outcome(workspace, collab, page_id, block_id, selection.outcome);
-    }
-    workspace_store.persist(workspace)?;
-    collab_store.persist(collab)
 }

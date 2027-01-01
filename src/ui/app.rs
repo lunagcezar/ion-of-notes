@@ -340,8 +340,7 @@ pub struct IonOfNotesApp {
     pub(super) inline_comment_status: Option<String>,
     /// Composite comment submissions retained across failed/uncertain retries
     /// keyed by workspace/page/input/attachment intent (spec 0759).
-    pub(super) comment_submissions:
-        std::collections::BTreeMap<String, crate::client::CommentSubmission>,
+    pub(super) comment_submissions: super::comment_submissions::CommentSubmissionRegistry,
     pub(super) inline_comment_mention_open: bool,
     /// Preview hook: select this block's text on the first frame.
     pub(super) demo_text_selection: Option<String>,

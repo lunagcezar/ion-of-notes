@@ -1,7 +1,6 @@
 //! Command family: workspace.
 
 use crate::model::Workspace;
-use uuid::Uuid;
 
 use super::super::app::IonOfNotesApp;
 use super::super::commands::Command;
@@ -62,28 +61,46 @@ impl IonOfNotesApp {
             }
             Command::DuplicatePage | Command::DuplicateSidebarPage(_) => {
                 let source = match &command {
-                    Command::DuplicateSidebarPage(id) => id,
-                    _ => &self.current_page,
+                    Command::DuplicateSidebarPage(id) => id.clone(),
+                    _ => self.current_page.clone(),
                 };
-                if let Some(page) = self
+                let eligible = self
                     .workspace
-                    .page(source)
-                    .filter(|page| !page.locked && !page.trashed)
-                    .cloned()
-                {
-                    let mut copy = page;
-                    copy.id = Uuid::new_v4().to_string();
-                    copy.title = format!("{} (copy)", copy.title);
-                    copy.favorite = false;
-                    let new_id = copy.id.clone();
-                    for (i, block) in copy.blocks.iter_mut().enumerate() {
-                        block.id = format!("{new_id}-dup-{i}-{}", Uuid::new_v4());
+                    .page(&source)
+                    .is_some_and(|page| !page.locked && !page.trashed);
+                if !eligible {
+                    return had_undo_redo;
+                }
+                if self.remote.worker.is_some() {
+                    if !self.dispatch_duplicate_page(source) {
+                        self.page_status = Some("The page duplication could not be queued.".into());
                     }
-                    for row in &mut copy.rows {
-                        row.id = Uuid::new_v4().to_string();
+                    return had_undo_redo;
+                }
+                match self.session.client_mut().duplicate_page_v2(&source) {
+                    Ok(copy) => {
+                        let id = copy.id.clone();
+                        match self.session.client_mut().workspace_v2() {
+                            Ok(confirmed) => {
+                                let merged = crate::model::reconcile_workspace_confirmation(
+                                    &self.last_committed,
+                                    &self.workspace,
+                                    &confirmed,
+                                );
+                                self.last_committed = confirmed;
+                                self.workspace = merged;
+                                self.comments.borrow_mut().invalidate();
+                                *self.sidebar_rows.borrow_mut() = Default::default();
+                            }
+                            Err(_) => {
+                                let _ = self.workspace.add_page(copy.clone());
+                                let _ = self.last_committed.add_page(copy);
+                                self.apply_confirmed_local_revision();
+                            }
+                        }
+                        self.open_in_tab(id);
                     }
-                    self.workspace.pages.push(copy);
-                    self.open_in_tab(new_id);
+                    Err(error) => self.page_status = Some(error.to_string()),
                 }
             }
             Command::Reload => self.pending_reload = true,

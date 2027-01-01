@@ -66,6 +66,8 @@ pub struct CrdtUpdateOutcome {
     pub generation: u64,
     pub reset_required: bool,
     pub workspace_revision: u64,
+    pub base_revision_digest: String,
+    pub workspace_revision_digest: String,
 }
 
 const CRDT_META_ROOT: &str = "ion_meta";

@@ -856,3 +856,12 @@ fn page_cover_patch_survives_restart_and_legacy_references_still_decode() {
     drop(store);
     common::remove(&path);
 }
+
+#[test]
+fn sqlite_obeys_transactional_snapshot_outcome_contract() {
+    let path = common::temp_path("sqlite-transactional-contract", "sqlite3");
+    let store = SqliteStore::open(&path).unwrap();
+    common::transactional::assert_snapshot_outcome_contract(&store);
+    drop(store);
+    common::remove(&path);
+}

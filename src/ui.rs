@@ -21,6 +21,7 @@ mod block_ops;
 mod block_selection;
 mod calendar;
 mod commands;
+mod comment_submissions;
 mod comments;
 mod composer;
 mod constants;
@@ -88,6 +89,9 @@ pub use block_selection::{
 };
 pub use calendar::calendar_days;
 pub use commands::{PeekMode, frame_may_mutate};
+pub use comment_submissions::{
+    CommentSubmissionRegistry, CommentSubmissionRegistryStats, is_permanent_comment_error,
+};
 pub use comments::{
     CommentCache, CommentMark, InlineCommentView, InlineThreadView, PageCommentProjection,
     ReactionSummary, build_page_comments, comment_counts, comment_marks_by_block,

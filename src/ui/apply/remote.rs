@@ -125,6 +125,14 @@ impl IonOfNotesApp {
         })
     }
 
+    /// Enqueue an incremental page duplicate command (spec 0767).
+    pub(crate) fn dispatch_duplicate_page(&mut self, source_id: String) -> bool {
+        let Some(worker) = self.remote.worker.as_ref() else {
+            return false;
+        };
+        worker.send(RemoteCommand::DuplicatePage { source_id })
+    }
+
     /// Enqueue a page creation for a sidebar shortcut without navigating.
     pub(crate) fn dispatch_create_sidebar_page(&mut self, draft: PageDraft) -> bool {
         let Some(worker) = self.remote.worker.as_ref() else {
@@ -278,19 +286,32 @@ impl IonOfNotesApp {
             RemoteResult::SavePage {
                 page_id,
                 result,
-                workspace_revision,
+                workspace,
             } => {
                 self.remote.saves_in_flight = self.remote.saves_in_flight.saturating_sub(1);
                 match *result {
-                    Ok(saved) => {
-                        if let Some(committed) = self.last_committed.page_mut(&page_id) {
-                            *committed = saved;
+                    Ok(saved) => match workspace {
+                        Some(confirmed) => {
+                            let confirmed = *confirmed;
+                            if let Some(committed) = self.last_committed.page_mut(&page_id) {
+                                *committed = saved;
+                            }
+                            let base = self.last_committed.clone();
+                            let local = self.workspace.clone();
+                            let merged = crate::model::reconcile_workspace_confirmation(
+                                &base, &local, &confirmed,
+                            );
+                            self.last_committed = confirmed;
+                            self.workspace = merged;
+                            self.comments.borrow_mut().invalidate();
+                            *self.sidebar_rows.borrow_mut() = Default::default();
                         }
-                        if let Some(revision) = workspace_revision {
-                            self.workspace.version = revision;
-                            self.last_committed.version = revision;
+                        None => {
+                            self.report_save_error(
+                                &"could not confirm the workspace revision after saving the page",
+                            );
                         }
-                    }
+                    },
                     Err(error) => self.report_save_error(&error),
                 }
                 if !self.remote_commit_busy() {
@@ -300,7 +321,11 @@ impl IonOfNotesApp {
             RemoteResult::ReplaceWorkspace { result } => {
                 self.remote.replace_in_flight = false;
                 match *result {
-                    Ok(saved) => self.last_committed = saved,
+                    Ok(saved) => {
+                        self.workspace.version = saved.version;
+                        self.workspace.revision_digest = saved.revision_digest.clone();
+                        self.last_committed = saved;
+                    }
                     Err(error) => self.report_save_error(&error),
                 }
                 self.finish_remote_commit(now);
@@ -310,6 +335,29 @@ impl IonOfNotesApp {
                 (Ok(page), None) => self.finish_created_sidebar_shortcut(*page),
                 (Err(error), Some(open)) => self.page_creation_failed(open, error),
                 (Err(error), None) => self.page_status = Some(error),
+            },
+            RemoteResult::DuplicatePage { result, workspace } => match result {
+                Ok(copy) => {
+                    let copy = *copy;
+                    let id = copy.id.clone();
+                    if let Some(confirmed) = workspace {
+                        let confirmed = *confirmed;
+                        let merged = crate::model::reconcile_workspace_confirmation(
+                            &self.last_committed,
+                            &self.workspace,
+                            &confirmed,
+                        );
+                        self.last_committed = confirmed;
+                        self.workspace = merged;
+                    } else {
+                        let _ = self.workspace.add_page(copy.clone());
+                        let _ = self.last_committed.add_page(copy);
+                    }
+                    self.comments.borrow_mut().invalidate();
+                    *self.sidebar_rows.borrow_mut() = Default::default();
+                    self.open_in_tab(id);
+                }
+                Err(error) => self.page_status = Some(error),
             },
             RemoteResult::Members(result) => self.finish_members(result),
             RemoteResult::PageShares { page_id, result } => {
@@ -386,9 +434,14 @@ impl IonOfNotesApp {
                 let structural = block_id.is_empty();
                 match result {
                     Ok(outcome) => {
-                        if outcome.workspace_revision > 0 {
+                        if outcome.workspace_revision > 0
+                            && self.last_committed.revision_digest == outcome.base_revision_digest
+                        {
                             self.workspace.version = outcome.workspace_revision;
+                            self.workspace.revision_digest =
+                                outcome.workspace_revision_digest.clone();
                             self.last_committed.version = outcome.workspace_revision;
+                            self.last_committed.revision_digest = outcome.workspace_revision_digest;
                         }
                         if structural {
                             self.remote.crdt_commit_in_flight = false;

@@ -114,7 +114,7 @@ error strings:
 Rust's standard library is used directly in several places:
 
 - Background persistence worker in
-  [`src/server/persistence.rs`](../src/server/persistence.rs) using
+  [`src/server/persistence/mod.rs`](../src/server/persistence/mod.rs) using
   `std::sync::mpsc` and a bounded queue.
 - Remote desktop worker in
   [`src/ui/remote_worker.rs`](../src/ui/remote_worker.rs) running blocking
@@ -221,7 +221,7 @@ uses one transaction. Legacy collaboration JSON with embedded versions loads
 unchanged and migrates into rows on the next persist.
 
 **Ordered background persistence.** The JSON desktop writer runs on a bounded
-background worker ([`src/server/persistence.rs`](../src/server/persistence.rs)).
+background worker ([`src/server/persistence/mod.rs`](../src/server/persistence/mod.rs)).
 It accepts page/block writes and full snapshots in order, exposes a
 durability barrier, returns `DurableRevision` values when acknowledged, and
 reloads the durable snapshot after a failed write so in-memory state does not
@@ -251,7 +251,7 @@ unexported temporary edits requires an explicit discard.
 - [`src/store.rs`](../src/store.rs) — ports and JSON adapters.
 - [`src/store/sqlite.rs`](../src/store/sqlite.rs) — normalized schema and
   incremental versions.
-- [`src/server/persistence.rs`](../src/server/persistence.rs) — worker,
+- [`src/server/persistence/mod.rs`](../src/server/persistence/mod.rs) — worker,
   barriers, recovery and failure accounting.
 - [`tests/persistence.rs`](../tests/persistence.rs) — order under
   backpressure, durability acknowledgments, reload after failure, interrupted
@@ -379,7 +379,7 @@ clients.
   WebSocket messages.
 - [`src/server/routes/policy.rs`](../src/server/routes/policy.rs) — one
   declarative policy table for capability, limits and route flags.
-- [`src/server/persistence.rs`](../src/server/persistence.rs) and
+- [`src/server/persistence/mod.rs`](../src/server/persistence/mod.rs) and
   [`src/server/authorization.rs`](../src/server/authorization.rs).
 - [`src/remote/mod.rs`](../src/remote/mod.rs),
   [`src/remote/realtime.rs`](../src/remote/realtime.rs) and
@@ -720,7 +720,7 @@ threads and bounded queues:
 
 | Worker | Code | What runs there | UI handoff |
 | --- | --- | --- | --- |
-| Local persistence | `server/persistence.rs` | JSON/SQLite write jobs, full snapshots, flushes | `LocalSave` polls barrier results; catalog publication follows confirmation |
+| Local persistence | `server/persistence/mod.rs` | JSON/SQLite write jobs, full snapshots, flushes | `LocalSave` polls barrier results; catalog publication follows confirmation |
 | Remote REST/CRDT | `ui/remote_worker.rs` + `ui/apply/remote.rs` | blocking ureq CRUD, CRDT sync/update, comments, people | command queue + result channel polled each frame |
 | Remote WebSocket | `remote/realtime.rs` | tokio current-thread runtime, reconnect, `?since=`, awareness flush | broadcast channel to UI |
 | Import parser | `ui/imports.rs` | file/zip/PDF/DOCX/EPUB parsing | result channel + workspace operation |
@@ -877,7 +877,7 @@ documented replacement order.
 
 - [`src/cluster/postgres/`](../src/cluster/postgres/mod.rs),
   [`src/store/postgres/`](../src/store/postgres/mod.rs),
-  [`src/server/persistence.rs`](../src/server/persistence.rs),
+  [`src/server/persistence/mod.rs`](../src/server/persistence/mod.rs),
   [`src/server/cluster.rs`](../src/server/cluster.rs).
 - [`tests/multi_node_postgres/`](../tests/multi_node_postgres/main.rs) — stale
   writer, torn snapshot, worker generation, deadline, concurrent init,
@@ -1165,7 +1165,7 @@ titles and exact final stored/projected CRDT text. Compare `BenchmarkStore`,
   `persist_cluster_documents_fenced_scoped_revisions`),
   [`src/store/postgres/snapshots.rs`](../src/store/postgres/snapshots.rs),
   [`src/store/postgres/cluster_documents.rs`](../src/store/postgres/cluster_documents.rs)
-  and [`src/server/persistence.rs`](../src/server/persistence.rs).
+  and [`src/server/persistence/mod.rs`](../src/server/persistence/mod.rs).
 - [`src/cluster/postgres/database_time.rs`](../src/cluster/postgres/database_time.rs),
   [`leases.rs`](../src/cluster/postgres/leases.rs),
   [`workers.rs`](../src/cluster/postgres/workers.rs) and
@@ -1707,7 +1707,7 @@ same transaction. JSON files use temp-file + rename per document, so a single
 document is atomic but two documents are not; that is why JSON is limited to
 local single-process use and why the complete workspace bundle includes both
 SQLite and uploads. Read `src/store/sqlite.rs::persist_snapshots` and
-`src/server/persistence.rs` with the failure tests in `tests/persistence.rs`.
+`src/server/persistence/mod.rs` with the failure tests in `tests/persistence.rs`.
 
 #### 14. Why can copying an open SQLite file be insufficient?
 
@@ -1869,7 +1869,7 @@ concurrency, distributed systems and production concerns.
 | --- | --- | --- | --- |
 | 1–2 | Rust ownership, borrowing, traits, errors | Scratch copy-on-write page/block type, generic client, custom error enum and tests | `crates/ion-model/src/page.rs`, `block.rs`, `src/client/mod.rs`, `src/auth.rs` |
 | 3–4 | Hexagonal architecture, client/server flow and UI boundaries | Trace one edit end-to-end on paper; add an in-memory store adapter in a scratch branch and explain which layers changed; build a custom egui widget with keyboard focus, accessibility and a headless test | `src/app.rs`, `src/server.rs`, `src/store.rs`, `src/ui/app.rs`, `src/ui/widgets/`, `tests/visual_matrix.rs` |
-| 5–6 | Tokio, WebSocket and concurrency | Echo/broadcast WebSocket server with reconnect and cursor; measure a blocked lock vs a channel handoff; prove a paused persistence worker keeps a frame responsive | `src/server/web/websocket.rs`, `src/server/web/mod.rs`, `src/server/persistence.rs`, `src/remote/realtime.rs`, `src/ui/remote_worker.rs`, `tests/persistence.rs` |
+| 5–6 | Tokio, WebSocket and concurrency | Echo/broadcast WebSocket server with reconnect and cursor; measure a blocked lock vs a channel handoff; prove a paused persistence worker keeps a frame responsive | `src/server/web/websocket.rs`, `src/server/web/mod.rs`, `src/server/persistence/mod.rs`, `src/remote/realtime.rs`, `src/ui/remote_worker.rs`, `tests/persistence.rs` |
 | 7–8 | CRDTs, Yrs, anchors and eventual consistency | Counter or text convergence exercise; trace state vector vs event cursor vs checkpoint generation; extend text/anchor tests with Unicode combining marks or emoji | `src/server/crdt.rs`, `src/ui/crdt.rs`, `crates/ion-model/src/text_edit.rs`, `tests/crdt.rs`, `tests/ui_crdt.rs`, `tests/comments.rs`, `spec/spec-042-*`, `spec/spec-563-*` |
 | 9–10 | PostgreSQL, transactions, locks and coordination | Two-process lease/fencing experiment; inspect row locks and bounded cleanup; run opt-in cluster tests if Docker/PostgreSQL is available | `src/store/postgres/`, `src/cluster/postgres/`, `tests/multi_node_postgres/`, sections 16–21 |
 | 11–12 | Performance, observability, security and release engineering | Reproduce a benchmark scenario and write a protocol-compliant report; audit a webhook URL against SSRF; exercise Argon2id and E2EE vault errors; write a one-resource API compatibility matrix and trace a release workflow job | `docs/engineering/benchmarking.md`, `docs/engineering/performance-roadmap.md`, `docs/security/security-hardening.md`, `src/webhooks.rs`, `crates/ion-e2ee/src/crypto.rs`, `docs/api-contract.md`, `.github/workflows/release.yml`, `docs/operations/deployment.md` |

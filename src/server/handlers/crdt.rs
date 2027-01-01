@@ -91,6 +91,8 @@ impl WorkspaceServer {
                         generation: outcome.generation,
                         reset_required: outcome.reset_required,
                         workspace_revision: outcome.workspace_revision,
+                        base_revision_digest: outcome.base_revision_digest.clone(),
+                        workspace_revision_digest: outcome.workspace_revision_digest.clone(),
                     }),
                 )),
                 Err(message) => fail(v2_error(

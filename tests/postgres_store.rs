@@ -219,3 +219,19 @@ fn postgres_roundtrip_when_configured() {
         )
         .expect("truncate");
 }
+
+#[test]
+fn postgres_obeys_transactional_snapshot_outcome_contract_when_configured() {
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    let store = PostgresStore::open(&url).expect("open");
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
+    client
+        .batch_execute(
+            "TRUNCATE workspace_meta, workspace_pages, workspace_blocks, collab, collab_versions, accounts, sessions, cluster_publications, cluster_mutations, cluster_crdt_documents, cluster_workspace_leases, cluster_worker_leases, cluster_event_sequences, cluster_events, cluster_event_publications, cluster_content_objects",
+        )
+        .expect("truncate");
+    drop(client);
+    common::transactional::assert_snapshot_outcome_contract(&store);
+}

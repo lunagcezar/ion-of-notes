@@ -1945,3 +1945,220 @@ fn snapshot_submission_validates_coherence_and_operation_identity() {
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     assert_eq!(client.workspace().unwrap().name, "Applied once");
 }
+
+#[test]
+fn workspace_replacement_requires_matching_content_revision() {
+    use ion_of_notes::model::Page;
+    use ion_of_notes::server::{API_VERSION, ApiResponse, Envelope};
+
+    fn data<T: serde::de::DeserializeOwned>(response: ApiResponse) -> T {
+        let envelope: Envelope<T> = serde_json::from_str(&response.body).unwrap();
+        envelope.data.unwrap()
+    }
+    fn v2(method: Method, path: &str, body: Option<String>) -> ApiRequest {
+        ApiRequest::new(method, path, body)
+            .with_header("ion-of-notes-version", API_VERSION)
+            .with_header("authorization", "Bearer owner-token")
+    }
+
+    let initial = Workspace::seed("content-revision");
+    let mut server = WorkspaceServer::new(initial.clone());
+    let initial: Workspace = data(server.handle(&v2(Method::Get, "/api/v2/workspace", None)));
+    let mut local_page: Page = initial.page("p-home").unwrap().clone();
+    local_page.title = "Local edit".into();
+    assert_eq!(
+        server
+            .handle(&v2(
+                Method::Patch,
+                "/api/pages/p-home",
+                Some(serde_json::to_string(&local_page).unwrap()),
+            ))
+            .status,
+        200
+    );
+    let mut peer_page: Page = initial.page("p-start").unwrap().clone();
+    peer_page.title = "Peer edit".into();
+    assert_eq!(
+        server
+            .handle(&v2(
+                Method::Patch,
+                "/api/pages/p-start",
+                Some(serde_json::to_string(&peer_page).unwrap()),
+            ))
+            .status,
+        200
+    );
+
+    let mut stale = initial.clone();
+    stale.page_mut("p-home").unwrap().title = "Local edit".into();
+    stale.version = server.workspace.version;
+    assert!(
+        stale.revision_digest.is_empty(),
+        "the stale copy was loaded before the server writes"
+    );
+    let rejected = server.handle(&v2(
+        Method::Put,
+        "/api/v2/workspace",
+        Some(serde_json::to_string(&stale).unwrap()),
+    ));
+    assert_eq!(rejected.status, 400, "{}", rejected.body);
+    assert_eq!(server.workspace.page("p-start").unwrap().title, "Peer edit");
+    assert_eq!(server.workspace.page("p-home").unwrap().title, "Local edit");
+
+    let mut current: Workspace = data(server.handle(&v2(Method::Get, "/api/v2/workspace", None)));
+    current.name = "Accepted merge base".into();
+    let accepted = server.handle(&v2(
+        Method::Put,
+        "/api/v2/workspace",
+        Some(serde_json::to_string(&current).unwrap()),
+    ));
+    assert_eq!(accepted.status, 200, "{}", accepted.body);
+    let accepted: Workspace = data(accepted);
+    assert_eq!(accepted.name, "Accepted merge base");
+    assert_eq!(accepted.page("p-start").unwrap().title, "Peer edit");
+    assert_eq!(accepted.page("p-home").unwrap().title, "Local edit");
+    assert_eq!(accepted.version, current.version + 1);
+}
+
+#[test]
+fn confirmation_reconciliation_preserves_peer_and_local_changes() {
+    use ion_of_notes::model::{Page, reconcile_workspace_confirmation};
+
+    let mut base = Workspace::seed("reconcile");
+    base.bump_version();
+    let mut local = base.clone();
+    local.page_mut("p-home").unwrap().title = "Local pending".into();
+    let mut confirmed = base.clone();
+    confirmed.page_mut("p-start").unwrap().title = "Peer persisted".into();
+    confirmed.bump_version();
+    let merged = reconcile_workspace_confirmation(&base, &local, &confirmed);
+    assert_eq!(merged.version, confirmed.version);
+    assert_eq!(merged.revision_digest, confirmed.revision_digest);
+    assert_eq!(merged.page("p-start").unwrap().title, "Peer persisted");
+    assert_eq!(merged.page("p-home").unwrap().title, "Local pending");
+    let mut added = local.clone();
+    added
+        .add_page(Page::new("local-new", "Local new page", ""))
+        .unwrap();
+    let merged_added = reconcile_workspace_confirmation(&base, &added, &confirmed);
+    assert!(merged_added.page("local-new").is_some());
+    assert_eq!(
+        merged_added.page("p-start").unwrap().title,
+        "Peer persisted"
+    );
+}
+
+#[cfg(feature = "desktop")]
+#[test]
+fn snapshot_submission_persists_effect_and_outcome_atomically() {
+    use ion_of_notes::app::{DesktopApi, desktop_session::DesktopSession};
+    use ion_of_notes::server::WorkspaceSnapshotSubmission;
+
+    for (case, trigger) in [
+        (
+            "snapshot-write-failure",
+            "CREATE TRIGGER fail_snapshot BEFORE UPDATE ON workspace_meta
+             BEGIN SELECT RAISE(ABORT, 'snapshot write failed'); END;",
+        ),
+        (
+            "snapshot-outcome-failure",
+            "CREATE TRIGGER fail_snapshot_outcome BEFORE INSERT ON cluster_mutations
+             BEGIN SELECT RAISE(ABORT, 'outcome failed'); END;",
+        ),
+    ] {
+        let dir = common::temp_dir(case);
+        let db = dir.join("shared.sqlite");
+        let initial = Workspace::seed(case);
+        let collab = CollabState::new();
+        SqliteStore::open(&db)
+            .expect("seed store")
+            .persist_snapshots(&initial, &collab)
+            .expect("seed snapshot");
+        let open = || {
+            let store = SqliteStore::open(&db).expect("store");
+            let workspace = store.load_workspace().unwrap().unwrap();
+            let collab = store.load_collab().unwrap().unwrap();
+            let mut server =
+                WorkspaceServer::with_stores(workspace, collab, store.clone(), store.clone());
+            server.use_snapshot_store(store);
+            server.enable_async_persistence();
+            server
+        };
+        let mut workspace = initial.clone();
+        workspace.name = "Atomic changed".into();
+        let submission = WorkspaceSnapshotSubmission {
+            workspace_id: workspace.settings.id.clone(),
+            expected_revision: workspace.version,
+            operation_id: format!("{case}-operation"),
+            workspace,
+        };
+        let admin = rusqlite::Connection::open(&db).expect("admin sqlite");
+        admin.execute_batch(trigger).expect("install failure");
+        let mut client = Client::new(DesktopApi::Local(Box::new(open())));
+        let accepted =
+            DesktopSession::submit_workspace_snapshot_submission(&mut client, submission.clone())
+                .expect("accepted into async writer");
+        assert_eq!(accepted.version, 1);
+        let DesktopApi::Local(server) = client.api_mut() else {
+            unreachable!()
+        };
+        assert!(
+            server.flush_persistence().is_err(),
+            "injected failure must be observable"
+        );
+        drop(client);
+
+        let persisted = SqliteStore::open(&db)
+            .expect("reopen")
+            .load_workspace()
+            .expect("load")
+            .expect("workspace");
+        assert_eq!(
+            persisted.name, case,
+            "failed snapshot transaction must not persist the effect"
+        );
+        admin
+            .execute_batch(
+                "DROP TRIGGER IF EXISTS fail_snapshot;
+                 DROP TRIGGER IF EXISTS fail_snapshot_outcome;",
+            )
+            .expect("drop failure trigger");
+
+        let mut client = Client::new(DesktopApi::Local(Box::new(open())));
+        let accepted =
+            DesktopSession::submit_workspace_snapshot_submission(&mut client, submission)
+                .expect("retry after failure clears");
+        assert_eq!(accepted.name, "Atomic changed");
+        let DesktopApi::Local(server) = client.api_mut() else {
+            unreachable!()
+        };
+        server.flush_persistence().expect("flush retry");
+        drop(client);
+        let persisted = SqliteStore::open(&db)
+            .expect("reopen")
+            .load_workspace()
+            .expect("load")
+            .expect("workspace");
+        assert_eq!(persisted.name, "Atomic changed");
+        assert_eq!(persisted.version, 1);
+
+        let mut replay = Client::new(DesktopApi::Local(Box::new(open())));
+        let replay_result = DesktopSession::submit_workspace_snapshot_submission(
+            &mut replay,
+            WorkspaceSnapshotSubmission {
+                workspace_id: initial.settings.id.clone(),
+                expected_revision: 0,
+                operation_id: format!("{case}-operation"),
+                workspace: {
+                    let mut value = initial.clone();
+                    value.name = "Atomic changed".into();
+                    value
+                },
+            },
+        )
+        .expect("durable outcome replays after restart");
+        assert_eq!(replay_result.version, 1);
+        assert_eq!(replay_result.name, "Atomic changed");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

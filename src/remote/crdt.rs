@@ -75,6 +75,8 @@ impl CollabTransport for RemoteRest {
             generation: output.generation,
             reset_required: output.reset_required,
             workspace_revision: output.workspace_revision,
+            base_revision_digest: output.base_revision_digest,
+            workspace_revision_digest: output.workspace_revision_digest,
         })
     }
 

@@ -4,8 +4,8 @@ use super::super::authorization::ResourceAccess;
 use super::super::error::{HandlerError, HandlerResult, body, ok};
 use super::super::response::{json, query_value};
 use super::super::usecases::{
-    self, UseCaseError, create_page, delete_page, get_page, invite_member, issue_invite,
-    replace_workspace, set_share,
+    self, UseCaseError, create_page, delete_page, duplicate_page, get_page, invite_member,
+    issue_invite, reorder_pages, replace_workspace, restore_page, set_share, trash_page,
 };
 use super::super::{ApiRequest, ApiResponse, Connection, Envelope, Method, WorkspaceServer};
 use super::encrypted_pages::write_encrypted_page;
@@ -210,11 +210,14 @@ impl WorkspaceServer {
                     }
                 }
                 let previous = self.workspace.settings.content_mode;
+                let previous_version = self.workspace.version;
+                let previous_digest = self.workspace.revision_digest.clone();
                 self.workspace.settings.content_mode = input.mode;
-                self.workspace.version = self.workspace.version.wrapping_add(1);
+                self.workspace.bump_version();
                 if let Err(error) = self.write(crate::collab::ChangeOp::Update, "__e2ee_mode__") {
                     self.workspace.settings.content_mode = previous;
-                    self.workspace.version = self.workspace.version.wrapping_sub(1);
+                    self.workspace.version = previous_version;
+                    self.workspace.revision_digest = previous_digest;
                     return Err(HandlerError::internal(error.to_string()));
                 }
                 ok(json(
@@ -411,6 +414,62 @@ impl WorkspaceServer {
                         })),
                     )),
                     Err(error) => Err(use_case_error(error)),
+                }
+            }
+            (Method::Post, "/api/v2/pages/reorder") => {
+                #[derive(serde::Deserialize)]
+                struct ReorderPagesInput {
+                    ids: Vec<String>,
+                }
+                let input: ReorderPagesInput = body(request)?;
+                match reorder_pages(self, input.ids) {
+                    Ok(ids) => ok(json(200, Envelope::ok(ids))),
+                    Err(error) => Err(use_case_error(error)),
+                }
+            }
+            (Method::Post, _)
+                if path.starts_with("/api/v2/pages/")
+                    && (path.ends_with("/duplicate")
+                        || path.ends_with("/trash")
+                        || path.ends_with("/restore")) =>
+            {
+                let action = if path.ends_with("/duplicate") {
+                    "duplicate"
+                } else if path.ends_with("/trash") {
+                    "trash"
+                } else {
+                    "restore"
+                };
+                let suffix = format!("/{action}");
+                let Some(id) = path
+                    .strip_prefix("/api/v2/pages/")
+                    .and_then(|rest| rest.strip_suffix(&suffix))
+                else {
+                    return Ok(None);
+                };
+                if id.is_empty() || id.contains('/') {
+                    return Ok(None);
+                }
+                if !self.can_access_resource(connection, Some(id), ResourceAccess::Write) {
+                    return Err(HandlerError::restricted(
+                        "write access to this page is not allowed",
+                        id,
+                        "write",
+                    ));
+                }
+                match action {
+                    "duplicate" => match duplicate_page(self, id) {
+                        Ok(page) => ok(json(201, Envelope::ok(page))),
+                        Err(error) => Err(use_case_error(error)),
+                    },
+                    "trash" => match trash_page(self, id) {
+                        Ok(ids) => ok(json(200, Envelope::ok(ids))),
+                        Err(error) => Err(use_case_error(error)),
+                    },
+                    _ => match restore_page(self, id) {
+                        Ok(ids) => ok(json(200, Envelope::ok(ids))),
+                        Err(error) => Err(use_case_error(error)),
+                    },
                 }
             }
             (Method::Post, _) if path.starts_with("/api/v2/pages/") && path.ends_with("/move") => {

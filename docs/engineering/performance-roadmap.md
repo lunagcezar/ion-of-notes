@@ -1027,3 +1027,44 @@ in milliseconds.
 The timed adapter is in-process. The test is opt-in so the default suite
 can skip the repeated MLS catalog setup. These observations cover the
 10-group debug fixture.
+
+## R29 revision, receipt and remote-edit traffic measurements (spec 0772)
+
+Opt-in harness:
+
+```sh
+ION_OF_NOTES_PERF=1 ION_OF_NOTES_REVISION_PERF_SCENARIOS=100,1000 \
+  cargo test --no-default-features --test revision_perf -- --nocapture
+```
+
+Local debug run on 2027-01-01 recorded:
+
+| Workload | Result |
+| --- | --- |
+| 100-page snapshot digest | p50 3.13 ms, p95 3.81 ms |
+| 100-page fingerprint | p50 0.80 ms, p95 1.09 ms |
+| 1,000-page snapshot digest | p50 28.87 ms, p95 29.69 ms |
+| 1,000-page fingerprint | p50 7.33 ms, p95 7.65 ms |
+| Receipts 10 / 100 / 1,000 | 0.30 / 2.86 / 23.81 ms |
+| Remote workspace traffic 10 KiB / 1 MiB / 10 MiB | 17,346 / 996,042 / 9,926,202-byte workspaces; page PATCH response 1,007 bytes, revision metadata 45 bytes |
+
+The 10,000-page snapshot scenario remains available through the same
+`ION_OF_NOTES_REVISION_PERF_SCENARIOS` variable and was not rerun in this
+session. The remote-edit traffic table records the structural cost of the
+current extra full-workspace confirmation fetch; moving revision metadata into
+the mutation response remains the recommended follow-up.
+
+## Release E2EE, AccessKit and MLS benchmark harness (spec 0773)
+
+```sh
+ION_OF_NOTES_RELEASE_PERF=1 cargo test --release --features desktop --test release_perf -- --nocapture
+```
+
+The harness supports configurable conflict blocks (`100/1000/5000`),
+encrypted catalog pages (`50/200/500`), MLS groups (`50/200/1000`) and
+AccessKit frame projection. A reduced release-profile smoke run on 2027-01-01
+(`ION_OF_NOTES_RELEASE_PERF_BLOCKS=100`,
+`ION_OF_NOTES_RELEASE_PERF_GROUPS=10`) measured 100-block conflict comparison
+<0.01 ms, encrypted catalog 50/200/500 pages 0.29/1.13/2.34 ms encrypt and
+0.41/1.64/2.57 ms decrypt, and 10 MLS groups 0.70 ms. Full default sizes and
+the desktop AccessKit release run remain opt-in/unrun in this environment.

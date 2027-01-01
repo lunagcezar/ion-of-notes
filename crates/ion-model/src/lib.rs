@@ -45,7 +45,7 @@ pub use database::{
     TableRow,
 };
 pub use decimal::Decimal;
-pub use diff::{PageDiff, WorkspaceChanges};
+pub use diff::{PageDiff, WorkspaceChanges, reconcile_workspace_confirmation};
 pub use dto::{
     AttachmentInput, BlockChildrenRequest, BlockDto, BlockInput, CommentAnchor,
     CommentDisplayNameDto, CommentDto, CommentInput, CommentRange, CommentReactionToggle,

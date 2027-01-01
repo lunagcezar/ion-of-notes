@@ -317,7 +317,10 @@ src/
     limits.rs   plan/request budgets, size checks, block-limit policy
     pagination.rs   v2 list envelope, opaque cursors, page_size validation
     people.rs
-    persistence.rs   persistence adapters, durable revisions and background writer
+    persistence/
+      mod.rs   persistence adapters, admission, durable revisions and background writer
+      outcomes.rs   pending durable mutation outcomes attached to writes
+      snapshots.rs   transactional snapshot and outcome persistence helpers
     rate_limit.rs   in-process per-connection and workspace rate limiter
     realtime.rs   change-feed hub, protocol messages and presence (spec-040)
     response.rs   Envelope/json/error helpers
@@ -445,6 +448,7 @@ src/
     block_selection.rs   select-all and formatting toggles
     calendar.rs   calendar ordering helpers
     commands.rs   Command enum and pure builders
+    comment_submissions.rs   bounded session-scoped desktop comment submission registry
     comments.rs   cached comment projection
     composer.rs   keyboard submit behavior for desktop composers
     constants.rs   layout metrics and design tokens

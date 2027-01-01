@@ -29,11 +29,19 @@ fn validate_editor_snapshot(current: &Workspace, next: &Workspace) -> Result<(),
 /// workspace. Switching to a different workspace id remains an explicit
 /// catalog transition rather than an ordinary snapshot replacement.
 fn validate_source_revision(current: &Workspace, next: &Workspace) -> Result<(), String> {
-    if current.settings.id == next.settings.id && next.version != current.version {
-        return Err(format!(
-            "stale workspace snapshot: expected revision {} but server is at {}",
-            next.version, current.version
-        ));
+    if current.settings.id == next.settings.id {
+        if next.version != current.version {
+            return Err(format!(
+                "stale workspace snapshot: expected revision {} but server is at {}",
+                next.version, current.version
+            ));
+        }
+        if next.revision_digest != current.revision_digest {
+            return Err(format!(
+                "stale workspace snapshot: content digest does not match revision {}",
+                current.version
+            ));
+        }
     }
     Ok(())
 }
@@ -92,7 +100,6 @@ impl WorkspaceServer {
         submission: WorkspaceSnapshotSubmission,
     ) -> std::io::Result<Workspace> {
         use crate::cluster::ClusterMutationIdentity;
-        use crate::server::{ApiResponse, Envelope};
 
         self.ensure_persistence_write_admitted()?;
         let operation_id = submission.operation_id.trim();
@@ -123,6 +130,7 @@ impl WorkspaceServer {
         let payload = serde_json::to_vec(&(
             &submission.workspace_id,
             submission.expected_revision,
+            &submission.workspace.revision_digest,
             &submission.workspace,
         ))
         .map_err(std::io::Error::other)?;
@@ -135,8 +143,11 @@ impl WorkspaceServer {
                 &payload,
             ),
         };
-        if let Some(stored) = self.load_idempotent_response(&identity)? {
-            if stored.fingerprint != identity.fingerprint {
+        let stored = self
+            .load_committed_mutation(&identity, "workspace-snapshot")
+            .map_err(|response| std::io::Error::other(response.body))?;
+        if let Some(stored) = stored {
+            if stored.identity.fingerprint != identity.fingerprint {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
                     "workspace snapshot operation id was reused with different content",
@@ -153,36 +164,40 @@ impl WorkspaceServer {
                 ),
             ));
         }
+        if submission.workspace.revision_digest != self.workspace.revision_digest {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "stale workspace snapshot: content digest does not match revision {}",
+                    self.workspace.version
+                ),
+            ));
+        }
         let mut workspace = submission.workspace;
         validate_editor_snapshot(&self.workspace, &workspace).map_err(std::io::Error::other)?;
         workspace.version = self.workspace.version;
-        let collab_before = self.collab.clone();
-        let before = install_workspace(self, workspace);
-        if let Err(error) = self.commit_with_persistence(
-            ChangeOp::Replace,
-            "__workspace__",
-            Self::try_queue_snapshot,
-            crate::cluster::ClusterWriteScope::Full,
-        ) {
-            self.workspace = before;
-            self.collab = collab_before;
-            return Err(error);
+        let created_at = crate::server::unix_seconds();
+        let (result, _) =
+            self.with_cluster_mutation(Some(identity.clone()), created_at, |server| {
+                let collab_before = server.collab.clone();
+                let before = install_workspace(server, workspace);
+                if let Err(error) = server.commit_with_persistence(
+                    ChangeOp::Replace,
+                    "__workspace__",
+                    Self::try_queue_snapshot,
+                    crate::cluster::ClusterWriteScope::Full,
+                ) {
+                    server.workspace = before;
+                    server.collab = collab_before;
+                    return Err(error);
+                }
+                Ok(())
+            });
+        result?;
+        if self.persistence.snapshot_store.is_none() && !self.has_cluster() {
+            self.remember_memory_snapshot_outcome(&identity, created_at);
         }
-        let accepted = self.workspace.clone();
-        let response = ApiResponse {
-            status: 200,
-            body: serde_json::to_string(&Envelope::ok(&accepted)).map_err(std::io::Error::other)?,
-            request_id: None,
-        };
-        if let Err(error) = self.remember_idempotent_response(
-            &identity,
-            &response,
-            crate::server::unix_seconds(),
-            None,
-        ) {
-            tracing::warn!(%error, "workspace snapshot operation receipt was not persisted");
-        }
-        Ok(accepted)
+        Ok(self.workspace.clone())
     }
 }
 

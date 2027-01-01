@@ -6,6 +6,7 @@ use crate::model::{Page, PageDraft};
 
 use super::super::WorkspaceServer;
 use super::UseCaseError;
+use crate::model::Block;
 
 /// One page by id.
 pub(in crate::server) fn get_page(
@@ -180,4 +181,154 @@ pub(in crate::server) fn page_versions(
     id: &str,
 ) -> Vec<crate::collab::PageVersion> {
     server.collab.versions_for(id)
+}
+
+fn reidentify_blocks(blocks: &mut [Block], page_id: &str, parent: Option<&str>) {
+    for block in blocks {
+        let id = format!("{page_id}-{}", uuid::Uuid::new_v4());
+        block.id = id.clone();
+        block.parent_block = parent.map(str::to_string);
+        reidentify_blocks(&mut block.children, page_id, Some(&id));
+    }
+}
+
+/// Duplicate one page with fresh block and row identities (spec 0767).
+pub(in crate::server) fn duplicate_page(
+    server: &mut WorkspaceServer,
+    id: &str,
+) -> Result<Page, UseCaseError> {
+    let Some(source) = server.workspace.page(id).cloned() else {
+        return Err(UseCaseError::NotFound("page not found".to_string()));
+    };
+    if source.locked || source.trashed {
+        return Err(UseCaseError::Invalid(
+            "a locked or trashed page cannot be duplicated".to_string(),
+        ));
+    }
+    let new_id = uuid::Uuid::new_v4().to_string();
+    let mut copy = source;
+    copy.id.clone_from(&new_id);
+    copy.title = format!("{} (copy)", copy.title);
+    copy.favorite = false;
+    copy.created_by = server.current_actor();
+    reidentify_blocks(&mut copy.blocks, &new_id, None);
+    for row in &mut copy.rows {
+        row.id = uuid::Uuid::new_v4().to_string();
+    }
+    copy.comments.clear();
+    if let Some(parent_id) = copy.parent.clone()
+        && let Some(parent) = server.workspace.page_mut(&parent_id)
+    {
+        parent.append_subpage(&new_id);
+    }
+    server
+        .workspace
+        .add_page(copy.clone())
+        .map_err(|error| UseCaseError::Invalid(error.to_string()))?;
+    let actor = server.current_actor();
+    server.collab.record_version(&copy, &actor);
+    server.prepare_mutation_response(201, &copy);
+    server
+        .write(ChangeOp::Create, &new_id)
+        .map_err(|error| UseCaseError::Storage(error.to_string()))?;
+    server.notify(DomainEvent::PageCreated {
+        page_id: new_id,
+        parent: copy.parent.clone(),
+    });
+    Ok(copy)
+}
+
+/// Move a page subtree to the trash (spec 0768).
+pub(in crate::server) fn trash_page(
+    server: &mut WorkspaceServer,
+    id: &str,
+) -> Result<Vec<String>, UseCaseError> {
+    if server.workspace.page(id).is_none() {
+        return Err(UseCaseError::NotFound("page not found".to_string()));
+    }
+    let before = server.workspace.clone();
+    let ids = server.workspace.trash_page(id);
+    let actor = server.current_actor();
+    for page in &server.workspace.pages {
+        let changed = before.page(&page.id).is_none_or(|old| old != page);
+        if changed {
+            server.collab.record_version(page, &actor);
+        }
+    }
+    server.prepare_mutation_response(200, &ids);
+    server
+        .write(ChangeOp::Update, id)
+        .map_err(|error| UseCaseError::Storage(error.to_string()))?;
+    server.notify(DomainEvent::PageDeleted {
+        page_id: id.to_string(),
+    });
+    Ok(ids)
+}
+
+/// Restore a trashed page subtree (spec 0768).
+pub(in crate::server) fn restore_page(
+    server: &mut WorkspaceServer,
+    id: &str,
+) -> Result<Vec<String>, UseCaseError> {
+    if server.workspace.page(id).is_none() {
+        return Err(UseCaseError::NotFound("page not found".to_string()));
+    }
+    let before = server.workspace.clone();
+    let ids = server.workspace.restore_page(id);
+    let actor = server.current_actor();
+    for page in &server.workspace.pages {
+        let changed = before.page(&page.id).is_none_or(|old| old != page);
+        if changed {
+            server.collab.record_version(page, &actor);
+        }
+    }
+    server.prepare_mutation_response(200, &ids);
+    server
+        .write(ChangeOp::Update, id)
+        .map_err(|error| UseCaseError::Storage(error.to_string()))?;
+    server.notify(DomainEvent::PageContentUpdated {
+        page_id: id.to_string(),
+    });
+    Ok(ids)
+}
+
+/// Reorder the page list to the exact supplied permutation (spec 0767).
+pub(in crate::server) fn reorder_pages(
+    server: &mut WorkspaceServer,
+    ids: Vec<String>,
+) -> Result<Vec<String>, UseCaseError> {
+    if ids.len() != server.workspace.pages.len() {
+        return Err(UseCaseError::Invalid(
+            "page order must list every page exactly once".to_string(),
+        ));
+    }
+    let mut pages = std::collections::BTreeMap::new();
+    for page in std::mem::take(&mut server.workspace.pages) {
+        pages.insert(page.id.clone(), page);
+    }
+    let mut ordered = Vec::with_capacity(ids.len());
+    for id in &ids {
+        let Some(page) = pages.remove(id) else {
+            server.workspace.pages = pages.into_values().collect();
+            return Err(UseCaseError::Invalid(
+                "page order contains an unknown or duplicate page".to_string(),
+            ));
+        };
+        ordered.push(page);
+    }
+    if !pages.is_empty() {
+        server.workspace.pages = ordered;
+        return Err(UseCaseError::Invalid(
+            "page order must list every page exactly once".to_string(),
+        ));
+    }
+    server.workspace.replace_pages(ordered);
+    server.prepare_mutation_response(200, &ids);
+    server
+        .write(ChangeOp::Update, "__page_order__")
+        .map_err(|error| UseCaseError::Storage(error.to_string()))?;
+    server.notify(DomainEvent::PageContentUpdated {
+        page_id: "__page_order__".to_string(),
+    });
+    Ok(ids)
 }

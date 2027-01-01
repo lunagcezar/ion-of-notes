@@ -56,6 +56,7 @@ impl IonOfNotesApp {
                 self.push_history(id);
             }
         }
+        self.apply_confirmed_local_revision();
         self.pending_reload = true;
     }
 

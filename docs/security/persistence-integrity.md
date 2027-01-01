@@ -254,3 +254,24 @@ SQLite and PostgreSQL open through an ordered migration ledger (schema_migration
 
 save_collab writes collaboration metadata with an empty ersions vector in the JSON file and stores each page revision in its own file under the sibling <name>.history directory, ordered by index.json. A save writes only new revision files, deletes files for pruned revisions, never rewrites unchanged files, validates immutable revisions/conflicts and migrates legacy inline versions on the first save. Corrupt or missing revision files are explicit InvalidData errors and are never silently replaced.
 
+
+## R29 durable consistency guarantees (specs 0761–0775)
+
+1. **Revision corresponds to content.** Every workspace version bump syncs a
+   deterministic `revision_digest` (content + version); full replacements and
+   explicit snapshots require both the current numeric revision and digest.
+   A stale client cannot erase a confirmed peer edit merely by copying the
+   latest revision number.
+2. **Receipt corresponds to effect.** Desktop snapshot effect, collaboration
+   state and durable mutation outcome commit/rollback in one `SnapshotStore`
+   transaction. Async replay is served from that outcome; no separate
+   idempotent response row is written for snapshots.
+3. **Attachment identity corresponds to sent bytes.** A composite comment
+   submission retains its original cache key, content digest and length;
+   recovering an accepted upload never binds the old upload id to a changed
+   local file, and pending-upload retries fail closed when bytes differ.
+4. **Confirmed mutations recover projections without repeating effects.** A
+   replayed client receipt keeps its pending intent until the current resource
+   projection refresh succeeds; failures leave retryable identity, not a
+   historical DTO success. The desktop central registry is bounded and
+   session-scoped for uncertain comment submissions.

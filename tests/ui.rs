@@ -7382,3 +7382,83 @@ fn incremental_edit_propagates_revision_for_following_structural_save() {
     }
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn comment_submission_registry_is_bounded_protected_and_session_scoped() {
+    use ion_of_notes::model::{CommentInput, ParentDto, RichText};
+    use ion_of_notes::ui::CommentSubmissionRegistry;
+    use std::time::{Duration, Instant};
+
+    fn input(text: &str) -> CommentInput {
+        CommentInput {
+            parent: ParentDto::Page {
+                page_id: "p-home".into(),
+            },
+            discussion_id: None,
+            property_id: None,
+            anchor: None,
+            rich_text: vec![RichText::text(text)],
+            attachments: Vec::new(),
+            display_name: None,
+        }
+    }
+
+    let mut registry = CommentSubmissionRegistry::new();
+    registry.switch_scope("workspace-a|owner|local");
+    registry.configure(2, 4096, Duration::from_secs(60));
+    let first_input = input("first");
+    let first_key = registry.key_for("p-home", &first_input, None);
+    assert_ne!(
+        first_key,
+        registry.key_for("p-home", &input("second"), None),
+        "different intents use distinct digest identities"
+    );
+    let first = registry
+        .begin(first_key.clone(), first_input.clone(), None, Instant::now())
+        .expect("first intent");
+    let second_input = input("second");
+    let second_key = registry.key_for("p-home", &second_input, None);
+    let _second = registry
+        .begin(
+            second_key.clone(),
+            second_input.clone(),
+            None,
+            Instant::now(),
+        )
+        .expect("second intent");
+    let third_input = input("third");
+    let third_key = registry.key_for("p-home", &third_input, None);
+    assert!(
+        registry
+            .begin(third_key.clone(), third_input.clone(), None, Instant::now())
+            .is_err(),
+        "in-flight entries cannot be evicted for a new intent"
+    );
+    registry.store_failure(first_key.clone(), first);
+    let _third = registry
+        .begin(third_key.clone(), third_input.clone(), None, Instant::now())
+        .expect("settled entry is evicted under pressure");
+    let stats = registry.stats(Instant::now());
+    assert!(stats.entries <= 2);
+    assert!(stats.evicted >= 1);
+    assert_eq!(stats.in_flight, 2);
+    assert!(registry.complete(&second_key));
+    assert!(registry.complete(&third_key));
+    assert_eq!(registry.stats(Instant::now()).entries, 0);
+
+    let retained = registry
+        .begin(first_key.clone(), first_input.clone(), None, Instant::now())
+        .expect("fresh intent");
+    registry.store_failure(first_key.clone(), retained);
+    registry.configure(2, 4096, Duration::from_secs(0));
+    let stats = registry.stats(Instant::now());
+    assert_eq!(stats.entries, 0, "expired settled intent is pruned");
+    assert!(stats.expired >= 1);
+
+    let scoped = registry
+        .begin(first_key, first_input, None, Instant::now())
+        .expect("scoped intent");
+    registry.store_failure(registry.key_for("p-home", &input("first"), None), scoped);
+    registry.switch_scope("workspace-b|owner|local");
+    assert_eq!(registry.stats(Instant::now()).entries, 0);
+}

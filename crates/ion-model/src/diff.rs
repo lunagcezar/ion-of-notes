@@ -159,3 +159,100 @@ impl Workspace {
         diff
     }
 }
+
+/// Reconcile one authoritative server confirmation with local pending edits.
+///
+/// `base` is the last confirmed local state before the mutation (after the
+/// mutation's own page write is applied), `local` is the active editor state
+/// and `confirmed` is the server workspace at the new revision. Pages and
+/// workspace collections that the user did not touch adopt the confirmed
+/// server state; pending local differences are replayed on top. The returned
+/// workspace carries the confirmed revision/digest so a following save has a
+/// coherent source base (specs 0761 and 0765).
+pub fn reconcile_workspace_confirmation(
+    base: &Workspace,
+    local: &Workspace,
+    confirmed: &Workspace,
+) -> Workspace {
+    let base_pages: std::collections::HashMap<&str, &Page> = base
+        .pages
+        .iter()
+        .map(|page| (page.id.as_str(), page))
+        .collect();
+    let local_pages: std::collections::HashMap<&str, &Page> = local
+        .pages
+        .iter()
+        .map(|page| (page.id.as_str(), page))
+        .collect();
+    let mut pending: std::collections::BTreeMap<String, Page> = confirmed
+        .pages
+        .iter()
+        .cloned()
+        .map(|page| (page.id.clone(), page))
+        .collect();
+    for page in &local.pages {
+        let changed = base_pages
+            .get(page.id.as_str())
+            .is_none_or(|previous| *previous != page);
+        if changed {
+            pending.insert(page.id.clone(), page.clone());
+        }
+    }
+    for page in &base.pages {
+        if !local_pages.contains_key(page.id.as_str()) {
+            pending.remove(&page.id);
+        }
+    }
+    let base_order: Vec<&str> = base.pages.iter().map(|page| page.id.as_str()).collect();
+    let local_order: Vec<&str> = local.pages.iter().map(|page| page.id.as_str()).collect();
+    let reordered = base_order != local_order;
+    let mut pages = Vec::with_capacity(pending.len());
+    if reordered {
+        for id in &local_order {
+            if let Some(page) = pending.remove(*id) {
+                pages.push(page);
+            }
+        }
+    }
+    for page in &confirmed.pages {
+        if let Some(page) = pending.remove(&page.id) {
+            pages.push(page);
+        }
+    }
+    for id in &local_order {
+        if let Some(page) = pending.remove(*id) {
+            pages.push(page);
+        }
+    }
+    pages.extend(pending.into_values());
+
+    let mut result = confirmed.clone();
+    result.replace_pages(pages);
+    if local.name != base.name {
+        result.name.clone_from(&local.name);
+    }
+    if local.settings != base.settings {
+        result.settings.clone_from(&local.settings);
+    }
+    if local.comments != base.comments {
+        result.comments.clone_from(&local.comments);
+    }
+    if local.databases != base.databases {
+        result.databases.clone_from(&local.databases);
+    }
+    if local.data_sources != base.data_sources {
+        result.data_sources.clone_from(&local.data_sources);
+    }
+    if local.views != base.views {
+        result.views.clone_from(&local.views);
+    }
+    if local.file_uploads != base.file_uploads {
+        result.file_uploads.clone_from(&local.file_uploads);
+    }
+    if local.assets != base.assets {
+        result.assets.clone_from(&local.assets);
+    }
+    result.version = confirmed.version;
+    result.revision_digest = confirmed.revision_digest.clone();
+    result
+}

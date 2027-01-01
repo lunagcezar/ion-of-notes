@@ -6,13 +6,12 @@
 //! Every helper here keeps `last_committed.comments` in step so the debounced
 //! workspace diff cannot race the comment request.
 
-use crate::client::CommentSubmission;
 use crate::model::{
     CommentDisplayNameDto, CommentDto, CommentInput, CommentReactionToggle, CommentStateInput,
     RichText, UserRef, now_iso,
 };
+use crate::ui::comment_submissions::{CommentSubmissionRegistryStats, is_permanent_comment_error};
 use crate::ui::remote_worker::{RemoteCommand, RemoteResult};
-use std::path::PathBuf;
 use uuid::Uuid;
 
 use super::super::app::IonOfNotesApp;
@@ -63,7 +62,10 @@ impl IonOfNotesApp {
             .client_mut()
             .update_comment_state_v2(id, &input)
         {
-            Ok(comment) => self.replace_comment(comment),
+            Ok(comment) => {
+                self.replace_comment(comment);
+                self.apply_confirmed_local_revision();
+            }
             Err(error) => {
                 self.restore_comment(previous);
                 self.page_status = Some(error.to_string());
@@ -111,25 +113,31 @@ impl IonOfNotesApp {
 
     /// Create a comment. Both transports own a durable `CommentSubmission`
     /// keyed by the user's intent so a lost response or rebuilt transport
-    /// resumes the same upload/comment operation (spec 0759).
+    /// resumes the same upload/comment operation (spec 0759). The registry is
+    /// session-scoped, bounded and evicts only settled entries (spec 0766).
     pub(super) fn submit_comment(
         &mut self,
         input: CommentInput,
         attachment_path: Option<String>,
         page_id: &str,
     ) -> bool {
-        let operation_key = comment_submission_key(
-            &self.workspace.settings.id,
-            page_id,
-            &input,
-            attachment_path.as_deref(),
-        );
-        let mut submission = self
-            .comment_submissions
-            .remove(&operation_key)
-            .unwrap_or_else(|| {
-                CommentSubmission::new(input.clone(), attachment_path.clone().map(PathBuf::from))
-            });
+        let scope = self.comment_submission_scope();
+        self.comment_submissions.switch_scope(&scope);
+        let operation_key =
+            self.comment_submissions
+                .key_for(page_id, &input, attachment_path.as_deref());
+        let mut submission = match self.comment_submissions.begin(
+            operation_key.clone(),
+            input,
+            attachment_path,
+            std::time::Instant::now(),
+        ) {
+            Ok(submission) => submission,
+            Err(error) => {
+                self.page_status = Some(error.to_string());
+                return false;
+            }
+        };
         if self.remote.worker.is_some() {
             let temp_id = format!("pending-{}", Uuid::new_v4());
             let pending = self.pending_comment(
@@ -148,10 +156,10 @@ impl IonOfNotesApp {
                 })
             });
             if sent {
-                self.comment_submissions.insert(operation_key, submission);
                 return true;
             }
-            self.comment_submissions.insert(operation_key, submission);
+            self.comment_submissions
+                .store_failure(operation_key, submission);
             self.workspace
                 .comments
                 .retain(|comment| comment.id != temp_id);
@@ -171,14 +179,66 @@ impl IonOfNotesApp {
                     self.remember_upload(upload);
                 }
                 self.insert_comment(comment);
+                self.apply_confirmed_local_revision();
+                self.comment_submissions.complete(&operation_key);
                 true
             }
             Err(error) => {
-                self.comment_submissions.insert(operation_key, submission);
+                if is_permanent_comment_error(&error) {
+                    self.comment_submissions.complete(&operation_key);
+                } else {
+                    self.comment_submissions
+                        .store_failure(operation_key, submission);
+                }
                 self.inline_comment_status = Some(error.to_string());
                 false
             }
         }
+    }
+
+    pub(super) fn comment_submission_scope(&self) -> String {
+        let transport = match self.session.client().api() {
+            crate::app::DesktopApi::Local(_) => "local".to_string(),
+            crate::app::DesktopApi::Remote(remote) => {
+                format!("remote:{}", remote.base_url())
+            }
+        };
+        format!(
+            "{}|{}|{}",
+            self.workspace.settings.id,
+            self.current_member_id(),
+            transport
+        )
+    }
+
+    /// Configure the bounded submission registry (used by deterministic tests).
+    pub fn configure_comment_submissions(
+        &mut self,
+        max_entries: usize,
+        max_bytes: usize,
+        retention: std::time::Duration,
+    ) {
+        self.comment_submissions
+            .configure(max_entries, max_bytes, retention);
+    }
+
+    pub fn comment_submission_stats(&mut self) -> CommentSubmissionRegistryStats {
+        self.comment_submissions.stats(std::time::Instant::now())
+    }
+
+    /// Explicitly cancel one retained comment intent.
+    pub fn cancel_comment_submission(
+        &mut self,
+        page_id: &str,
+        input: &CommentInput,
+        attachment_path: Option<&str>,
+    ) -> bool {
+        let scope = self.comment_submission_scope();
+        self.comment_submissions.switch_scope(&scope);
+        let key = self
+            .comment_submissions
+            .key_for(page_id, input, attachment_path);
+        self.comment_submissions.complete(&key)
     }
 
     fn remember_upload(&mut self, upload: crate::model::FileUpload) {
@@ -228,6 +288,7 @@ impl IonOfNotesApp {
             }
             match self.session.client_mut().delete_comment_v2(id) {
                 Ok(_) => {
+                    self.apply_confirmed_local_revision();
                     self.page_status = Some(crate::i18n::t("comment_deleted"));
                 }
                 Err(error) => {
@@ -300,7 +361,7 @@ impl IonOfNotesApp {
                 result,
             } => match result {
                 Ok((comment, upload)) => {
-                    self.comment_submissions.remove(&operation_key);
+                    self.comment_submissions.complete(&operation_key);
                     self.remove_pending_comment(&temp_id);
                     if let Some(upload) = upload {
                         self.remember_upload(upload);
@@ -345,7 +406,8 @@ impl IonOfNotesApp {
                         }
                         _ => {}
                     }
-                    self.comment_submissions.insert(operation_key, submission);
+                    self.comment_submissions
+                        .store_failure(operation_key, submission);
                     self.remove_pending_comment(&temp_id);
                     self.inline_comment_status = Some(error);
                 }
@@ -478,19 +540,6 @@ impl IonOfNotesApp {
             reactions: Vec::new(),
         }
     }
-}
-
-fn comment_submission_key(
-    workspace_id: &str,
-    page_id: &str,
-    input: &CommentInput,
-    attachment_path: Option<&str>,
-) -> String {
-    format!(
-        "{workspace_id}\0{page_id}\0{}\0{}",
-        attachment_path.unwrap_or_default(),
-        serde_json::to_string(input).unwrap_or_default()
-    )
 }
 
 fn apply_dto_state(comment: &mut CommentDto, input: &CommentStateInput, member: &str) {

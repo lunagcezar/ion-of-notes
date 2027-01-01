@@ -60,6 +60,7 @@ fn server_accepts_a_swappable_store_without_touching_disk() {
 
     let mut replacement = Workspace::new("replaced");
     replacement.version = server.workspace.version;
+    replacement.revision_digest = server.workspace.revision_digest.clone();
     let replacement = serde_json::to_string(&replacement).unwrap();
     let put = server.handle(&ApiRequest::new(
         Method::Put,

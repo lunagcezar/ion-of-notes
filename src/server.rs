@@ -150,6 +150,10 @@ pub struct CrdtUpdateOutput {
     pub reset_required: bool,
     #[serde(default)]
     pub workspace_revision: u64,
+    #[serde(default)]
+    pub base_revision_digest: String,
+    #[serde(default)]
+    pub workspace_revision_digest: String,
 }
 
 /// Collaboration transport seam (CRDT, realtime, awareness).
@@ -202,6 +206,8 @@ pub trait CollabTransport {
             generation: generation.unwrap_or(0),
             reset_required: false,
             workspace_revision: 0,
+            base_revision_digest: String::new(),
+            workspace_revision_digest: String::new(),
         })
     }
 
@@ -2162,6 +2168,7 @@ impl WorkspaceServer {
         let broadcast_update = checkpoint
             .as_ref()
             .map_or_else(|| merged.clone(), |prepared| prepared.update.clone());
+        let base_revision_digest = self.workspace.revision_digest.clone();
         self.workspace.bump_version();
         self.collab.record(ChangeOp::Update, page_id, actor);
         let persisted = if let Some(cluster) = &self.cluster {
@@ -2204,6 +2211,8 @@ impl WorkspaceServer {
                 generation,
                 reset_required: true,
                 workspace_revision: self.workspace.version,
+                base_revision_digest,
+                workspace_revision_digest: self.workspace.revision_digest.clone(),
             }
         } else {
             crdt::CrdtUpdateOutcome {
@@ -2211,6 +2220,8 @@ impl WorkspaceServer {
                 generation: self.crdt.generation(page_id).unwrap_or(0),
                 reset_required: false,
                 workspace_revision: self.workspace.version,
+                base_revision_digest,
+                workspace_revision_digest: self.workspace.revision_digest.clone(),
             }
         };
         self.publish_or_defer_snapshot(true);

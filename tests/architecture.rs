@@ -557,7 +557,7 @@ fn android_spike_documents_toolchain_and_does_not_touch_default_build() {
 #[test]
 fn auth_and_webhook_services_own_their_runtime_state() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let persistence = std::fs::read_to_string(root.join("src/server/persistence.rs")).unwrap();
+    let persistence = std::fs::read_to_string(root.join("src/server/persistence/mod.rs")).unwrap();
     assert!(
         !persistence.contains("auth_store"),
         "Persistence must not own the auth store after spec-374"

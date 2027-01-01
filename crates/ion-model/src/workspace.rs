@@ -1,6 +1,7 @@
 //! Workspace tree behavior, derived index and JSON deserialization.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 
 use super::block::{Block, find_block_in, find_block_in_mut};
@@ -31,6 +32,10 @@ pub struct Workspace {
     pub name: String,
     pub pages: Vec<Page>,
     pub version: u64,
+    /// Digest of the workspace content at `version`. Full replacements must
+    /// carry the digest of the content they are based on (spec 0761).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub revision_digest: String,
     #[serde(default)]
     pub settings: WorkspaceSettings,
     #[serde(default)]
@@ -75,6 +80,8 @@ struct WorkspaceData {
     pages: Vec<Page>,
     version: u64,
     #[serde(default)]
+    revision_digest: String,
+    #[serde(default)]
     settings: WorkspaceSettings,
     #[serde(default)]
     databases: Vec<Database>,
@@ -106,6 +113,7 @@ impl<'de> Deserialize<'de> for Workspace {
             name: data.name,
             pages,
             version: data.version,
+            revision_digest: data.revision_digest,
             settings: data.settings,
             databases: data.databases,
             data_sources: data.data_sources,
@@ -123,6 +131,7 @@ impl Workspace {
             name: name.to_string(),
             pages: Vec::new(),
             version: 0,
+            revision_digest: String::new(),
             settings: WorkspaceSettings::default(),
             databases: Vec::new(),
             data_sources: Vec::new(),
@@ -154,6 +163,7 @@ impl Workspace {
             index: Arc::new(WorkspaceIndex::build(&pages)),
             pages,
             version,
+            revision_digest: String::new(),
             settings,
             databases,
             data_sources,
@@ -1026,6 +1036,22 @@ impl Workspace {
 
     pub fn bump_version(&mut self) {
         self.version = self.version.saturating_add(1);
+        self.sync_revision_digest();
+    }
+
+    /// Deterministic digest of the workspace content and version. The digest
+    /// field itself is excluded so recomputation is idempotent.
+    pub fn compute_revision_digest(&self) -> String {
+        let mut copy = self.clone();
+        copy.revision_digest.clear();
+        let bytes = serde_json::to_vec(&copy).unwrap_or_default();
+        let digest = Sha256::digest(&bytes);
+        format!("{:x}", digest)
+    }
+
+    /// Refresh `revision_digest` after content or version changes.
+    pub fn sync_revision_digest(&mut self) {
+        self.revision_digest = self.compute_revision_digest();
     }
 
     /// Keep only the pages selected by `keep` and rebuild the derived index.
@@ -1034,6 +1060,13 @@ impl Workspace {
     /// cache is reset because it indexed the removed pages.
     pub fn retain_pages(&mut self, keep: impl Fn(&Page) -> bool) {
         self.pages.retain(keep);
+        self.index = Arc::new(WorkspaceIndex::build(&self.pages));
+        self.search_cache = SearchCacheCell::default();
+    }
+
+    /// Replace the page list and rebuild the derived index (spec 0761).
+    pub fn replace_pages(&mut self, pages: Vec<Page>) {
+        self.pages = pages;
         self.index = Arc::new(WorkspaceIndex::build(&self.pages));
         self.search_cache = SearchCacheCell::default();
     }

@@ -6,6 +6,36 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0775. Record R29 dispositions, four durable consistency guarantees and ion-storage re-evaluation through spec 0775 (R29 traceability).
+
+- Spec 0774. Exercise real Restic backup/restore and PostgreSQL/Redis container validation where available and record unrun external/platform checks honestly.
+
+- Spec 0773. Add opt-in release-mode E2EE, AccessKit and MLS benchmark harness with executable size matrices.
+
+- Spec 0772. Add opt-in revision, snapshot receipt and remote-edit traffic benchmark matrix with recorded local measurements.
+
+- Spec 0771. Add consecutive-failure and restart matrix tests covering concurrent peer edits and combined confirmation reconciliation.
+
+- Spec 0770. Split persistence coordinator pending outcomes and transactional snapshot helpers into focused internal submodules.
+
+- Spec 0769. Add shared transactional snapshot/outcome conformance contract for SQLite and opt-in PostgreSQL adapters.
+
+- Spec 0768. Add explicit v2 trash/restore page commands and keep ordinary editor structural paths incremental.
+
+- Spec 0767. Add incremental v2 duplicate/reorder page commands and route desktop duplicate through the incremental command.
+
+- Spec 0766. Bound the desktop comment submission registry with digest identities, session scope, expiry, in-flight protection, cancellation and counters.
+
+- Spec 0765. Centralize desktop confirmation propagation for local comments/pages and remote structural saves while preserving pending edits.
+
+- Spec 0764. Keep pending mutation intents open across failed projection refreshes and remove historical comment creation fallback.
+
+- Spec 0763. Preserve immutable attachment content identity so recovered uploads keep original bytes and changed files create new uploads.
+
+- Spec 0762. Commit desktop snapshot effects and durable operation outcomes atomically through the transactional snapshot path.
+
+- Spec 0761. Bind workspace revisions to content digest, reject stale content replacements and reconcile peer confirmations with local drafts.
+
 - Spec 0760. Record R28 dispositions for specs 0754-0759, correct stale references and document revision-guarded replacements, snapshot operation identity and replay projection refresh (R28 traceability).
 
 - Spec 0759. Make desktop local and remote worker comment flows own intent-keyed `CommentSubmission` state across retries and client replacement instead of calling upload/add helpers directly (R28-06).

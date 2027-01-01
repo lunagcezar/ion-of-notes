@@ -97,7 +97,7 @@ impl WorkspaceServer {
                 self.workspace.views.len(),
             )
         {
-            self.workspace.version = self.workspace.version.wrapping_add(1);
+            self.workspace.bump_version();
         }
         let snapshot = crate::server::web::workspace_snapshot(self, cache);
         Ok(crate::server::V2ReadContext {
@@ -350,7 +350,7 @@ impl WorkspaceServer {
         Ok(response)
     }
 
-    fn load_committed_mutation(
+    pub(in crate::server) fn load_committed_mutation(
         &self,
         identity: &ClusterMutationIdentity,
         request_id: &str,

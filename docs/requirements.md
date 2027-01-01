@@ -1525,3 +1525,18 @@ versions from the same read transaction.
 - Spec 758. Persist stable upload create/complete operation ids and original send fingerprint/attachment digest in composite submissions so reconstructed retries do not duplicate uploads or strand pending intents after file changes (R28-05/07).
 - Spec 759. Retain intent-keyed `CommentSubmission` state in the desktop and remote worker and execute local/remote comment creation through the composite submission API across retries and client replacement (R28-06).
 - Spec 760. Record the R28 disposition ledger for specs 0754-0759, correct stale internal spec references and document revision-guarded replacement and replay behavior (R28 traceability).
+- Spec 761. Bind workspace revisions to content with a deterministic revision digest, reject stale content replacements, and reconcile remote confirmations with local pending edits (R29-01).
+- Spec 762. Commit desktop snapshot effect, collaboration state and durable mutation outcome atomically through the transactional snapshot store, with replay after restart (R29-02).
+- Spec 763. Preserve original attachment cache key, digest and length so recovered uploads never associate old bytes with a changed local file (R29-03).
+- Spec 764. Keep replayed mutation intents open until the current projection refresh succeeds and never return historical comment projections as success (R29-04/05).
+- Spec 765. Centralize desktop revision/digest confirmation propagation for local comments/pages and remote structural saves, preserving pending edits (R29-06/07).
+- Spec 766. Replace the unbounded desktop comment submission map with a bounded, session-scoped, expiry/pruning and in-flight protected registry with content-free counters (R29-08).
+- Spec 767. Add incremental v2 duplicate and page-order commands and route desktop duplicate through the incremental command locally and remotely.
+- Spec 768. Add explicit v2 trash/restore commands and keep ordinary editor structural paths incremental instead of full snapshots.
+- Spec 769. Share one transactional snapshot/outcome conformance contract across SQLite and opt-in PostgreSQL adapters.
+- Spec 770. Split persistence coordinator outcome and snapshot helpers into internal submodules while preserving contracts.
+- Spec 771. Add a consecutive-failure and restart verification matrix with durable final-state assertions.
+- Spec 772. Add opt-in revision/snapshot receipt/remote traffic benchmark matrix with recorded debug measurements.
+- Spec 773. Add opt-in release-mode E2EE, AccessKit and MLS benchmark harness.
+- Spec 774. Exercise available operational Restic and PostgreSQL/Redis container validation and record unrun checks honestly.
+- Spec 775. Record the R29 disposition ledger, four durable guarantees and ion-storage re-evaluation through spec 0775 (R29 traceability).

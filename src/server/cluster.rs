@@ -138,7 +138,7 @@ impl WorkspaceServer {
             return Ok(false);
         }
         let head = delta.workspace_head;
-        let workspace = crate::model::Workspace::from_stored_parts(
+        let mut workspace = crate::model::Workspace::from_stored_parts(
             head.name,
             ordered,
             head.version,
@@ -150,6 +150,7 @@ impl WorkspaceServer {
             head.file_uploads,
             head.assets,
         );
+        workspace.revision_digest = head.revision_digest;
         self.workspace = workspace;
         self.collab = collaboration;
         self.remember_persisted_workspace();
@@ -1208,6 +1209,8 @@ impl WorkspaceServer {
                     generation: self.crdt.generation(page_id).unwrap_or(0),
                     reset_required: false,
                     workspace_revision: self.workspace.version,
+                    base_revision_digest: self.workspace.revision_digest.clone(),
+                    workspace_revision_digest: self.workspace.revision_digest.clone(),
                 });
             }
             let before = self.workspace.version;

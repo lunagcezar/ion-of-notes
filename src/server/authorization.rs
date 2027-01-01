@@ -268,7 +268,7 @@ macro_rules! authorization_methods {
                 .cloned()
                 .collect();
 
-            Workspace::from_stored_parts(
+            let mut projected = Workspace::from_stored_parts(
                 self.workspace.name.clone(),
                 pages,
                 self.workspace.version,
@@ -279,7 +279,9 @@ macro_rules! authorization_methods {
                 comments,
                 file_uploads,
                 assets,
-            )
+            );
+            projected.revision_digest = self.workspace.revision_digest.clone();
+            projected
         }
 
         /// Filter search results to pages the connection may read.

@@ -34,6 +34,10 @@ pub struct CommentSubmission {
     pub send_pending_fingerprint: Option<[u8; 32]>,
     /// Digest of the attachment bytes accepted by the first submission read.
     pub attachment_digest: Option<[u8; 32]>,
+    /// Original attachment content length selected for this submission.
+    pub attachment_content_length: Option<u64>,
+    /// Original page/filename/bytes cache key for the selected attachment.
+    pub attachment_cache_key: Option<[u8; 32]>,
     pub input: CommentInput,
     pub attachment_path: Option<PathBuf>,
     pub created_upload: Option<FileUpload>,
@@ -51,6 +55,8 @@ impl CommentSubmission {
             complete_upload_operation_id: new_idempotency_key(),
             send_pending_fingerprint: None,
             attachment_digest: None,
+            attachment_content_length: None,
+            attachment_cache_key: None,
             input,
             attachment_path,
             created_upload: None,
@@ -195,6 +201,7 @@ fn progress_comment_upload<A: RequestTransport>(
     complete_operation_id: Option<&str>,
     send_fingerprint: &mut Option<[u8; 32]>,
     expected_digest: Option<[u8; 32]>,
+    expected_length: Option<u64>,
 ) -> Result<(AttachmentInput, FileUpload), ClientError> {
     if created.is_none() {
         *created = client.comment_attachments.get(&cache_key);
@@ -225,9 +232,10 @@ fn progress_comment_upload<A: RequestTransport>(
     let send_path = format!("/api/v2/file_uploads/{}/send", upload.id);
     let complete_path = format!("/api/v2/file_uploads/{}/complete", upload.id);
     if upload.status == UploadStatus::Pending {
-        if let Some(expected) = expected_digest
-            && attachment_digest(filename.as_deref(), bytes) != expected
-        {
+        let changed = expected_digest
+            .is_some_and(|expected| attachment_digest(filename.as_deref(), bytes) != expected)
+            || expected_length.is_some_and(|expected| bytes.len() as u64 != expected);
+        if changed {
             return Err(ClientError::Encode(
                 "attachment changed after upload creation; restore the original file to resume"
                     .to_string(),
@@ -317,6 +325,7 @@ pub fn upload_comment_attachment<A: RequestTransport>(
         None,
         &mut send_fingerprint,
         None,
+        None,
     )
 }
 
@@ -389,7 +398,11 @@ impl<A: RequestTransport> Client<A> {
         )?;
         let comment = match self.call_v2_with_replay::<CommentDto>(request.clone()) {
             Ok((comment, false)) => comment,
-            Ok((historical, true)) => self.get_comment_v2(&historical.id).unwrap_or(historical),
+            Ok((historical, true)) => {
+                let current = self.get_comment_v2(&historical.id)?;
+                self.complete_pending_mutation(&request);
+                current
+            }
             Err(ClientError::CommittedWithoutResponse {
                 resource_kind: Some(kind),
                 resource_id: Some(id),
@@ -477,8 +490,23 @@ impl<A: RequestTransport> Client<A> {
                         Some(digest)
                     }
                 };
-                let cache_key =
-                    attachment_cache_key(page_id.as_deref(), filename.as_deref(), &bytes);
+                let expected_length = match submission.attachment_content_length {
+                    Some(existing) => Some(existing),
+                    None => {
+                        let length = bytes.len() as u64;
+                        submission.attachment_content_length = Some(length);
+                        Some(length)
+                    }
+                };
+                let cache_key = match submission.attachment_cache_key {
+                    Some(existing) => existing,
+                    None => {
+                        let key =
+                            attachment_cache_key(page_id.as_deref(), filename.as_deref(), &bytes);
+                        submission.attachment_cache_key = Some(key);
+                        key
+                    }
+                };
                 let (attachment, upload) = progress_comment_upload(
                     self,
                     cache_key,
@@ -492,6 +520,7 @@ impl<A: RequestTransport> Client<A> {
                     Some(&submission.complete_upload_operation_id),
                     &mut submission.send_pending_fingerprint,
                     expected_digest,
+                    expected_length,
                 )?;
                 input.attachments.push(attachment.clone());
                 submission.attachment = Some(attachment);
@@ -507,9 +536,13 @@ impl<A: RequestTransport> Client<A> {
             Some(body),
             submission.operation_id.clone(),
         )?;
-        let comment = match self.call_v2_with_replay::<CommentDto>(request) {
+        let comment = match self.call_v2_with_replay::<CommentDto>(request.clone()) {
             Ok((comment, false)) => comment,
-            Ok((historical, true)) => self.get_comment_v2(&historical.id).unwrap_or(historical),
+            Ok((historical, true)) => {
+                let current = self.get_comment_v2(&historical.id)?;
+                self.complete_pending_mutation(&request);
+                current
+            }
             Err(ClientError::CommittedWithoutResponse {
                 resource_kind: Some(kind),
                 resource_id: Some(id),
@@ -541,9 +574,11 @@ impl<A: RequestTransport> Client<A> {
         let body = encode_body(input)?;
         let request =
             self.v2_request(Method::Patch, format!("/api/v2/comments/{id}"), Some(body))?;
-        let (comment, replayed) = self.call_v2_with_replay(request)?;
+        let (comment, replayed) = self.call_v2_with_replay(request.clone())?;
         if replayed {
-            self.get_comment_v2(id)
+            let current = self.get_comment_v2(id)?;
+            self.complete_pending_mutation(&request);
+            Ok(current)
         } else {
             Ok(comment)
         }
@@ -579,11 +614,14 @@ impl<A: RequestTransport> Client<A> {
             Some(body),
             &slots,
         )?;
-        let (comment, replayed) = self.call_v2_with_replay(request)?;
+        let (comment, replayed) = self.call_v2_with_replay(request.clone())?;
         if replayed {
             // A stored response is an old historical DTO; the resource may
-            // have advanced since the original commit (spec 0757).
-            self.get_comment_v2(id)
+            // have advanced since the original commit (spec 0757). Keep the
+            // pending intent open if the refresh fails (spec 0764).
+            let current = self.get_comment_v2(id)?;
+            self.complete_pending_mutation(&request);
+            Ok(current)
         } else {
             Ok(comment)
         }

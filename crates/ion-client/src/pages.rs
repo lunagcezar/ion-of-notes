@@ -129,6 +129,28 @@ impl<A: RequestTransport> Client<A> {
         self.call_v2(request)
     }
 
+    pub fn duplicate_page_v2(&mut self, id: &str) -> Result<Page, ClientError> {
+        let request =
+            self.v2_request(Method::Post, format!("/api/v2/pages/{id}/duplicate"), None)?;
+        self.call_v2(request)
+    }
+
+    pub fn trash_page_v2(&mut self, id: &str) -> Result<Vec<String>, ClientError> {
+        let request = self.v2_request(Method::Post, format!("/api/v2/pages/{id}/trash"), None)?;
+        self.call_v2(request)
+    }
+
+    pub fn restore_page_v2(&mut self, id: &str) -> Result<Vec<String>, ClientError> {
+        let request = self.v2_request(Method::Post, format!("/api/v2/pages/{id}/restore"), None)?;
+        self.call_v2(request)
+    }
+
+    pub fn reorder_pages_v2(&mut self, ids: &[String]) -> Result<Vec<String>, ClientError> {
+        let body = serde_json::json!({ "ids": ids }).to_string();
+        let request = self.v2_request(Method::Post, "/api/v2/pages/reorder", Some(body))?;
+        self.call_v2(request)
+    }
+
     pub fn delete_page_v2(&mut self, id: &str) -> Result<Vec<String>, ClientError> {
         let request = self.v2_request(Method::Delete, format!("/api/v2/pages/{id}"), None)?;
         self.call_v2(request)

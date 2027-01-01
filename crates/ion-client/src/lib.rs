@@ -390,22 +390,13 @@ impl<A: RequestTransport> Client<A> {
         }
     }
 
-    pub fn call_v2<T: DeserializeOwned>(&mut self, request: ApiRequest) -> Result<T, ClientError> {
-        self.call_v2_with_replay(request).map(|(value, _)| value)
-    }
-
-    /// Decode a v2 response and report whether the server replayed a stored
-    /// historical mutation receipt instead of executing a fresh write. Callers
-    /// that return a mutable resource projection use this to refetch the
-    /// current resource rather than overwriting newer state with the old DTO
-    /// (spec 0757).
-    pub fn call_v2_with_replay<T: DeserializeOwned>(
+    fn call_v2_decoded<T: DeserializeOwned>(
         &mut self,
-        request: ApiRequest,
+        request: &ApiRequest,
     ) -> Result<(T, bool), ClientError> {
-        let response = self.api.handle(&request);
+        let response = self.api.handle(request);
         if !(200..300).contains(&response.status) {
-            self.finish_mutation_identity(&request, response.status);
+            self.finish_mutation_identity(request, response.status);
             return Err(v2_response_error(response.status, response.body));
         }
         let envelope: Envelope<serde_json::Value> = serde_json::from_str(&response.body)
@@ -417,7 +408,6 @@ impl<A: RequestTransport> Client<A> {
                     .is_some_and(|object| object.contains_key("mutation_id"));
                 let value = serde_json::from_value(data)
                     .map_err(|error| ClientError::Decode(error.to_string()))?;
-                self.complete_pending_mutation(&request);
                 Ok((value, replayed))
             }
             // A 2xx response that cannot be interpreted leaves the operation
@@ -425,6 +415,27 @@ impl<A: RequestTransport> Client<A> {
             (None, Some(message)) => Err(ClientError::Http(response.status, message)),
             (None, None) => Err(ClientError::Decode("response has no data".to_string())),
         }
+    }
+
+    pub fn call_v2<T: DeserializeOwned>(&mut self, request: ApiRequest) -> Result<T, ClientError> {
+        let (value, _) = self.call_v2_decoded(&request)?;
+        self.complete_pending_mutation(&request);
+        Ok(value)
+    }
+
+    /// Decode a v2 response and report whether the server replayed a stored
+    /// historical mutation receipt instead of executing a fresh write. A
+    /// replayed receipt keeps its pending intent open until the caller has
+    /// refreshed the current projection (specs 0757 and 0764).
+    pub fn call_v2_with_replay<T: DeserializeOwned>(
+        &mut self,
+        request: ApiRequest,
+    ) -> Result<(T, bool), ClientError> {
+        let (value, replayed) = self.call_v2_decoded(&request)?;
+        if !replayed {
+            self.complete_pending_mutation(&request);
+        }
+        Ok((value, replayed))
     }
 
     /// Reconcile a completed text mutation when an authoritative read proves

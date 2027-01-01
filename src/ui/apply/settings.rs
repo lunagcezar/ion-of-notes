@@ -184,6 +184,7 @@ impl IonOfNotesApp {
                         if self.workspace.add_page(page.clone()).is_ok() {
                             let _ = self.last_committed.add_page(page);
                             self.workspace.settings.landing_page = Some(id);
+                            self.apply_confirmed_local_revision();
                         }
                     }
                     Err(error) => self.settings.status = Some(error.to_string()),
