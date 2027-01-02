@@ -1607,3 +1607,4 @@ versions from the same read transaction.
 - Spec 840. Restrict conventional page PATCH to editable content fields; reject parent/trash structural changes and validate the page candidate against shared integrity invariants before mutation (R33-01).
 - Spec 841. Persist deleted-page edit revision tombstones so recreated page identities start above prior revisions and reject pre-delete PATCH tokens (R33-02).
 - Spec 842. Normalize server-owned page revisions before preparing mutation responses/outcomes for PATCH, create, duplicate and import so returned DTOs match persisted state (R33-04).
+- Spec 843. Consolidate page candidate integrity validation and revision normalization into one shared mutation admission pipeline used before response/outcome preparation and persistence (R33 mutation authority).

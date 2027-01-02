@@ -1115,6 +1115,48 @@ fn mutation_responses_return_normalized_page_revisions() {
 }
 
 #[test]
+fn shared_mutation_pipeline_normalizes_create_move_update_and_duplicate() {
+    let workspace = Workspace::seed("mutation pipeline");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let created = client
+        .create_page_v2(&PageDraft {
+            title: "Pipeline child".into(),
+            icon: "P".into(),
+            parent: Some("p-home".into()),
+        })
+        .expect("create candidate");
+    assert_eq!(created.edit_revision, 0);
+    assert_eq!(
+        client.get_page_v2(&created.id).expect("get created"),
+        created
+    );
+
+    let moved = client
+        .move_page_v2(&created.id, Some("p-start"))
+        .expect("move candidate");
+    assert_eq!(moved.edit_revision, 1);
+    assert_eq!(client.get_page_v2(&created.id).expect("get moved"), moved);
+
+    let mut noop = moved.clone();
+    noop.icon = "P".into();
+    let noop = client.update_page_v2(&noop).expect("noop patch");
+    assert_eq!(noop.edit_revision, moved.edit_revision);
+    assert_eq!(client.get_page_v2(&created.id).expect("get noop"), noop);
+
+    let mut child = noop;
+    child.title = "Pipeline child edited".into();
+    let edited = client.update_page_v2(&child).expect("content patch");
+    assert_eq!(edited.edit_revision, moved.edit_revision + 1);
+    assert_eq!(client.get_page_v2(&created.id).expect("get edited"), edited);
+
+    let copy = client
+        .duplicate_page_v2(&created.id)
+        .expect("duplicate candidate");
+    assert_eq!(copy.edit_revision, 0);
+    assert_eq!(client.get_page_v2(&copy.id).expect("get copy"), copy);
+}
+
+#[test]
 fn workspace_replace_keeps_server_owned_edit_revisions_monotonic() {
     let workspace = Workspace::seed("replace revisions");
     let mut client = Client::new(WorkspaceServer::new(workspace));

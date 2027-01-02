@@ -65,6 +65,7 @@ mod events;
 mod handlers;
 mod http;
 pub mod limits;
+mod mutation;
 mod pagination;
 mod people;
 mod rate_limit;
@@ -1860,6 +1861,17 @@ impl WorkspaceServer {
         self.runtime.actor = Some(member_id.to_string());
     }
 
+    /// Prepare a page mutation through the shared admission/normalization
+    /// pipeline using persisted revision or deleted-id tombstone policy.
+    pub(in crate::server) fn prepare_page_mutation(
+        &self,
+        previous: Option<&crate::model::Page>,
+        candidate: crate::model::Page,
+    ) -> Result<mutation::PreparedPageMutation, String> {
+        let initial = self.collab.initial_page_edit_revision(&candidate.id);
+        mutation::prepare_page_mutation(&self.workspace, previous, candidate, initial)
+    }
+
     /// The effective actor for writes: the request member or the workspace owner.
     pub fn current_actor(&self) -> String {
         self.runtime
@@ -2025,11 +2037,8 @@ impl WorkspaceServer {
         for id in plan.changed_pages {
             match (baseline.page(&id), self.workspace.page_mut(&id)) {
                 (Some(old), Some(page)) => {
-                    if old.same_content_ignoring_revision(page) {
-                        page.edit_revision = old.edit_revision;
-                    } else {
-                        page.edit_revision = old.edit_revision.saturating_add(1);
-                    }
+                    let (revision, _) = mutation::normalized_revision(old, page);
+                    page.edit_revision = revision;
                 }
                 (None, Some(page)) => {
                     // New or recreated ids start above any deleted revision so

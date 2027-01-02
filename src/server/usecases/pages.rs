@@ -44,9 +44,12 @@ pub(in crate::server) fn create_page(
     let icon = draft.icon;
     let parent = draft.parent;
     let mut page = Page::new(uuid::Uuid::new_v4().to_string(), title, icon);
-    page.edit_revision = server.collab.initial_page_edit_revision(&page.id);
     page.parent = parent.clone();
     page.created_by = server.current_actor();
+    let page = server
+        .prepare_page_mutation(None, page)
+        .map_err(UseCaseError::Invalid)?
+        .page;
     if let Some(parent_id) = parent.as_deref()
         && let Some(parent_page) = server.workspace.page_mut(parent_id)
     {
@@ -98,13 +101,10 @@ pub(in crate::server) fn update_page(
             "change page trash state with the trash or restore endpoint".to_string(),
         ));
     }
-    page.edit_revision = if previous.same_content_ignoring_revision(&page) {
-        previous.edit_revision
-    } else {
-        previous.edit_revision.saturating_add(1)
-    };
-    crate::model::WorkspaceIntegrity::validate_page_candidate(&server.workspace, &page)
-        .map_err(|error| UseCaseError::Invalid(error.to_string()))?;
+    let page = server
+        .prepare_page_mutation(Some(&previous), page)
+        .map_err(UseCaseError::Invalid)?
+        .page;
     let was_locked = previous.locked;
     {
         let Some(slot) = server.workspace.page_mut(id) else {
@@ -166,14 +166,18 @@ pub(in crate::server) fn move_page(
     if !server.workspace.move_page(id, parent) {
         return Err(UseCaseError::Invalid("could not move page".to_string()));
     }
-    if let Some(page) = server.workspace.page_mut(id) {
-        page.edit_revision = page.edit_revision.saturating_add(1);
-    }
-    let moved = server
+    let candidate = server
         .workspace
         .page(id)
         .cloned()
         .ok_or_else(|| UseCaseError::NotFound("page not found".to_string()))?;
+    let moved = server
+        .prepare_page_mutation(Some(&existing), candidate)
+        .map_err(UseCaseError::Invalid)?
+        .page;
+    if let Some(slot) = server.workspace.page_mut(id) {
+        *slot = moved.clone();
+    }
     let actor = server.current_actor();
     let _ = existing;
     server.collab.record_version(&moved, &actor);
@@ -248,6 +252,10 @@ pub(in crate::server) fn duplicate_page(
         row.id = uuid::Uuid::new_v4().to_string();
     }
     copy.comments.clear();
+    let copy = server
+        .prepare_page_mutation(None, copy)
+        .map_err(UseCaseError::Invalid)?
+        .page;
     if let Some(parent_id) = copy.parent.clone()
         && let Some(parent) = server.workspace.page_mut(&parent_id)
     {

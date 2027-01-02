@@ -314,6 +314,7 @@ src/
     error.rs   HandlerError, HandlerResult and body() for v2 handlers
     events.rs   DomainEvent + notify for webhook-emitting writes
     http.rs   loopback listener handoff to the Axum adapter (serve_on/serve_forever)
+    mutation.rs   shared page-candidate validation and revision normalization pipeline
     limits.rs   plan/request budgets, size checks, block-limit policy
     pagination.rs   v2 list envelope, opaque cursors, page_size validation
     people.rs
