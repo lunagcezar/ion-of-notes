@@ -25,6 +25,8 @@ const WORKSPACE_KEY_PREFIX: &str = "ion-e2ee-workspace";
 const ACTIVE_DEVICE_PREFIX: &str = "ion-e2ee-active-device";
 const VERIFICATION_CODE_PREFIX: &str = "ion-e2ee-verification-code";
 const CONFLICT_DRAFT_PREFIX: &str = "ion-e2ee-conflict-draft";
+const CONFLICT_COPY_PREFIX: &str = "ion-e2ee-conflict-copy";
+const CONFLICT_COPY_INDEX_PREFIX: &str = "ion-e2ee-conflict-copy-index";
 
 /// Stable credential-store key for one workspace/member/device identity.
 pub fn device_credential_key(workspace_id: &str, member_id: &str, device_id: &str) -> String {
@@ -613,6 +615,193 @@ pub fn delete_conflict_draft(
         member_id,
         page_id,
     ))
+}
+
+/// Durable encrypted recovery record for "save draft as new page" before the
+/// copy is confirmed persisted (R33-03, specs 0845/0846).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StoredEncryptedConflictCopy {
+    pub version: u8,
+    pub operation_id: String,
+    pub workspace_id: String,
+    pub member_id: String,
+    pub original_page_id: String,
+    pub copy_page_id: String,
+    pub remote_revision: u64,
+    pub original_draft: EncryptedBlob,
+    pub copy_draft: EncryptedBlob,
+}
+
+/// Decrypted pending copy recovery record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingConflictCopy {
+    pub operation_id: String,
+    pub original_page_id: String,
+    pub copy_page_id: String,
+    pub remote_revision: u64,
+    pub original_draft: Page,
+    pub copy_draft: Page,
+}
+
+pub fn conflict_copy_credential_key(
+    workspace_id: &str,
+    member_id: &str,
+    original_page_id: &str,
+) -> String {
+    format!("{CONFLICT_COPY_PREFIX}:{workspace_id}:{member_id}:{original_page_id}")
+}
+
+fn conflict_copy_index_key(workspace_id: &str, member_id: &str) -> String {
+    format!("{CONFLICT_COPY_INDEX_PREFIX}:{workspace_id}:{member_id}")
+}
+
+fn load_conflict_copy_index(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+) -> io::Result<Vec<String>> {
+    let Some(payload) =
+        store.get_private_blob(&conflict_copy_index_key(workspace_id, member_id))?
+    else {
+        return Ok(Vec::new());
+    };
+    serde_json::from_str(&payload)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn save_conflict_copy_index(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+    ids: &[String],
+) -> io::Result<()> {
+    if ids.is_empty() {
+        return store.delete_private_blob(&conflict_copy_index_key(workspace_id, member_id));
+    }
+    let payload = serde_json::to_string(ids)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    store.set_private_blob(&conflict_copy_index_key(workspace_id, member_id), &payload)
+}
+
+/// Store a pending copy transition encrypted at rest and index it so restart
+/// can resume even if the original page disappeared remotely.
+pub fn store_conflict_copy_pending(
+    store: &dyn CredentialStore,
+    content_key: &str,
+    workspace_id: &str,
+    member_id: &str,
+    operation_id: &str,
+    original_page_id: &str,
+    original_draft: &Page,
+    copy_draft: &Page,
+    remote_revision: u64,
+) -> io::Result<()> {
+    let original_key = derive_page_key(content_key, workspace_id, original_page_id)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    let copy_key = derive_page_key(content_key, workspace_id, &copy_draft.id)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    let stored = StoredEncryptedConflictCopy {
+        version: 1,
+        operation_id: operation_id.to_string(),
+        workspace_id: workspace_id.to_string(),
+        member_id: member_id.to_string(),
+        original_page_id: original_page_id.to_string(),
+        copy_page_id: copy_draft.id.clone(),
+        remote_revision,
+        original_draft: encrypt_page_content(original_draft, &original_key, workspace_id)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?,
+        copy_draft: encrypt_page_content(copy_draft, &copy_key, workspace_id)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?,
+    };
+    let payload = serde_json::to_string(&stored)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    store.set_private_blob(
+        &conflict_copy_credential_key(workspace_id, member_id, original_page_id),
+        &payload,
+    )?;
+    let mut ids = load_conflict_copy_index(store, workspace_id, member_id)?;
+    if !ids.iter().any(|id| id == original_page_id) {
+        ids.push(original_page_id.to_string());
+        save_conflict_copy_index(store, workspace_id, member_id, &ids)?;
+    }
+    Ok(())
+}
+
+pub fn load_conflict_copy_pending(
+    store: &dyn CredentialStore,
+    content_key: &str,
+    workspace_id: &str,
+    member_id: &str,
+    original_page_id: &str,
+) -> io::Result<Option<PendingConflictCopy>> {
+    let key = conflict_copy_credential_key(workspace_id, member_id, original_page_id);
+    let Some(payload) = store.get_private_blob(&key)? else {
+        return Ok(None);
+    };
+    let stored: StoredEncryptedConflictCopy = serde_json::from_str(&payload)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    if stored.version != 1
+        || stored.workspace_id != workspace_id
+        || stored.member_id != member_id
+        || stored.original_page_id != original_page_id
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "stored encrypted conflict copy belongs to another workspace, member or page",
+        ));
+    }
+    let original_key = derive_page_key(content_key, workspace_id, original_page_id)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    let copy_key = derive_page_key(content_key, workspace_id, &stored.copy_page_id)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    let original_draft = decrypt_page_content(
+        &stored.original_draft,
+        &original_key,
+        workspace_id,
+        original_page_id,
+    )
+    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    let copy_draft = decrypt_page_content(
+        &stored.copy_draft,
+        &copy_key,
+        workspace_id,
+        &stored.copy_page_id,
+    )
+    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+    Ok(Some(PendingConflictCopy {
+        operation_id: stored.operation_id,
+        original_page_id: stored.original_page_id,
+        copy_page_id: stored.copy_page_id,
+        remote_revision: stored.remote_revision,
+        original_draft,
+        copy_draft,
+    }))
+}
+
+pub fn list_conflict_copies_pending(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+) -> io::Result<Vec<String>> {
+    load_conflict_copy_index(store, workspace_id, member_id)
+}
+
+pub fn delete_conflict_copy_pending(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+    original_page_id: &str,
+) -> io::Result<()> {
+    store.delete_private_blob(&conflict_copy_credential_key(
+        workspace_id,
+        member_id,
+        original_page_id,
+    ))?;
+    let ids: Vec<String> = load_conflict_copy_index(store, workspace_id, member_id)?
+        .into_iter()
+        .filter(|id| id != original_page_id)
+        .collect();
+    save_conflict_copy_index(store, workspace_id, member_id, &ids)
 }
 
 fn active_device_credential_key(workspace_id: &str, member_id: &str) -> String {

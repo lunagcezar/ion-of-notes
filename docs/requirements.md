@@ -1609,3 +1609,4 @@ versions from the same read transaction.
 - Spec 842. Normalize server-owned page revisions before preparing mutation responses/outcomes for PATCH, create, duplicate and import so returned DTOs match persisted state (R33-04).
 - Spec 843. Consolidate page candidate integrity validation and revision normalization into one shared mutation admission pipeline used before response/outcome preparation and persistence (R33 mutation authority).
 - Spec 844. Verify mutation response equals immediate GET, replay, SQLite reopen and backup/restore results for page create/PATCH/move/duplicate/replace (R33-04).
+- Spec 845. Preserve encrypted E2EE conflict draft and pending-copy recovery record until persisted copy confirmation before removing any recovery representation (R33-03).

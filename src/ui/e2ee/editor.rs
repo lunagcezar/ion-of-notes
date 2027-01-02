@@ -230,8 +230,21 @@ pub(in crate::ui) struct Editor {
     conflict_cache: RefCell<Option<CachedConflictComparison>>,
     /// Plaintext fingerprints already durably persisted as encrypted drafts.
     persisted_conflict_drafts: HashMap<String, Page>,
+    /// Durable pending "save draft as new page" transitions keyed by original
+    /// page id (R33-03, specs 0845/0846).
+    pending_conflict_copies: HashMap<String, PendingConflictCopyState>,
     /// Shared recovery/edit lifecycle controller (spec 0830).
     editing_cycle: crate::model::EditingCycle,
+}
+
+#[derive(Clone)]
+struct PendingConflictCopyState {
+    operation_id: String,
+    copy_page_id: String,
+    remote_revision: u64,
+    original_draft: Page,
+    copy_draft: Page,
+    persisted: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -489,18 +502,74 @@ impl Editor {
         changed
     }
 
-    /// Conflict drafts that require durable encrypted persistence (spec 0829).
+    /// Conflict drafts that require durable encrypted persistence (spec 0829);
+    /// includes original drafts held while a save-as-copy transition is pending
+    /// (specs 0845/0846).
     pub(in crate::ui) fn conflict_drafts_to_persist(&self) -> Vec<(String, u64, Page)> {
-        self.pages
+        let mut drafts = self
+            .pages
             .as_ref()
             .map(|pages| {
                 pages
                     .iter()
                     .filter(|entry| entry.state == EntryState::Conflict && entry.has_draft())
                     .map(|entry| (entry.page.id.clone(), entry.revision, entry.page.clone()))
-                    .collect()
+                    .collect::<Vec<_>>()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        for (original_id, copy) in &self.pending_conflict_copies {
+            if !drafts.iter().any(|(id, _, _)| id == original_id) {
+                drafts.push((
+                    original_id.clone(),
+                    copy.remote_revision,
+                    copy.original_draft.clone(),
+                ));
+            }
+        }
+        drafts
+    }
+
+    fn pending_copy_committed(&self, copy_page_id: &str) -> bool {
+        self.pages.as_ref().is_some_and(|pages| {
+            pages
+                .iter()
+                .any(|entry| entry.page.id == copy_page_id && entry.revision > 0)
+        })
+    }
+
+    fn restore_pending_conflict_copy(&mut self, pending: crate::e2ee::PendingConflictCopy) -> bool {
+        if self.pending_copy_committed(&pending.copy_page_id) {
+            return false;
+        }
+        let original_id = pending.original_page_id.clone();
+        let copy_id = pending.copy_page_id.clone();
+        let state = PendingConflictCopyState {
+            operation_id: pending.operation_id,
+            copy_page_id: copy_id.clone(),
+            remote_revision: pending.remote_revision,
+            original_draft: pending.original_draft,
+            copy_draft: pending.copy_draft.clone(),
+            persisted: true,
+        };
+        self.pending_conflict_copies.insert(original_id, state);
+        let copy_exists = self
+            .pages
+            .as_ref()
+            .is_some_and(|pages| pages.iter().any(|entry| entry.page.id == copy_id));
+        if !copy_exists {
+            let Some(pages) = self.pages.as_mut() else {
+                self.pending_conflict_copies
+                    .remove(&pending.original_page_id);
+                return false;
+            };
+            pages.push(Entry::draft(pending.copy_draft));
+            self.selected = pages.len() - 1;
+        }
+        self.editing_cycle.observe_draft(true);
+        self.dirty_since.get_or_insert(0.0);
+        self.edit_generation = self.edit_generation.wrapping_add(1);
+        self.invalidate_conflict_comparison();
+        true
     }
 
     pub(in crate::ui) fn persisted_conflict_draft(&self, page_id: &str) -> Option<&Page> {
@@ -558,6 +627,7 @@ impl Editor {
                         !entry.has_draft()
                             && entry.revision > 0
                             && entry.state == EntryState::Current
+                            && !self.pending_conflict_copies.contains_key(&entry.page.id)
                     })
                     .map(|entry| entry.page.id.clone())
                     .collect()
@@ -721,10 +791,23 @@ impl Editor {
         let Some(entry) = self.entry() else {
             return false;
         };
+        let original_id = entry.page.id.clone();
+        let original_draft = entry.page.clone();
+        let remote_revision = entry.revision;
         let mut copy = entry.page.clone();
         copy.id = uuid::Uuid::new_v4().to_string();
+        let copy_page_id = copy.id.clone();
+        let pending = PendingConflictCopyState {
+            operation_id: uuid::Uuid::new_v4().to_string(),
+            copy_page_id,
+            remote_revision,
+            original_draft,
+            copy_draft: copy.clone(),
+            persisted: false,
+        };
         entry.page = entry.remote.clone();
         entry.state = EntryState::Current;
+        self.pending_conflict_copies.insert(original_id, pending);
         let Some(pages) = self.pages.as_mut() else {
             return false;
         };
@@ -1142,10 +1225,168 @@ impl IonOfNotesApp {
             Intent::Save => self.save_encrypted_editor(ctx, SaveIntent::Manual),
             Intent::None => self.save_encrypted_editor(ctx, SaveIntent::Autosave),
         }
+        self.confirm_encrypted_conflict_copies();
+        self.restore_encrypted_conflict_copies();
         self.restore_encrypted_conflict_drafts();
+        self.persist_encrypted_conflict_copies();
         self.persist_encrypted_conflict_drafts();
         if self.e2ee.editor.job.is_some() {
             ctx.request_repaint_after(JOB_POLL);
+        }
+    }
+
+    fn confirm_encrypted_conflict_copies(&mut self) {
+        let workspace_id = self.workspace.settings.id.clone();
+        let member_id = self.current_member_id();
+        let committed: Vec<String> = self
+            .e2ee
+            .editor
+            .pending_conflict_copies
+            .iter()
+            .filter(|(_, copy)| self.e2ee.editor.pending_copy_committed(&copy.copy_page_id))
+            .map(|(original, _)| original.clone())
+            .collect();
+        for original_id in committed {
+            match crate::e2ee::delete_conflict_copy_pending(
+                self.e2ee_store.as_ref(),
+                &workspace_id,
+                &member_id,
+                &original_id,
+            ) {
+                Ok(()) => {
+                    self.e2ee
+                        .editor
+                        .pending_conflict_copies
+                        .remove(&original_id);
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        original_id,
+                        "failed to remove committed encrypted conflict copy record; will retry"
+                    );
+                }
+            }
+        }
+    }
+
+    fn persist_encrypted_conflict_copies(&mut self) {
+        let Some(key) = self.e2ee.content_key.clone() else {
+            return;
+        };
+        let workspace_id = self.workspace.settings.id.clone();
+        let member_id = self.current_member_id();
+        let pending: Vec<(String, String, String, u64, Page, Page)> = self
+            .e2ee
+            .editor
+            .pending_conflict_copies
+            .iter()
+            .filter(|(_, copy)| !copy.persisted)
+            .map(|(original_id, copy)| {
+                (
+                    original_id.clone(),
+                    copy.operation_id.clone(),
+                    copy.copy_page_id.clone(),
+                    copy.remote_revision,
+                    copy.original_draft.clone(),
+                    copy.copy_draft.clone(),
+                )
+            })
+            .collect();
+        for (
+            original_id,
+            operation_id,
+            copy_page_id,
+            remote_revision,
+            original_draft,
+            copy_draft,
+        ) in pending
+        {
+            match crate::e2ee::store_conflict_copy_pending(
+                self.e2ee_store.as_ref(),
+                &key,
+                &workspace_id,
+                &member_id,
+                &operation_id,
+                &original_id,
+                &original_draft,
+                &copy_draft,
+                remote_revision,
+            ) {
+                Ok(()) => {
+                    if let Some(copy) = self
+                        .e2ee
+                        .editor
+                        .pending_conflict_copies
+                        .get_mut(&original_id)
+                        && copy.copy_page_id == copy_page_id
+                    {
+                        copy.persisted = true;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, original_id, "failed to persist pending encrypted conflict copy");
+                }
+            }
+        }
+    }
+
+    fn restore_encrypted_conflict_copies(&mut self) {
+        let Some(key) = self.e2ee.content_key.clone() else {
+            return;
+        };
+        let workspace_id = self.workspace.settings.id.clone();
+        let member_id = self.current_member_id();
+        let ids = match crate::e2ee::list_conflict_copies_pending(
+            self.e2ee_store.as_ref(),
+            &workspace_id,
+            &member_id,
+        ) {
+            Ok(ids) => ids,
+            Err(error) => {
+                tracing::warn!(%error, "failed to list encrypted conflict copies");
+                return;
+            }
+        };
+        for original_id in ids {
+            if self
+                .e2ee
+                .editor
+                .pending_conflict_copies
+                .contains_key(&original_id)
+            {
+                continue;
+            }
+            match crate::e2ee::load_conflict_copy_pending(
+                self.e2ee_store.as_ref(),
+                &key,
+                &workspace_id,
+                &member_id,
+                &original_id,
+            ) {
+                Ok(Some(pending)) => {
+                    if self
+                        .e2ee
+                        .editor
+                        .pending_copy_committed(&pending.copy_page_id)
+                    {
+                        if let Err(error) = crate::e2ee::delete_conflict_copy_pending(
+                            self.e2ee_store.as_ref(),
+                            &workspace_id,
+                            &member_id,
+                            &original_id,
+                        ) {
+                            tracing::warn!(%error, original_id, "failed to clear committed conflict copy");
+                        }
+                    } else {
+                        self.e2ee.editor.restore_pending_conflict_copy(pending);
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(%error, original_id, "failed to restore encrypted conflict copy");
+                }
+            }
         }
     }
 
@@ -1557,7 +1798,10 @@ impl IonOfNotesApp {
             }
         }
         self.e2ee.editor.invalidate_conflict_comparison();
+        self.confirm_encrypted_conflict_copies();
+        self.restore_encrypted_conflict_copies();
         self.restore_encrypted_conflict_drafts();
+        self.persist_encrypted_conflict_copies();
         self.persist_encrypted_conflict_drafts();
         if request_conflict_refresh {
             self.refresh_encrypted_pages_after_conflict();

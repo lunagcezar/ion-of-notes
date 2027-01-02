@@ -6278,6 +6278,23 @@ async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page()
         let after_copy = render(&mut desktop, vec![], false);
         assert!(frame_shows(&after_copy, "Remote title local"));
         assert!(!frame_shows(&after_copy, "Resolve encrypted page conflict"));
+        let pending_copies = ion_of_notes::e2ee::list_conflict_copies_pending(
+            credentials_check.as_ref(),
+            WORKSPACE,
+            "m-owner",
+        )
+        .unwrap();
+        assert!(
+            pending_copies.contains(&PAGE.to_string()),
+            "save-as-copy must be durably pending before the copy is persisted"
+        );
+        assert!(
+            credentials_check
+                .get_private_blob(&draft_key)
+                .unwrap()
+                .is_some(),
+            "original encrypted conflict draft must remain until the copy is durable"
+        );
         render(&mut desktop, vec![], true);
         loop {
             let screen = render(&mut desktop, vec![], false);
@@ -6299,6 +6316,23 @@ async fn encrypted_editor_resolves_conflicts_by_reloading_or_saving_a_new_page()
             pages.len(),
             2,
             "original remote page plus independent draft"
+        );
+        let pending_copies = ion_of_notes::e2ee::list_conflict_copies_pending(
+            credentials_check.as_ref(),
+            WORKSPACE,
+            "m-owner",
+        )
+        .unwrap();
+        assert!(
+            pending_copies.is_empty(),
+            "durable copy confirmation must clear the pending-copy recovery index"
+        );
+        assert!(
+            credentials_check
+                .get_private_blob(&draft_key)
+                .unwrap()
+                .is_none(),
+            "original draft is removed only after durable copy confirmation"
         );
         let original = pages.iter().find(|page| page.page_id == PAGE).unwrap();
         assert_eq!(original.revision, 3);
