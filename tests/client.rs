@@ -997,6 +997,40 @@ fn create_and_move_reject_trashed_or_invalid_parents_without_mutation() {
 }
 
 #[test]
+fn conventional_patch_rejects_structural_fields_without_mutation() {
+    let workspace = Workspace::seed("patch structural admission");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let original = client.get_page_v2("p-home").expect("page");
+    let before = client.workspace_v2().expect("workspace");
+    for mutate in [
+        |page: &mut Page| page.parent = Some("p-start".into()),
+        |page: &mut Page| page.parent = Some("missing-parent".into()),
+        |page: &mut Page| page.trashed = true,
+    ] {
+        let mut candidate = original.clone();
+        mutate(&mut candidate);
+        let result = client.update_page_v2(&candidate);
+        assert!(
+            result.is_err(),
+            "structural PATCH must be rejected: parent={:?} trashed={}",
+            candidate.parent,
+            candidate.trashed
+        );
+        assert_eq!(client.workspace_v2().expect("workspace unchanged"), before);
+        assert_eq!(
+            client.get_page_v2("p-home").expect("page unchanged"),
+            original
+        );
+    }
+    let mut valid = original.clone();
+    valid.title = "Valid PATCH".into();
+    let saved = client.update_page_v2(&valid).expect("content PATCH");
+    assert_eq!(saved.title, "Valid PATCH");
+    assert_eq!(saved.parent, original.parent);
+    assert!(!saved.trashed);
+}
+
+#[test]
 fn workspace_replace_keeps_server_owned_edit_revisions_monotonic() {
     let workspace = Workspace::seed("replace revisions");
     let mut client = Client::new(WorkspaceServer::new(workspace));

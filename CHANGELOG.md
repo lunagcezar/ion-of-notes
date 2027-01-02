@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0840. Reject structural parent/trash changes through conventional PATCH with shared page-candidate validation.
+
 - Spec 0839. Reject create/move under trashed or invalid parents without mutating workspace.
 
 - Spec 0838. Consolidate R32 ledger, ADR-031/publication criteria, study guide, final artifact evidence and full gates.

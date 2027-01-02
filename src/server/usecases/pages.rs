@@ -87,7 +87,19 @@ pub(in crate::server) fn update_page(
             page.edit_revision, previous.edit_revision
         )));
     }
+    if page.parent != previous.parent {
+        return Err(UseCaseError::Invalid(
+            "change a page parent with the move endpoint".to_string(),
+        ));
+    }
+    if page.trashed != previous.trashed {
+        return Err(UseCaseError::Invalid(
+            "change page trash state with the trash or restore endpoint".to_string(),
+        ));
+    }
     page.edit_revision = previous.edit_revision.saturating_add(1);
+    crate::model::WorkspaceIntegrity::validate_page_candidate(&server.workspace, &page)
+        .map_err(|error| UseCaseError::Invalid(error.to_string()))?;
     let was_locked = previous.locked;
     {
         let Some(slot) = server.workspace.page_mut(id) else {

@@ -54,6 +54,30 @@ impl std::error::Error for WorkspaceIntegrityError {}
 pub struct WorkspaceIntegrity;
 
 impl WorkspaceIntegrity {
+    /// Validate one proposed page mutation against the current workspace
+    /// without cloning the complete snapshot (R33 mutation admission).
+    pub fn validate_page_candidate(
+        workspace: &Workspace,
+        candidate: &super::Page,
+    ) -> Result<(), WorkspaceIntegrityError> {
+        if candidate.id.is_empty() {
+            return Err(WorkspaceIntegrityError::EmptyPageId);
+        }
+        let mut by_id: HashMap<&str, &super::Page> = workspace
+            .pages
+            .iter()
+            .filter(|page| page.id != candidate.id)
+            .map(|page| (page.id.as_str(), page))
+            .collect();
+        if by_id.insert(candidate.id.as_str(), candidate).is_some() {
+            return Err(WorkspaceIntegrityError::DuplicatePageId(
+                candidate.id.clone(),
+            ));
+        }
+        validate_page_hierarchy(candidate, &by_id)?;
+        validate_markers(&candidate.id, &candidate.blocks, &by_id)
+    }
+
     /// Validate page identity, parent references, cycles, trash coherence and
     /// subpage markers for a complete workspace snapshot.
     pub fn validate(workspace: &Workspace) -> Result<(), WorkspaceIntegrityError> {
@@ -67,39 +91,47 @@ impl WorkspaceIntegrity {
             }
         }
         for page in &workspace.pages {
-            if let Some(parent_id) = page.parent.as_deref() {
-                let Some(parent) = by_id.get(parent_id) else {
-                    return Err(WorkspaceIntegrityError::InvalidParent {
-                        page: page.id.clone(),
-                        parent: parent_id.to_string(),
-                    });
-                };
-                if !page.trashed && parent.trashed {
-                    return Err(WorkspaceIntegrityError::ActivePageUnderTrashedParent {
-                        page: page.id.clone(),
-                        parent: parent_id.to_string(),
-                    });
-                }
-                let mut seen: HashSet<&str> = HashSet::new();
-                seen.insert(page.id.as_str());
-                let mut cursor = Some(parent_id);
-                while let Some(current) = cursor {
-                    if !seen.insert(current) {
-                        return Err(WorkspaceIntegrityError::ParentCycle(page.id.clone()));
-                    }
-                    let Some(parent_page) = by_id.get(current) else {
-                        return Err(WorkspaceIntegrityError::InvalidParent {
-                            page: page.id.clone(),
-                            parent: current.to_string(),
-                        });
-                    };
-                    cursor = parent_page.parent.as_deref();
-                }
-            }
+            validate_page_hierarchy(page, &by_id)?;
             validate_markers(&page.id, &page.blocks, &by_id)?;
         }
         Ok(())
     }
+}
+
+fn validate_page_hierarchy(
+    page: &super::Page,
+    by_id: &HashMap<&str, &super::Page>,
+) -> Result<(), WorkspaceIntegrityError> {
+    if let Some(parent_id) = page.parent.as_deref() {
+        let Some(parent) = by_id.get(parent_id) else {
+            return Err(WorkspaceIntegrityError::InvalidParent {
+                page: page.id.clone(),
+                parent: parent_id.to_string(),
+            });
+        };
+        if !page.trashed && parent.trashed {
+            return Err(WorkspaceIntegrityError::ActivePageUnderTrashedParent {
+                page: page.id.clone(),
+                parent: parent_id.to_string(),
+            });
+        }
+        let mut seen: HashSet<&str> = HashSet::new();
+        seen.insert(page.id.as_str());
+        let mut cursor = Some(parent_id);
+        while let Some(current) = cursor {
+            if !seen.insert(current) {
+                return Err(WorkspaceIntegrityError::ParentCycle(page.id.clone()));
+            }
+            let Some(parent_page) = by_id.get(current) else {
+                return Err(WorkspaceIntegrityError::InvalidParent {
+                    page: page.id.clone(),
+                    parent: current.to_string(),
+                });
+            };
+            cursor = parent_page.parent.as_deref();
+        }
+    }
+    Ok(())
 }
 
 fn validate_markers(
