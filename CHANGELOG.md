@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0841. Add persistent deleted-page revision tombstones preventing ABA token reuse after recreation.
+
 - Spec 0840. Reject structural parent/trash changes through conventional PATCH with shared page-candidate validation.
 
 - Spec 0839. Reject create/move under trashed or invalid parents without mutating workspace.

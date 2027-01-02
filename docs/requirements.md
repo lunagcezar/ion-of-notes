@@ -1605,3 +1605,4 @@ versions from the same read transaction.
 - Spec 838. Record the complete R32 disposition, residual checks, ADR-031 R32 evaluation, publication criteria, study-guide section and artifact-bound final evidence (R32 traceability).
 - Spec 839. Reject page creation and movement under trashed or missing parents before mutation so accepted commands cannot produce backup-blocking hierarchies (R33-01).
 - Spec 840. Restrict conventional page PATCH to editable content fields; reject parent/trash structural changes and validate the page candidate against shared integrity invariants before mutation (R33-01).
+- Spec 841. Persist deleted-page edit revision tombstones so recreated page identities start above prior revisions and reject pre-delete PATCH tokens (R33-02).

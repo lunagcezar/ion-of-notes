@@ -1031,6 +1031,48 @@ fn conventional_patch_rejects_structural_fields_without_mutation() {
 }
 
 #[test]
+fn recreated_page_rejects_pre_delete_edit_token() {
+    let workspace = Workspace::seed("recreation tombstone");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let old_page = client.get_page_v2("p-start").expect("original page");
+    assert_eq!(old_page.edit_revision, 0);
+    client.delete_page_v2("p-start").expect("delete page");
+
+    let mut recreated = client.workspace_v2().expect("workspace after delete");
+    let current_digest = recreated.revision_digest.clone();
+    let mut fresh = Page::new("p-start", "Restored page", "");
+    fresh.blocks = old_page.blocks.clone();
+    recreated.add_page(fresh).expect("add recreated page");
+    recreated.revision_digest = current_digest;
+    let replaced = client
+        .replace_workspace_v2(&recreated)
+        .expect("replace workspace with recreated page");
+    let new_page = replaced.page("p-start").expect("recreated page");
+    assert!(
+        new_page.edit_revision > old_page.edit_revision,
+        "recreated identity must start above the deleted revision: old={} new={}",
+        old_page.edit_revision,
+        new_page.edit_revision
+    );
+
+    let mut stale = old_page;
+    stale.favorite = !stale.favorite;
+    stale.title = "Stale overwrite".into();
+    let result = client.update_page_v2(&stale);
+    assert!(
+        result.is_err(),
+        "pre-delete edit token must not update a recreated page"
+    );
+    assert_eq!(
+        client
+            .get_page_v2("p-start")
+            .expect("recreated page after stale PATCH")
+            .title,
+        "Restored page"
+    );
+}
+
+#[test]
 fn workspace_replace_keeps_server_owned_edit_revisions_monotonic() {
     let workspace = Workspace::seed("replace revisions");
     let mut client = Client::new(WorkspaceServer::new(workspace));

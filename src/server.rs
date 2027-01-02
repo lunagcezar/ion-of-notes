@@ -2032,8 +2032,9 @@ impl WorkspaceServer {
                     }
                 }
                 (None, Some(page)) => {
-                    // Server policy: newly created/recreated pages start at 0.
-                    page.edit_revision = 0;
+                    // New or recreated ids start above any deleted revision so
+                    // pre-delete edit tokens cannot target the new incarnation.
+                    page.edit_revision = self.collab.initial_page_edit_revision(&id);
                 }
                 _ => {}
             }
@@ -2056,6 +2057,12 @@ impl WorkspaceServer {
         let revision_baseline = self.runtime.edit_revision_baseline.lock_or_log().clone();
         let mutation_plan =
             crate::model::WorkspaceMutationPlan::between(&revision_baseline, &self.workspace);
+        for id in &mutation_plan.removed_pages {
+            if let Some(removed) = revision_baseline.page(id) {
+                self.collab
+                    .record_page_revision_tombstone(id, removed.edit_revision);
+            }
+        }
         self.bump_changed_page_revisions();
         self.workspace.bump_version();
         let actor = self.current_actor();

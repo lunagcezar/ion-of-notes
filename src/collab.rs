@@ -323,6 +323,11 @@ pub struct CollabState {
     pub changes: std::collections::VecDeque<Change>,
     #[serde(default, skip_serializing_if = "std::collections::VecDeque::is_empty")]
     pub(crate) confirmation_scopes: std::collections::VecDeque<ConfirmationScope>,
+    /// Highest edit revision ever used by a deleted page id. Recreating that
+    /// id starts above the tombstone so stale pre-delete tokens stay rejected
+    /// (R33-02, spec 0841).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) page_revision_tombstones: std::collections::BTreeMap<String, u64>,
     pub next_seq: u64,
     /// Bumped by every recorded change; keys the read snapshot cache
     /// (spec-150).
@@ -581,6 +586,7 @@ impl CollabState {
             }],
             changes: std::collections::VecDeque::new(),
             confirmation_scopes: std::collections::VecDeque::new(),
+            page_revision_tombstones: std::collections::BTreeMap::new(),
             next_seq: 1,
             version: 0,
             versions: Vec::new(),
@@ -775,6 +781,21 @@ impl CollabState {
         while self.confirmation_scopes.len() > MAX_CHANGES {
             self.confirmation_scopes.pop_front();
         }
+    }
+
+    /// Remember the revision of a deleted page identity (spec 0841).
+    pub(crate) fn record_page_revision_tombstone(&mut self, page_id: &str, revision: u64) {
+        self.page_revision_tombstones
+            .entry(page_id.to_string())
+            .and_modify(|known| *known = (*known).max(revision))
+            .or_insert(revision);
+    }
+
+    /// First edit revision for a newly created or recreated page id.
+    pub(crate) fn initial_page_edit_revision(&self, page_id: &str) -> u64 {
+        self.page_revision_tombstones
+            .get(page_id)
+            .map_or(0, |revision| revision.saturating_add(1))
     }
 
     /// Return the union of exact changed/removed page ids since one cursor.
