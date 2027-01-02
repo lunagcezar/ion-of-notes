@@ -310,6 +310,18 @@ fn postgres_command_sequence_preserves_invariants_when_configured() {
     let Some(url) = common::postgres_test_url() else {
         return;
     };
+    let mut workspace = Workspace::seed("postgres-sequence");
+    workspace.ensure_data_sources();
+    workspace.ensure_views();
+    workspace.sync_revision_digest();
+
+    let memory = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        workspace.clone(),
+    ))));
+    let final_memory =
+        common::sequence::run_deterministic_sequence(&mut { memory }, 0x5100_1234, 36, |_| {});
+    let memory_signature = common::sequence::content_signature(&final_memory);
+
     let store = PostgresStore::open(&url).expect("open");
     let mut admin = postgres::Client::connect(&url, postgres::NoTls).expect("postgres connect");
     admin
@@ -318,10 +330,6 @@ fn postgres_command_sequence_preserves_invariants_when_configured() {
         )
         .expect("truncate");
     drop(admin);
-    let mut workspace = Workspace::seed("postgres-sequence");
-    workspace.ensure_data_sources();
-    workspace.ensure_views();
-    workspace.sync_revision_digest();
     store
         .persist_snapshots(&workspace, &CollabState::new())
         .expect("seed snapshots");
@@ -330,70 +338,19 @@ fn postgres_command_sequence_preserves_invariants_when_configured() {
         WorkspaceServer::with_stores(workspace, CollabState::new(), store.clone(), store.clone());
     server.use_snapshot_store(snapshot_store);
     let mut client = Client::new(DesktopApi::Local(Box::new(server)));
-    let initial = client.workspace_v2().expect("initial workspace");
-    let cursor = client
-        .workspace_confirmation_v2(0)
-        .expect("initial confirmation")
-        .collaboration_cursor;
-    for operation in [
-        "trash",
-        "restore-child",
-        "move-child",
-        "duplicate",
-        "reorder",
-        "replace-name",
-    ] {
-        match operation {
-            "trash" => {
-                client.trash_page_v2("p-projects").expect("trash");
-            }
-            "restore-child" => {
-                client.restore_page_v2("p-tasks").expect("restore child");
-            }
-            "move-child" => {
-                client
-                    .move_page_v2("p-tasks", Some("p-home"))
-                    .expect("move child");
-            }
-            "duplicate" => {
-                client.duplicate_page_v2("p-home").expect("duplicate");
-            }
-            "reorder" => {
-                let workspace = client.workspace_v2().expect("workspace");
-                let mut ids: Vec<String> =
-                    workspace.pages.iter().map(|page| page.id.clone()).collect();
-                ids.rotate_left(1);
-                client.reorder_pages_v2(&ids).expect("reorder");
-            }
-            _ => {
-                let mut replacement = client.workspace_v2().expect("workspace");
-                replacement.name = "Postgres sequenced".into();
-                client
-                    .replace_workspace_v2(&replacement)
-                    .expect("replace workspace");
-            }
-        }
+    let mut flush = |client: &mut Client<DesktopApi>| {
         if let DesktopApi::Local(server) = client.api_mut() {
             server.flush_persistence().expect("flush");
         }
-        let workspace = client.workspace_v2().expect("workspace after operation");
-        WorkspaceIntegrity::validate(&workspace).expect("integrity");
-        assert_eq!(
-            workspace.compute_revision_digest(),
-            workspace.revision_digest,
-            "digest coherence after {operation}"
-        );
-    }
-    let final_workspace = client.workspace_v2().expect("final workspace");
-    let confirmation = client
-        .workspace_confirmation_v2(cursor)
-        .expect("confirmation");
-    if !confirmation.reset_required {
-        assert_eq!(
-            confirmation.apply_to(&initial).expect("reconstruction"),
-            final_workspace
-        );
-    }
+    };
+    let final_workspace =
+        common::sequence::run_deterministic_sequence(&mut client, 0x5100_1234, 36, &mut flush);
+    WorkspaceIntegrity::validate(&final_workspace).expect("final integrity");
+    assert_eq!(
+        common::sequence::content_signature(&final_workspace),
+        memory_signature,
+        "PostgreSQL sequence matches in-process memory adapter"
+    );
     let reopened = PostgresStore::open(&url)
         .expect("reopen")
         .load_workspace()

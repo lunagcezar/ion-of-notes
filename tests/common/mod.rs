@@ -12,6 +12,7 @@ pub mod history_contract;
 pub mod idempotency;
 #[cfg(feature = "postgres")]
 pub mod postgres_interleaving;
+pub mod sequence;
 pub mod transactional;
 
 use ion_of_notes::model::PageDraft;

@@ -1619,3 +1619,4 @@ versions from the same read transaction.
 - Spec 852. Require typed evidence protocol version, successful status and complete physical/operational required checks before binding or certifying validated components (R33-07).
 - Spec 853. Publish evidence runs atomically under run-id directories while preserving prior evidence history and preventing destination deletion/overwrite (R33-07).
 - Spec 854. Automate physical SM-X230 validation of pending edits across immediate force-stop and background/resume, offline retry and non-overlapping remote conflict merge on an artifact-bound Android package (R33 physical validation).
+- Spec 855. Run one shared deterministic 36-step sequence with response-GET, integrity, digest, revision and confirmation invariants across memory, SQLite, HTTP and opt-in PostgreSQL adapters (R33 roadmap test matrix).
