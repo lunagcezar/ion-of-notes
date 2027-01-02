@@ -255,6 +255,12 @@ impl IonOfNotesApp {
             return false;
         };
         let conflicts = self.confirmation.conflicts().to_vec();
+        if resolution == ConflictResolution::SaveAsCopy
+            && !crate::model::ConflictPolicy::save_as_copy_supported(&conflicts, &context.local)
+        {
+            self.page_status = Some("This conflict type cannot be saved as a page copy.".into());
+            return false;
+        }
         let mut candidate = self.workspace.clone();
         if resolution == ConflictResolution::SaveAsCopy {
             let mut copied = std::collections::BTreeSet::new();

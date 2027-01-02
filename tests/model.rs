@@ -1533,3 +1533,92 @@ fn shared_editing_cycle_keeps_conflicts_and_recovery_absorbing_until_resolved() 
     assert_eq!(cycle.phase(), EditingPhase::Clean);
     assert_eq!(cycle.conflict_count(), 0);
 }
+
+#[test]
+fn typed_conflict_projection_reports_field_specific_values_and_copy_capability() {
+    use ion_of_notes::model::{ConflictPolicy, ConflictTarget, WorkspaceConflict};
+    let mut base = Workspace::seed("typed conflict projection");
+    base.page_mut("p-home").unwrap().icon = "icon:star".into();
+    base.page_mut("p-home").unwrap().parent = Some("p-start".into());
+    base.settings.landing_page = Some("p-home".into());
+    base.bump_version();
+    let mut local = base.clone();
+    local.page_mut("p-home").unwrap().icon = "icon:heart".into();
+    local.settings.landing_page = Some("p-start".into());
+    let mut remote = base.clone();
+    remote.page_mut("p-home").unwrap().icon = "icon:moon".into();
+    remote.page_mut("p-home").unwrap().title = "Remote title".into();
+    remote.page_mut("p-home").unwrap().parent = None;
+    remote.settings.landing_page = Some("p-notes".into());
+    remote.bump_version();
+
+    let icon = WorkspaceConflict {
+        resource: "page.p-home".into(),
+        field: "icon".into(),
+    };
+    assert_eq!(icon.target(), ConflictTarget::PageIcon("p-home".into()));
+    let (left, right) = icon.comparison_values(&local, &remote);
+    assert_eq!((left.as_str(), right.as_str()), ("icon:heart", "icon:moon"));
+
+    let title = WorkspaceConflict {
+        resource: "page.p-home".into(),
+        field: "title".into(),
+    };
+    let (left, right) = title.comparison_values(&local, &remote);
+    assert_eq!(left, "Home");
+    assert_eq!(right, "Remote title");
+
+    let parent = WorkspaceConflict {
+        resource: "page.p-home".into(),
+        field: "parent".into(),
+    };
+    assert_eq!(parent.target(), ConflictTarget::PageParent("p-home".into()));
+    let (left, right) = parent.comparison_values(&local, &remote);
+    assert_eq!(
+        (left.as_str(), right.as_str()),
+        ("Getting Started", "(root)")
+    );
+
+    let settings = WorkspaceConflict {
+        resource: "workspace".into(),
+        field: "settings".into(),
+    };
+    assert_eq!(settings.target(), ConflictTarget::WorkspaceSettings);
+    let (left, right) = settings.comparison_values(&local, &remote);
+    assert!(left.contains("landing_page") && right.contains("landing_page"));
+    assert_ne!(left, right);
+
+    let collection = WorkspaceConflict {
+        resource: "workspace.comments".into(),
+        field: "comment-1".into(),
+    };
+    assert!(matches!(
+        collection.target(),
+        ConflictTarget::WorkspaceCollection {
+            resource: _,
+            key,
+            deleted: false
+        } if key == "comment-1"
+    ));
+    assert!(
+        !ConflictPolicy::save_as_copy_supported(std::slice::from_ref(&settings), &local),
+        "workspace settings conflict has no page copy"
+    );
+    assert!(
+        ConflictPolicy::save_as_copy_supported(std::slice::from_ref(&icon), &local),
+        "page field conflict can preserve local page as copy"
+    );
+
+    let block = WorkspaceConflict {
+        resource: "page.p-home".into(),
+        field: "block.h1".into(),
+    };
+    assert!(matches!(
+        block.target(),
+        ConflictTarget::PageBlock {
+            page_id,
+            block_id,
+            deleted: false
+        } if page_id == "p-home" && block_id == "h1"
+    ));
+}

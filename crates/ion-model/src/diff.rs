@@ -196,6 +196,23 @@ impl ConflictPolicy {
     pub fn resolution_overwrites_remote_in_place(resolution: ConflictResolution) -> bool {
         matches!(resolution, ConflictResolution::KeepLocal)
     }
+
+    /// Save-as-copy is meaningful only when at least one conflicted page exists
+    /// locally to preserve as an independent copy (R33-10, spec 0849).
+    pub fn save_as_copy_supported(conflicts: &[WorkspaceConflict], local: &Workspace) -> bool {
+        conflicts.iter().any(|conflict| match conflict.target() {
+            ConflictTarget::PageTitle(id)
+            | ConflictTarget::PageIcon(id)
+            | ConflictTarget::PageParent(id)
+            | ConflictTarget::PageDeleted(id)
+            | ConflictTarget::PageField { page_id: id, .. }
+            | ConflictTarget::PageBlock { page_id: id, .. }
+            | ConflictTarget::PageProperty { page_id: id, .. }
+            | ConflictTarget::PageEntity { page_id: id, .. } => local.page(&id).is_some(),
+            ConflictTarget::PageCreated(id) => local.page(&id).is_some(),
+            _ => false,
+        })
+    }
 }
 
 /// Shared entity-change plan derived once from copy-on-write workspace
@@ -254,6 +271,361 @@ impl WorkspaceMutationPlan {
 pub struct WorkspaceConflict {
     pub resource: String,
     pub field: String,
+}
+
+/// Typed conflict target used consistently by UI projection, accessibility,
+/// resolution capability and tests (R33-10, spec 0849).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConflictTarget {
+    WorkspaceName,
+    WorkspaceSettings,
+    WorkspaceOrder,
+    WorkspaceCollection {
+        resource: String,
+        key: String,
+        deleted: bool,
+    },
+    PageTitle(String),
+    PageIcon(String),
+    PageParent(String),
+    PageDeleted(String),
+    PageCreated(String),
+    PageField {
+        page_id: String,
+        field: String,
+    },
+    PageBlock {
+        page_id: String,
+        block_id: String,
+        deleted: bool,
+    },
+    PageProperty {
+        page_id: String,
+        property: String,
+    },
+    PageEntity {
+        page_id: String,
+        key: String,
+        deleted: bool,
+    },
+    Unknown {
+        resource: String,
+        field: String,
+    },
+}
+
+impl WorkspaceConflict {
+    pub fn target(&self) -> ConflictTarget {
+        if self.resource == "workspace" {
+            return match self.field.as_str() {
+                "name" => ConflictTarget::WorkspaceName,
+                "settings" => ConflictTarget::WorkspaceSettings,
+                _ => ConflictTarget::Unknown {
+                    resource: self.resource.clone(),
+                    field: self.field.clone(),
+                },
+            };
+        }
+        if self.resource == "workspace.pages" && self.field == "order" {
+            return ConflictTarget::WorkspaceOrder;
+        }
+        if matches!(
+            self.resource.as_str(),
+            "workspace.comments"
+                | "workspace.databases"
+                | "workspace.data_sources"
+                | "workspace.views"
+                | "workspace.file_uploads"
+                | "workspace.assets"
+        ) {
+            let deleted = self.field.ends_with(":deleted");
+            let key = self
+                .field
+                .strip_suffix(":deleted")
+                .unwrap_or(&self.field)
+                .to_string();
+            return ConflictTarget::WorkspaceCollection {
+                resource: self.resource.clone(),
+                key,
+                deleted,
+            };
+        }
+        if let Some(page_id) = self.resource.strip_prefix("page.") {
+            let page_id = page_id.to_string();
+            return match self.field.as_str() {
+                "title" => ConflictTarget::PageTitle(page_id),
+                "icon" => ConflictTarget::PageIcon(page_id),
+                "parent" => ConflictTarget::PageParent(page_id),
+                "deleted" => ConflictTarget::PageDeleted(page_id),
+                "created" => ConflictTarget::PageCreated(page_id),
+                _ => {
+                    if let Some(block) = self.field.strip_prefix("block.") {
+                        let deleted = block.ends_with(":deleted");
+                        ConflictTarget::PageBlock {
+                            page_id,
+                            block_id: block.strip_suffix(":deleted").unwrap_or(block).to_string(),
+                            deleted,
+                        }
+                    } else if let Some(property) = self.field.strip_prefix("properties.") {
+                        ConflictTarget::PageProperty {
+                            page_id,
+                            property: property.to_string(),
+                        }
+                    } else if matches!(
+                        self.field.as_str(),
+                        "favorite"
+                            | "locked"
+                            | "available_offline"
+                            | "show_toc"
+                            | "appearance"
+                            | "discussions"
+                            | "inline_comments"
+                            | "archived"
+                            | "trashed"
+                            | "cover"
+                            | "cover_design"
+                            | "cover_focus"
+                            | "data_source_id"
+                            | "created_by"
+                            | "updated_at"
+                    ) {
+                        ConflictTarget::PageField {
+                            page_id,
+                            field: self.field.clone(),
+                        }
+                    } else {
+                        let deleted = self.field.ends_with(":deleted");
+                        ConflictTarget::PageEntity {
+                            page_id,
+                            key: self
+                                .field
+                                .strip_suffix(":deleted")
+                                .unwrap_or(&self.field)
+                                .to_string(),
+                            deleted,
+                        }
+                    }
+                }
+            };
+        }
+        ConflictTarget::Unknown {
+            resource: self.resource.clone(),
+            field: self.field.clone(),
+        }
+    }
+
+    /// Human-readable local/remote values for comparison UI and accessibility.
+    /// Uses the typed target so new page fields/properties never fall back to
+    /// an unrelated title value.
+    pub fn comparison_values(&self, local: &Workspace, remote: &Workspace) -> (String, String) {
+        let deleted = "(deleted)";
+        let page_value = |workspace: &Workspace, page_id: &str, field: &str| {
+            workspace
+                .page(page_id)
+                .map(|page| page_field_display(page, field))
+                .unwrap_or_else(|| deleted.to_string())
+        };
+        match self.target() {
+            ConflictTarget::WorkspaceName => (local.name.clone(), remote.name.clone()),
+            ConflictTarget::WorkspaceSettings => (
+                settings_difference_display(&local.settings, &remote.settings, true),
+                settings_difference_display(&local.settings, &remote.settings, false),
+            ),
+            ConflictTarget::WorkspaceOrder => {
+                (page_order_display(local), page_order_display(remote))
+            }
+            ConflictTarget::WorkspaceCollection {
+                ref resource,
+                ref key,
+                ..
+            } => (
+                collection_entity_display(local, resource, key),
+                collection_entity_display(remote, resource, key),
+            ),
+            ConflictTarget::PageTitle(id) => (
+                page_value(local, &id, "title"),
+                page_value(remote, &id, "title"),
+            ),
+            ConflictTarget::PageIcon(id) => (
+                page_value(local, &id, "icon"),
+                page_value(remote, &id, "icon"),
+            ),
+            ConflictTarget::PageParent(id) => {
+                (parent_display(local, &id), parent_display(remote, &id))
+            }
+            ConflictTarget::PageField { page_id, field } => (
+                page_value(local, &page_id, &field),
+                page_value(remote, &page_id, &field),
+            ),
+            ConflictTarget::PageDeleted(id)
+            | ConflictTarget::PageCreated(id)
+            | ConflictTarget::PageEntity { page_id: id, .. } => {
+                if let ConflictTarget::PageEntity { ref key, .. } = self.target() {
+                    let display = |workspace: &Workspace| {
+                        workspace
+                            .page(&id)
+                            .and_then(|page| entity_display(page, key))
+                            .unwrap_or_else(|| deleted.to_string())
+                    };
+                    (display(local), display(remote))
+                } else {
+                    let display = |workspace: &Workspace| {
+                        workspace
+                            .page(&id)
+                            .map(|page| page.title.clone())
+                            .unwrap_or_else(|| deleted.to_string())
+                    };
+                    (display(local), display(remote))
+                }
+            }
+            ConflictTarget::PageBlock {
+                ref page_id,
+                ref block_id,
+                ..
+            } => {
+                let display = |workspace: &Workspace| {
+                    workspace
+                        .page(page_id)
+                        .and_then(|page| find_block(&page.blocks, block_id))
+                        .map(|block| block.text.clone())
+                        .unwrap_or_else(|| deleted.to_string())
+                };
+                (display(local), display(remote))
+            }
+            ConflictTarget::PageProperty {
+                ref page_id,
+                ref property,
+            } => {
+                let display = |workspace: &Workspace| {
+                    workspace
+                        .page(page_id)
+                        .and_then(|page| page.properties.get(property))
+                        .and_then(|value| serde_json::to_string(value).ok())
+                        .unwrap_or_else(|| "(none)".to_string())
+                };
+                (display(local), display(remote))
+            }
+            ConflictTarget::Unknown { .. } => ("(changed)".to_string(), "(changed)".to_string()),
+        }
+    }
+}
+
+fn page_field_display(page: &super::Page, field: &str) -> String {
+    if field == "parent" {
+        return page.parent.clone().unwrap_or_else(|| "(root)".to_string());
+    }
+    let value = serde_json::to_value(page).ok();
+    let Some(value) = value.and_then(|value| value.get(field).cloned()) else {
+        return "(none)".to_string();
+    };
+    match value {
+        serde_json::Value::Null => "(none)".to_string(),
+        serde_json::Value::String(text) => text,
+        serde_json::Value::Bool(flag) => flag.to_string(),
+        serde_json::Value::Number(number) => number.to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn parent_display(workspace: &Workspace, page_id: &str) -> String {
+    let Some(page) = workspace.page(page_id) else {
+        return "(deleted)".to_string();
+    };
+    match page.parent.as_deref() {
+        None => "(root)".to_string(),
+        Some(parent) => workspace
+            .page(parent)
+            .map(|page| page.title.clone())
+            .unwrap_or_else(|| format!("(missing: {parent})")),
+    }
+}
+
+fn page_order_display(workspace: &Workspace) -> String {
+    workspace
+        .pages
+        .iter()
+        .map(|page| page.title.clone())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+fn settings_difference_display<T: serde::Serialize>(
+    settings: &T,
+    other: &T,
+    local_side: bool,
+) -> String {
+    let left = serde_json::to_value(settings).unwrap_or(serde_json::Value::Null);
+    let right = serde_json::to_value(other).unwrap_or(serde_json::Value::Null);
+    match (&left, &right) {
+        (serde_json::Value::Object(left_map), serde_json::Value::Object(right_map)) => {
+            let source = if local_side { left_map } else { right_map };
+            let keys: Vec<&String> = left_map
+                .keys()
+                .chain(right_map.keys())
+                .filter(|key| left_map.get(*key) != right_map.get(*key))
+                .collect();
+            let mut keys_unique = keys;
+            keys_unique.sort();
+            keys_unique.dedup();
+            if keys_unique.is_empty() {
+                return "(unchanged)".to_string();
+            }
+            keys_unique
+                .into_iter()
+                .map(|key| {
+                    format!(
+                        "{key}={}",
+                        source
+                            .get(key)
+                            .map_or_else(|| "(none)".to_string(), |value| value.to_string())
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+        _ if left_side_equal(&left, &right, local_side) => "(unchanged)".to_string(),
+        _ => serde_json::to_string(&left).unwrap_or_default(),
+    }
+}
+
+fn left_side_equal(left: &serde_json::Value, right: &serde_json::Value, local_side: bool) -> bool {
+    left == right || !local_side && right != left
+}
+
+fn collection_entity_display(workspace: &Workspace, resource: &str, key: &str) -> String {
+    let value = match resource {
+        "workspace.comments" => serde_json::to_value(&workspace.comments).ok(),
+        "workspace.databases" => serde_json::to_value(&workspace.databases).ok(),
+        "workspace.data_sources" => serde_json::to_value(&workspace.data_sources).ok(),
+        "workspace.views" => serde_json::to_value(&workspace.views).ok(),
+        "workspace.file_uploads" => serde_json::to_value(&workspace.file_uploads).ok(),
+        "workspace.assets" => serde_json::to_value(&workspace.assets).ok(),
+        _ => None,
+    };
+    value
+        .and_then(|value| value.as_array().cloned())
+        .and_then(|items| {
+            items
+                .into_iter()
+                .find(|item| item.get("id").and_then(|id| id.as_str()) == Some(key))
+        })
+        .map_or_else(|| "(deleted)".to_string(), |item| item.to_string())
+}
+
+fn entity_display(page: &super::Page, key: &str) -> Option<String> {
+    for collection in [
+        serde_json::to_value(&page.comments).ok()?,
+        serde_json::to_value(&page.rows).ok()?,
+    ] {
+        if let Some(item) = collection.as_array().and_then(|items| {
+            items
+                .iter()
+                .find(|item| item.get("id").and_then(|id| id.as_str()) == Some(key))
+        }) {
+            return Some(item.to_string());
+        }
+    }
+    None
 }
 
 /// Result of a three-way confirmation reconciliation (spec 0777).

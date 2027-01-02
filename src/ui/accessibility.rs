@@ -1163,14 +1163,37 @@ impl IonOfNotesApp {
                 None,
                 Target::WorkspaceConflictKeepLocal,
             ));
-            children.push(tree.action(
-                "main.conflict.save_copy",
-                Role::Button,
-                button(2),
-                &crate::i18n::t("ui_workspace_conflict_save_copy"),
-                None,
-                Target::WorkspaceConflictSaveCopy,
-            ));
+            let can_save_copy = crate::model::ConflictPolicy::save_as_copy_supported(
+                self.confirmation.conflicts(),
+                &context.local,
+            );
+            if can_save_copy {
+                children.push(tree.action(
+                    "main.conflict.save_copy",
+                    Role::Button,
+                    button(2),
+                    &crate::i18n::t("ui_workspace_conflict_save_copy"),
+                    None,
+                    Target::WorkspaceConflictSaveCopy,
+                ));
+            } else {
+                let id = tree.node(
+                    "main.conflict.save_copy",
+                    Role::Button,
+                    button(2),
+                    Some(&crate::i18n::t("ui_workspace_conflict_save_copy")),
+                    None,
+                    None,
+                );
+                if let Some((_, node)) = tree
+                    .nodes
+                    .iter_mut()
+                    .find(|(candidate, _)| *candidate == id)
+                {
+                    node.set_disabled();
+                }
+                children.push(id);
+            }
             if self.conflict_confirm_remote {
                 let id = tree.node(
                     "main.conflict.use_remote",
@@ -1234,7 +1257,6 @@ impl IonOfNotesApp {
                 for (index, conflict) in self.confirmation.conflicts().iter().enumerate() {
                     let (label, local, remote) = super::conflict_view::conflict_values(
                         conflict,
-                        &self.workspace,
                         &context.local,
                         &context.remote,
                     );
