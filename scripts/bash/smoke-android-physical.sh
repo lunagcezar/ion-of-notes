@@ -84,6 +84,7 @@ for _ in $(seq 1 10); do
 done
 [ -n "$pid" ] || { "$adb" -s "$serial" logcat -d -v threadtime > "$out/logcat.txt" || true; echo "Android process was not alive after launch" >&2; exit 1; }
 "$adb" -s "$serial" logcat -d -v threadtime > "$out/logcat.txt" 2>&1 || true
+grep -Ei 'ionofnotes|ion_of_notes|ion-of-notes|com\.ionofnotes\.app' "$out/logcat.txt" > "$out/application-log.txt" 2>/dev/null || true
 if grep -Eq 'ion-of-notes Android startup failed|Process: com\.ionofnotes\.app|panicked at' "$out/logcat.txt"; then
     echo "runtime errors found in logcat" >&2; exit 1
 fi
@@ -135,6 +136,7 @@ if [ "$protocol" -eq 1 ]; then
     fi
     "$adb" -s "$serial" exec-out screencap -p > "$out/force-stop-relaunch.png" 2>/dev/null || true
     "$adb" -s "$serial" logcat -d -v threadtime > "$out/logcat.txt" 2>&1 || true
+    grep -Ei 'ionofnotes|ion_of_notes|ion-of-notes|com\.ionofnotes\.app' "$out/logcat.txt" > "$out/application-log.txt" 2>/dev/null || true
     if grep -Eq 'ion-of-notes Android startup failed|Process: com\.ionofnotes\.app|panicked at' "$out/logcat.txt"; then
         echo "runtime errors found in protocol logcat" >&2; exit 1
     fi
@@ -164,6 +166,7 @@ summary = {
         "install": str(out / "install.txt"),
         "launch": str(out / "launch.txt"),
         "logcat": str(out / "logcat.txt"),
+        "application_log": str(out / "application-log.txt"),
         "screenshot": str(out / "first-frame.png"),
     },
     "checks": {

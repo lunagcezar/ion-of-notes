@@ -1,7 +1,0 @@
-SM-X230
-samsung
-17
-37
-arm64-v8a
-Physical size: 1200x1920
-Physical density: 240

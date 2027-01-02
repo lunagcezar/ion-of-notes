@@ -1615,3 +1615,4 @@ versions from the same read transaction.
 - Spec 848. Normalize successive conflict transitions per resource so page/block deletions supersede prior field conflicts and remain explicitly resolvable (R33-05).
 - Spec 849. Replace stringly conflict comparison with typed targets for all page/workspace/block/property/collection values and gate SaveAsCopy availability to supported page conflicts (R33-10).
 - Spec 850. Make E2EE conflict-draft/copy recovery lookup event-driven with cached local draft key and per-page lookup state so stable render frames perform zero private storage reads (R33-09).
+- Spec 851. Restore committed-range whitespace gate and sanitize public validation evidence (filtered application logs, removed identifiers/absolute paths, normalized checksums) while keeping raw diagnostics private (R33-08).

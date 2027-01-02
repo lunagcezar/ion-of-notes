@@ -214,3 +214,15 @@ evidence:
 reported `validated packaged components: android-client-apk,
 android-server-node`; the Linux server node hash (`3c9a41ff…`) is recorded as
 an external runtime component not packaged in the Android archive.
+
+
+## Evidence privacy and sanitization (spec 0851)
+
+Public evidence bundles contain only sanitized material: no physical serial,
+no absolute host paths, no raw system-wide logcat, and no trailing whitespace.
+`evidence_bundle.py bind` filters physical application logs to lines referencing
+the app, sanitizes runtime/summary metadata and normalizes copied logs before
+writing `checksums.txt`; raw device details/logcat remain only in private
+`target/` diagnostics. The raw R32 evidence bundle committed in c44a9907 was
+removed from the current tree; rewriting that local history requires explicit
+authorization.

@@ -132,6 +132,74 @@ def copy_if_file(source: Path, destination_dir: Path, prefix: str, copied: list[
         pass
 
 
+def clean_text_lines(text: str) -> str:
+    """Strip trailing whitespace and blank-only trailing lines for public logs."""
+    lines = [line.rstrip() for line in text.splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def sanitize_application_log(source: Path, destination: Path) -> bool:
+    try:
+        if not source.is_file():
+            return False
+        kept = []
+        for line in source.read_text(errors="replace").splitlines():
+            clean = line.rstrip()
+            lower = clean.lower()
+            if any(
+                token in lower
+                for token in (
+                    "ionofnotes",
+                    "ion_of_notes",
+                    "ion-of-notes",
+                    "com.ionofnotes.app",
+                )
+            ):
+                kept.append(clean)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(("\n".join(kept) + "\n") if kept else "")
+        return True
+    except OSError:
+        return False
+
+
+def sanitize_physical_summary(summary: dict) -> dict:
+    public = dict(summary)
+    for key in ("serial", "apk", "pid"):
+        public.pop(key, None)
+    public["device_serial"] = None
+    evidence = summary.get("evidence") or {}
+    public["evidence"] = {
+        key: Path(value).name
+        for key, value in evidence.items()
+        if isinstance(value, str)
+        and key not in {"devices", "logcat"}
+    }
+    protocol = summary.get("protocol_evidence") or {}
+    public["protocol_evidence"] = {
+        key: Path(value).name for key, value in protocol.items() if isinstance(value, str)
+    }
+    return public
+
+
+def sanitize_operational_summary(summary: dict) -> dict:
+    public = dict(summary)
+    for key in ("linux_binary", "android_binary", "linux_node_port", "android_node_forwarded_port"):
+        public.pop(key, None)
+    # Keep the sandbox/test port numbers out of the public record; hashes,
+    # scenarios and status remain.
+    for key in ("postgres_port", "redis_port"):
+        public.pop(key, None)
+    logs = summary.get("logs") or {}
+    public["logs"] = {
+        "linux_runs": [Path(path).name for path in logs.get("linux_runs", [])],
+        "android_runs": [Path(path).name for path in logs.get("android_runs", [])],
+    }
+    return public
+
+
 def bind(args: argparse.Namespace) -> int:
     package = Path(args.package).resolve()
     manifest = load_json(package / "manifest.json")
@@ -150,8 +218,10 @@ def bind(args: argparse.Namespace) -> int:
     if not key or not HEX64.fullmatch(key):
         print("FAIL: cannot determine package artifact identity", file=sys.stderr)
         return 1
-    physical = load_json(Path(args.physical)) if args.physical else None
-    operational = load_json(Path(args.operational)) if args.operational else None
+    physical_raw = load_json(Path(args.physical)) if args.physical else None
+    operational_raw = load_json(Path(args.operational)) if args.operational else None
+    physical = sanitize_physical_summary(physical_raw) if physical_raw else None
+    operational = sanitize_operational_summary(operational_raw) if operational_raw else None
     if physical is None and operational is None:
         print("FAIL: at least one physical or operational summary is required", file=sys.stderr)
         return 1
@@ -173,23 +243,38 @@ def bind(args: argparse.Namespace) -> int:
     shutil.copy2(package / "manifest.json", destination / "manifest.json")
     logs_dir = destination / "logs"
     copied: list[Path] = []
-    if physical:
-        for key_name, path_value in (physical.get("evidence") or {}).items():
-            if isinstance(path_value, str):
-                copy_if_file(Path(path_value), logs_dir, "physical", copied)
-        for key_name, path_value in (physical.get("protocol_evidence") or {}).items():
+    if physical_raw:
+        raw_evidence = physical_raw.get("evidence") or {}
+        app_log = raw_evidence.get("application_log") or raw_evidence.get("logcat")
+        if isinstance(app_log, str):
+            logs_dir.mkdir(parents=True, exist_ok=True)
+            target = logs_dir / "physical-application-log.txt"
+            if sanitize_application_log(Path(app_log), target):
+                copied.append(target)
+        for key_name, path_value in raw_evidence.items():
+            if not isinstance(path_value, str) or key_name in {"devices", "logcat", "application_log"}:
+                continue
+            copy_if_file(Path(path_value), logs_dir, "physical", copied)
+        for path_value in (physical_raw.get("protocol_evidence") or {}).values():
             if isinstance(path_value, str):
                 copy_if_file(Path(path_value), logs_dir, "physical-protocol", copied)
-    if operational:
-        logs = operational.get("logs") or {}
-        for path_value in logs.get("linux_runs", []):
+    if operational_raw:
+        raw_logs = operational_raw.get("logs") or {}
+        for path_value in raw_logs.get("linux_runs", []):
             copy_if_file(Path(path_value), logs_dir, "linux", copied)
-        for path_value in logs.get("android_runs", []):
+        for path_value in raw_logs.get("android_runs", []):
             copy_if_file(Path(path_value), logs_dir, "android", copied)
         for field in ("linux", "android"):
-            path_value = logs.get(field)
+            path_value = raw_logs.get(field)
             if isinstance(path_value, str):
                 copy_if_file(Path(path_value), logs_dir, field, copied)
+    # Normalize copied text logs to avoid trailing whitespace in public evidence.
+    for path in copied:
+        if path.suffix in {".log", ".txt"} and path.is_file():
+            try:
+                path.write_text(clean_text_lines(path.read_text(errors="replace")))
+            except OSError:
+                pass
     runtime = {
         "recorded_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "source_commit": commit,
