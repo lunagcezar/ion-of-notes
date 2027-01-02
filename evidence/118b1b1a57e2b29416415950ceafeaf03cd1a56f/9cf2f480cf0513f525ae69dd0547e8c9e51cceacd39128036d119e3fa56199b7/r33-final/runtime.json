@@ -1,0 +1,49 @@
+{
+  "recorded_at": "2027-01-02T02:48:32.249858+00:00",
+  "source_commit": "118b1b1a57e2b29416415950ceafeaf03cd1a56f",
+  "artifact_key": "9cf2f480cf0513f525ae69dd0547e8c9e51cceacd39128036d119e3fa56199b7",
+  "run_id": "r33-final",
+  "platform": "android",
+  "target": "aarch64-linux-android",
+  "profile": "debug",
+  "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "features": "postgres,redis",
+  "source_dirty": false,
+  "physical": {
+    "device_serial": null,
+    "device_model": "SM-X230",
+    "android_api": 37,
+    "status": "physical-smoke-captured",
+    "checks": {
+      "clean_install": true,
+      "first_frame_rendered": true,
+      "process_alive": true,
+      "logcat_clean": true,
+      "background_resume": true,
+      "rotation_survived": true,
+      "force_stop_relaunch": true
+    }
+  },
+  "operational": {
+    "host_os": "Linux-7.4.0-6-cachyos-x86_64-with-glibc2.44",
+    "device_serial": null,
+    "device_model": "SM-X230",
+    "android_api": "37",
+    "status": "passed",
+    "scenarios": {
+      "services": "PostgreSQL postgres:16-bookworm on 44647, Redis redis:7-alpine on 57063",
+      "startup-two-nodes": "Linux node 36993 (node-linux) and Android node forwarded 60771 (node-android) ready; PostgreSQL content store (no shared filesystem mount)",
+      "cross-node-auth": "Linux session used on Android, logout revoked on both, Android session used on Linux",
+      "cross-node-pages": "create on Linux, edit on Android, read exact title on Linux",
+      "redis-shared-rate-store": "Redis contains 2 shared ion:rate:* keys while Linux and Android nodes serve the same session",
+      "cross-node-crdt": "Android-seeded CRDT converged with Linux REST replacement",
+      "cross-node-media": "512 KiB upload on Linux read byte-exact (full+206 range) on Android via PostgreSQL content row; sha256 16d1659a073080f7268b3c7aa5ebc57e9292c82b45f86b253204b56c2c7a2d1c",
+      "android-offline-linux-serves": "Android node stopped; Linux node stayed ready and accepted a write",
+      "android-restart-recovery": "Android node restarted and read the write acknowledged during its outage",
+      "linux-offline-android-serves": "Linux node stopped; Android node stayed ready and accepted a write",
+      "linux-restart-recovery": "Linux node restarted and both nodes returned the Android acknowledged write",
+      "client-endpoint-failover": "both endpoints share workspace/session/media/CRDT; with one node offline only the surviving endpoint answers, matching the client failover pool behavior tested in tests/remote.rs",
+      "redis-shared-quota": "per-workspace limit 10 in shared Redis: 6 Linux + 4 Android requests accepted, next request on each node returned 429 rate_limited, following window reset accepted both"
+    }
+  }
+}

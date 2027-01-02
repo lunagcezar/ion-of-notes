@@ -501,6 +501,10 @@ def tap_token(adb: Adb, token: dict):
 
 
 def focus_home_paragraph(adb: Adb, output: Path, label: str) -> None:
+    # A resumed app may still show the soft keyboard from the previous edit;
+    # hide it first so the page content is back in the OCR viewport.
+    adb.hide_ime()
+    time.sleep(0.4)
     shot = adb.screenshot(output / f"{label}-locate.png")
     tokens = ocr_tokens(shot)
     # The Home page's first text block contains the word "grouped". The sidebar

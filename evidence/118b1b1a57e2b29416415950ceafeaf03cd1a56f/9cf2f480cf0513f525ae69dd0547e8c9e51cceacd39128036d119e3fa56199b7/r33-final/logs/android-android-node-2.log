@@ -1,0 +1,4 @@
+ion-of-notes API listening on http://127.0.0.1:8787
+[2m2027-01-02T02:47:15.901122Z[0m [32m INFO[0m [2mpostgres::config[0m[2m:[0m NOTICE: relation "api_tokens" already exists, skipping
+[2m2027-01-02T02:47:15.901829Z[0m [32m INFO[0m [2mpostgres::config[0m[2m:[0m NOTICE: relation "api_tokens_member" already exists, skipping
+[2m2027-01-02T02:47:15.902266Z[0m [32m INFO[0m [2mpostgres::config[0m[2m:[0m NOTICE: relation "api_tokens_hash" already exists, skipping

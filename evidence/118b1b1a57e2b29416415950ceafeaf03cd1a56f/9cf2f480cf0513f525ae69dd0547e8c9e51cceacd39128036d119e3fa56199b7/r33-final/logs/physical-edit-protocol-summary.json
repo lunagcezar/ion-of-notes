@@ -1,0 +1,25 @@
+{
+  "spec": 854,
+  "status": "passed",
+  "device_model": "SM-X230",
+  "android_api": 37,
+  "apk_sha256": "9cf2f480cf0513f525ae69dd0547e8c9e51cceacd39128036d119e3fa56199b7",
+  "package_source_commit": "118b1b1a57e2b29416415950ceafeaf03cd1a56f",
+  "package_source_dirty": false,
+  "validation_script_source_dirty": true,
+  "checks": {
+    "clean_install": true,
+    "server_session_restored": true,
+    "pending_edit_persisted": true,
+    "pending_edit_visible_after_relaunch": true,
+    "background_edit_persisted": true,
+    "background_edit_visible_after_resume": true,
+    "offline_edit_queued_locally": true,
+    "remote_concurrent_edit_saved": true,
+    "offline_conflict_merged_on_server": true,
+    "offline_conflict_merged_in_ui": true,
+    "merged_result_survives_relaunch": true,
+    "logcat_clean": true
+  },
+  "recorded_at": "2027-01-02T02:46:12.154191+00:00"
+}

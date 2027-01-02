@@ -1,0 +1,7 @@
+Starting: Intent { cmp=com.ionofnotes.app/.IonActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.ionofnotes.app/.IonActivity
+TotalTime: 224
+WaitTime: 233
+Complete

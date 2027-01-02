@@ -187,11 +187,16 @@ def sanitize_physical_summary(summary: dict) -> dict:
 
 def sanitize_operational_summary(summary: dict) -> dict:
     public = dict(summary)
-    for key in ("linux_binary", "android_binary", "linux_node_port", "android_node_forwarded_port"):
-        public.pop(key, None)
-    # Keep the sandbox/test port numbers out of the public record; hashes,
-    # scenarios and status remain.
-    for key in ("postgres_port", "redis_port"):
+    for key in (
+        "linux_binary",
+        "android_binary",
+        "linux_node_port",
+        "android_node_forwarded_port",
+        "postgres_port",
+        "redis_port",
+        "device_serial",
+        "serial",
+    ):
         public.pop(key, None)
     logs = summary.get("logs") or {}
     public["logs"] = {

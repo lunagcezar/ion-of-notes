@@ -1,0 +1,2 @@
+ion-of-notes API listening on http://127.0.0.1:8787
+[2m2027-01-02T02:47:22.958577Z[0m [33m WARN[0m [2mion_of_notes::server::web[0m[2m:[0m cluster maintenance failed; will retry [3merror[0m[2m=[0mconnection pool acquire timed out

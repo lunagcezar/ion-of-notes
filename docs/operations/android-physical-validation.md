@@ -363,3 +363,25 @@ logs and removes serial/absolute host paths; raw system logcat is never
 published. Runtime panics/startup errors in logcat fail the protocol. Checks
 not executed in this environment (Windows-native installation and independent
 third-party cryptographic audit) remain skipped or unrun and are not claimed.
+
+
+### R33 final package physical run record
+
+Clean final package APK
+`9cf2f480cf0513f525ae69dd0547e8c9e51cceacd39128036d119e3fa56199b7`
+(source commit `118b1b1a57e2b29416415950ceafeaf03cd1a56f`) was validated on
+`SM-X230` (`RXGL80HHHSP`, API 37) under
+`target/android/physical/r33-final/` and
+`target/android/physical/r33-final-edit/`:
+
+- lifecycle protocol: clean install, first frame, process alive, clean logcat,
+  background/resume, rotation and cold force-stop relaunch passed;
+- edit/recovery/conflict protocol: disposable self-hosted server + proxy,
+  remembered session restore, IME pending edit across immediate force-stop,
+  background/resume retention, offline queued edit, remote concurrent edit,
+  server/UI merge and final relaunch passed (12 checks, `logcat_clean=true`).
+
+Sanitized summaries and evidence are bound in the R33 final evidence run under
+`evidence/118b1b1a57e2b29416415950ceafeaf03cd1a56f/9cf2f480cf0513f525ae69dd0547e8c9e51cceacd39128036d119e3fa56199b7/r33-final/`;
+the raw target diagnostics stay private. Windows-native installation and
+independent third-party cryptographic audit remain unrun external checks.

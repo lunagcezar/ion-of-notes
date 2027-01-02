@@ -235,3 +235,22 @@ protocol and all seven checks true; operational evidence requires
 `status=passed`, valid server hashes and all required cross-node/quota
 scenarios present without failure. Bundles record `evidence_protocol` version 1
 and verification re-runs these checks.
+
+
+## R33 final package evidence (spec 0858)
+
+Clean final package source commit
+`118b1b1a57e2b29416415950ceafeaf03cd1a56f` (`source_dirty=false`) produced
+APK `9cf2f480cf0513f525ae69dd0547e8c9e51cceacd39128036d119e3fa56199b7`
+(315,044,321 bytes), Android server
+`21c0ed51e9ca4ddf6d8cf6716f714a97f3fa98c6d26e140e8d02aaa0d6600864`
+(179,218,296 bytes) and archive
+`b8bced087aba75909049f3ed6fd62051f57a9c8585466fd76d71009d567a86d0`.
+The sanitized evidence run
+`evidence/118b1b1a57e2b29416415950ceafeaf03cd1a56f/9cf2f480cf0513f525ae69dd0547e8c9e51cceacd39128036d119e3fa56199b7/r33-final/`
+binds the physical lifecycle/edit protocol summaries (SM-X230, API 37),
+Linux+Android operational rehearsal logs and checksums; verification reports
+validated packaged components `android-client-apk` and `android-server-node`
+and the Linux node as an observed external runtime component. Raw R32 evidence
+removed from the current tree remains in prior local commit history; history
+rewrite requires explicit authorization.

@@ -996,6 +996,7 @@ fn evidence_bundle_binds_validated_components_to_package_bytes() {
         serde_json::json!({
             "status": "passed",
             "host_os": "linux",
+            "device_serial": "TEST-SERIAL",
             "android_binary_sha256": server_sha,
             "linux_binary_sha256": sha(b"external linux node"),
             "scenarios": scenarios,
