@@ -1,0 +1,125 @@
+{
+  "source_commit": "f5265665304fa1d23295380dc3d735e8a3ce1f33",
+  "artifact_key": "117f7f761850f9b4632ef9c2f8c027c123364405514061e784115ee6dcae4486",
+  "components": [
+    {
+      "component": "android-client-apk",
+      "validation": "physical",
+      "observed_sha256": "117f7f761850f9b4632ef9c2f8c027c123364405514061e784115ee6dcae4486",
+      "package_artifact": "ion-of-notes.apk",
+      "expected_sha256": "117f7f761850f9b4632ef9c2f8c027c123364405514061e784115ee6dcae4486",
+      "match": true,
+      "source": "physical summary"
+    },
+    {
+      "component": "android-server-node",
+      "validation": "operational",
+      "observed_sha256": "9a208b3aa141d28df336592609be0a79f0e0e156e0c255a5af6d035545fc1ba1",
+      "package_artifact": "ion-of-notes-server",
+      "expected_sha256": "9a208b3aa141d28df336592609be0a79f0e0e156e0c255a5af6d035545fc1ba1",
+      "match": true,
+      "source": "operational summary"
+    },
+    {
+      "component": "linux-server-node",
+      "validation": "operational",
+      "observed_sha256": "3c9a41ff45ba669146c50463d613d32abda7d403956b32d5aa593d7a05093696",
+      "package_artifact": null,
+      "expected_sha256": null,
+      "match": null,
+      "source": "operational summary (external x86_64 node binary, not in this package)"
+    }
+  ],
+  "physical": {
+    "spec": 675,
+    "status": "physical-smoke-captured",
+    "serial": "RXGL80HHHSP",
+    "model": "SM-X230",
+    "android_api": 37,
+    "display": "Physical size: 1200x1920",
+    "apk": "/home/luna/Workspace/ion-of-notes/dist/android-arm64-v8a/ion-of-notes.apk",
+    "apk_sha256": "117f7f761850f9b4632ef9c2f8c027c123364405514061e784115ee6dcae4486",
+    "pid": "7845",
+    "recorded_at": "2027-01-02T00:13:15.266084+00:00",
+    "evidence": {
+      "devices": "/home/luna/Workspace/ion-of-notes/target/android/physical/r32-final/devices.txt",
+      "device": "/home/luna/Workspace/ion-of-notes/target/android/physical/r32-final/device.txt",
+      "install": "/home/luna/Workspace/ion-of-notes/target/android/physical/r32-final/install.txt",
+      "launch": "/home/luna/Workspace/ion-of-notes/target/android/physical/r32-final/launch.txt",
+      "logcat": "/home/luna/Workspace/ion-of-notes/target/android/physical/r32-final/logcat.txt",
+      "screenshot": "/home/luna/Workspace/ion-of-notes/target/android/physical/r32-final/first-frame.png"
+    },
+    "checks": {
+      "clean_install": true,
+      "first_frame_rendered": true,
+      "process_alive": true,
+      "logcat_clean": true,
+      "background_resume": true,
+      "rotation_survived": true,
+      "force_stop_relaunch": true
+    },
+    "protocol_automated": true,
+    "protocol_evidence": {
+      "background_resume": "/home/luna/Workspace/ion-of-notes/target/android/physical/r32-final/background-resume.png",
+      "rotation_landscape": "/home/luna/Workspace/ion-of-notes/target/android/physical/r32-final/rotation-landscape.png",
+      "rotation_portrait": "/home/luna/Workspace/ion-of-notes/target/android/physical/r32-final/rotation-portrait.png",
+      "force_stop_relaunch": "/home/luna/Workspace/ion-of-notes/target/android/physical/r32-final/force-stop-relaunch.png"
+    },
+    "manual_protocol_pending": [
+      "IME preedit and rotation",
+      "TalkBack labels and focus order",
+      "unacknowledged edit flush/recovery",
+      "offline reconnect and conflict",
+      "history restore",
+      "export and complete backup restore"
+    ]
+  },
+  "operational": {
+    "status": "passed",
+    "recorded_at": "2027-01-02T00:14:01.310082+00:00",
+    "host_os": "Linux-7.4.0-6-cachyos-x86_64-with-glibc2.44",
+    "device_serial": "RXGL80HHHSP",
+    "device_model": "SM-X230",
+    "android_api": "37",
+    "linux_node_port": 35407,
+    "android_node_forwarded_port": 56989,
+    "postgres_port": 38347,
+    "redis_port": 57003,
+    "page_id": "fdc0c0b8-00be-42ae-884c-e72e66578240",
+    "media_id": "media-video-60dd5386-89c0-4474-9967-bc138f8691b9",
+    "media_sha256": "960bb88ddcc375758299fa6bce67593f90a12fd00b5816fedd6890fe847d79fd",
+    "linux_binary": "/home/luna/Workspace/ion-of-notes/target/debug/ion-of-notes-server",
+    "linux_binary_sha256": "3c9a41ff45ba669146c50463d613d32abda7d403956b32d5aa593d7a05093696",
+    "android_binary": "/home/luna/Workspace/ion-of-notes/target/aarch64-linux-android/debug/ion-of-notes-server",
+    "android_binary_sha256": "9a208b3aa141d28df336592609be0a79f0e0e156e0c255a5af6d035545fc1ba1",
+    "logs": {
+      "linux": "/home/luna/Workspace/ion-of-notes/target/android-node-r32-final/linux-node-3.log",
+      "android": "/home/luna/Workspace/ion-of-notes/target/android-node-r32-final/android-node-3.log",
+      "linux_runs": [
+        "/home/luna/Workspace/ion-of-notes/target/android-node-r32-final/linux-node-1.log",
+        "/home/luna/Workspace/ion-of-notes/target/android-node-r32-final/linux-node-2.log",
+        "/home/luna/Workspace/ion-of-notes/target/android-node-r32-final/linux-node-3.log"
+      ],
+      "android_runs": [
+        "/home/luna/Workspace/ion-of-notes/target/android-node-r32-final/android-node-1.log",
+        "/home/luna/Workspace/ion-of-notes/target/android-node-r32-final/android-node-2.log",
+        "/home/luna/Workspace/ion-of-notes/target/android-node-r32-final/android-node-3.log"
+      ]
+    },
+    "scenarios": {
+      "services": "PostgreSQL postgres:16-bookworm on 38347, Redis redis:7-alpine on 57003",
+      "startup-two-nodes": "Linux node 35407 (node-linux) and Android node forwarded 56989 (node-android) ready; PostgreSQL content store (no shared filesystem mount)",
+      "cross-node-auth": "Linux session used on Android, logout revoked on both, Android session used on Linux",
+      "cross-node-pages": "create on Linux, edit on Android, read exact title on Linux",
+      "redis-shared-rate-store": "Redis contains 2 shared ion:rate:* keys while Linux and Android nodes serve the same session",
+      "cross-node-crdt": "Android-seeded CRDT converged with Linux REST replacement",
+      "cross-node-media": "512 KiB upload on Linux read byte-exact (full+206 range) on Android via PostgreSQL content row; sha256 960bb88ddcc375758299fa6bce67593f90a12fd00b5816fedd6890fe847d79fd",
+      "android-offline-linux-serves": "Android node stopped; Linux node stayed ready and accepted a write",
+      "android-restart-recovery": "Android node restarted and read the write acknowledged during its outage",
+      "linux-offline-android-serves": "Linux node stopped; Android node stayed ready and accepted a write",
+      "linux-restart-recovery": "Linux node restarted and both nodes returned the Android acknowledged write",
+      "client-endpoint-failover": "both endpoints share workspace/session/media/CRDT; with one node offline only the surviving endpoint answers, matching the client failover pool behavior tested in tests/remote.rs",
+      "redis-shared-quota": "per-workspace limit 10 in shared Redis: 6 Linux + 4 Android requests accepted, next request on each node returned 429 rate_limited, following window reset accepted both"
+    }
+  }
+}

@@ -1,0 +1,3 @@
+List of devices attached
+RXGL80HHHSP            device usb:1-2 product:gta11pwifixx model:SM_X230 device:gta11pwifi transport_id:3
+

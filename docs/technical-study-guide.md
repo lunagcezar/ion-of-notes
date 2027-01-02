@@ -2516,3 +2516,58 @@ full-replacement edit. Reconcile a local edit against a remote reorder and
 explain when confirmation reports an order conflict. Finally compare a remote
 save's full-workspace bytes with its confirmation response and inspect how
 `RemoteState.confirmation_cursor` prevents a full reset unless required.
+
+
+## 32. R32: confirmation completeness, monotonic state and recovery evidence
+
+**Problem.** R32 reproduced sequences where individually correct features
+combined badly: a structural confirmation omitted trashed descendants, a
+workspace replacement regressed a page edit token, restoring a child under a
+trashed parent created an unrestorable backup, repeated confirmation erased an
+unresolved conflict, KeepRemote kept a remotely deleted page, and a Tokio task
+shutdown dropped synchronous PostgreSQL clients inside the runtime.
+
+**Mechanism.** Each committed write records its `WorkspaceMutationPlan` page
+scope by collaboration sequence; incremental confirmation unions that scope,
+recomputes the reconstructed digest and fails closed to full snapshots on
+mismatch, advancing the remote cursor only after verified install. The server
+normalizes page edit revisions from the persisted baseline. Restore activates
+required trashed ancestors; `WorkspaceIntegrity` validates page IDs, parents,
+cycles, trash coherence and markers across replacement, import, snapshot and
+restore, and backup validates semantics before publishing. Conflicts persist
+across confirmations with base/local/remote/revision context until explicit
+resolution; a pure resolver updates only conflicted fields/blocks/order/
+entities/deletion, verifies postcondition and integrity, preserves independent
+edits and uses fresh save-as-copy identities. Conventional conflict UI,
+AccessKit tree/actions and keyboard shortcuts share the same policy. E2EE
+conflict drafts are stored as ciphertext-only private blobs and restored after
+restart. PostgreSQL pools defer connection drops to a standard thread when
+inside Tokio; node smoke preserves numbered logs and fails on panics. Evidence
+bundles bind physical/operational summaries and logs to exact package hashes.
+
+**Where to read.** [`crates/ion-model/src/diff.rs`](../crates/ion-model/src/diff.rs),
+[`crates/ion-model/src/workspace.rs`](../crates/ion-model/src/workspace.rs),
+[`crates/ion-model/src/integrity.rs`](../crates/ion-model/src/integrity.rs),
+[`src/server.rs`](../src/server.rs),
+[`src/server/handlers/shared.rs`](../src/server/handlers/shared.rs),
+[`src/ui/apply/workspace.rs`](../src/ui/apply/workspace.rs),
+[`src/ui/conflict_view.rs`](../src/ui/conflict_view.rs),
+[`src/ui/accessibility.rs`](../src/ui/accessibility.rs),
+[`src/e2ee.rs`](../src/e2ee.rs),
+[`src/ui/e2ee/editor.rs`](../src/ui/e2ee/editor.rs),
+[`src/store/pool.rs`](../src/store/pool.rs),
+[`scripts/smoke_android_node.py`](../scripts/smoke_android_node.py),
+[`scripts/evidence_bundle.py`](../scripts/evidence_bundle.py),
+[`tests/workspace_sequences.rs`](../tests/workspace_sequences.rs).
+
+**Limits.** Benchmarks and rehearsals are host-local evidence. Windows native
+installation, independent cryptographic audit, full external rolling/recovery
+drills and repeating historical manual Android interaction rows on a future
+release candidate remain external checks. `ion-storage` stays deferred.
+
+**Exercises.** Trash a parent and request incremental confirmation; explain how
+the mutation plan includes the descendant and why digest verification guards
+the cursor. Replace a workspace with a historical edit token and verify the
+next stale PATCH. Resolve a remote deletion and a title conflict without losing
+an independent block edit. Finally trace a Postgres pool drop inside a Tokio
+runtime and explain why deferred disposal is required.

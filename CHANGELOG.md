@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0838. Consolidate R32 ledger, ADR-031/publication criteria, study guide, final artifact evidence and full gates.
+
 - Spec 0837. Add automated physical Android lifecycle protocol and final physical/operational recovery rehearsal.
 
 - Spec 0836. Add validated remote-confirmation phase benchmark and independent SQLite writer contention harness.

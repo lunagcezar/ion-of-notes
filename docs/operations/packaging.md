@@ -194,3 +194,23 @@ which components were validated with
 `python3 scripts/package_manifest.py verify --out <package> --archive <archive>
 --evidence <bundle>`; mismatched APK/server hashes fail binding and
 verification.
+
+
+## R32 final artifact and evidence binding (spec 0838)
+
+The final R32 Android debug arm64-v8a package was built from clean code commit
+`f5265665304fa1d23295380dc3d735e8a3ce1f33` and bound to physical and operational
+evidence:
+
+- package manifest SHA-256: `8074f1e0a9e27acf65bdfe40efc1168fb734ed81b780bf7f222b4cabd784cb9f`
+- APK SHA-256: `117f7f761850f9b4632ef9c2f8c027c123364405514061e784115ee6dcae4486` (313,795,041 bytes)
+- server SHA-256: `9a208b3aa141d28df336592609be0a79f0e0e156e0c255a5af6d035545fc1ba1` (178,787,696 bytes)
+- archive `dist/ion-of-notes-0.1.0-android-arm64-v8a-debug.tar.gz` SHA-256:
+  `22ac7304dd799b132d98c7c39659529bd460f7c593e9bf266895968569741813`
+- evidence bundle:
+  `evidence/f5265665304fa1d23295380dc3d735e8a3ce1f33/117f7f761850f9b4632ef9c2f8c027c123364405514061e784115ee6dcae4486/`
+
+`python3 scripts/package_manifest.py verify --out dist/android-arm64-v8a --archive dist/ion-of-notes-0.1.0-android-arm64-v8a-debug.tar.gz --evidence <bundle>`
+reported `validated packaged components: android-client-apk,
+android-server-node`; the Linux server node hash (`3c9a41ff…`) is recorded as
+an external runtime component not packaged in the Android archive.

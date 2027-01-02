@@ -633,3 +633,17 @@ transaction outcome is unknown, preserve that database and use another empty
 one. Never attach nodes while the marker exists. After success check the
 expected workspace revision and media references before cutover. No distributed
 transaction spans the database and filesystem.
+
+
+## R32 physical table-node rehearsal (spec 0837/0838)
+
+On 2027-01-01 Linux desktop + `SM-X230` (`RXGL80HHHSP`) nodes were rebuilt from
+the R32 source and run over disposable PostgreSQL 16bookworm and Redis 7. The
+rehearsal passed cross-node auth/logout, pages, CRDT, media full/range,
+Android-offline and Linux-offline recovery directions, Redis shared rate keys
+and the functional shared workspace quota (10 requests/6 s: 6 Linux + 4
+Android accepted, next request on either node 429 `rate_limited`, next window
+reset accepted). All three numbered Linux and three Android run logs are
+preserved under `target/android-node-r32-final/` and contain no panic; the
+previous synchronous PostgreSQL drop panic was eliminated by spec 0831. The
+summary is bound to the package via the R32 evidence bundle (spec 0834/0838).

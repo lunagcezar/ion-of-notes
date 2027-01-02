@@ -316,3 +316,17 @@ force-stop relaunch with screenshot/logcat evidence, failing on empty frames
 or runtime errors. The final R32 run is recorded in the R32 ledger/evidence
 bundle together with the Linux+Android Redis/PostgreSQL operational recovery
 rehearsal.
+
+
+### R32 final physical run record
+
+Current R32 debug APK `117f7f761850f9b4632ef9c2f8c027c123364405514061e784115ee6dcae4486`
+(source code commit `f5265665`) was installed cleanly on `SM-X230`
+(`RXGL80HHHSP`, API 37) and validated with `--protocol` under
+`target/android/physical/r32-final/`: clean install, first frame, process
+alive, clean logcat, background/resume, portrait/landscape rotation survival
+and force-stop cold relaunch all passed, with lifecycle screenshots captured.
+Historical protocol rows for IME/Unicode, TalkBack, unacknowledged edit
+flush/recovery, offline conflict merge, history restore and export/backup
+remain recorded from specs 0679/0680 on the same tablet. The final APK and
+Android server binaries are hash-bound in the R32 evidence bundle.

@@ -1,0 +1,46 @@
+{
+  "platform": "android",
+  "target": "aarch64-linux-android",
+  "profile": "debug",
+  "version": "0.1.0",
+  "generated_at": "2027-01-02T00:14:07.210576+00:00",
+  "source_commit": "f5265665304fa1d23295380dc3d735e8a3ce1f33",
+  "source_dirty": false,
+  "toolchain": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "features": "postgres,redis",
+  "server_mode": "native",
+  "abi": "arm64-v8a",
+  "tested_artifact_sha256": "117f7f761850f9b4632ef9c2f8c027c123364405514061e784115ee6dcae4486",
+  "tested_artifact_path": "ion-of-notes.apk",
+  "install": "adb install -r ion-of-notes.apk",
+  "artifacts": [
+    {
+      "name": "ion-of-notes-server",
+      "path": "ion-of-notes-server",
+      "kind": "server",
+      "size_bytes": 178787696,
+      "sha256": "9a208b3aa141d28df336592609be0a79f0e0e156e0c255a5af6d035545fc1ba1"
+    },
+    {
+      "name": "ion-of-notes.apk",
+      "path": "ion-of-notes.apk",
+      "kind": "client",
+      "size_bytes": 313795041,
+      "sha256": "117f7f761850f9b4632ef9c2f8c027c123364405514061e784115ee6dcae4486"
+    },
+    {
+      "name": "LICENSE",
+      "path": "licenses/LICENSE",
+      "kind": "support",
+      "size_bytes": 34020,
+      "sha256": "d8a6cc31abc16b6748c7a21f21611f5a1ec33f67d22ca23d7da1c19b95496bee"
+    },
+    {
+      "name": "THIRD_PARTY_NOTICES.md",
+      "path": "licenses/THIRD_PARTY_NOTICES.md",
+      "kind": "support",
+      "size_bytes": 1267,
+      "sha256": "4fa12ea742f53dedc83b32183ef0757b3281ffe5ada8d12c9314f6da0b322b73"
+    }
+  ]
+}

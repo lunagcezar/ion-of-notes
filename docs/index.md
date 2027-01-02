@@ -23,9 +23,9 @@ toolchain, release evidence and spec history stay here.
 | Reviewing quality | [Current open findings](review-response.md#current-open-findings) → `docs/review-findings.md` → `docs/research/wiki-findings.md` → `docs/engineering/refactoring-roadmap.md` → `docs/testing.md` → `CHANGELOG.md` |
 | Working on visuals | `docs/ui-guidelines.md` → the relevant spec; review the pictures supplied with the task prompt |
 
-## Current status (2026-12-30)
+## Current status (2027-01-01)
 
-- **Specs:** `spec-0001` .. `spec-0837` are indexed in the [spec catalog](../spec/README.md).
+- **Specs:** `spec-0001` .. `spec-0838` are indexed in the [spec catalog](../spec/README.md).
   Spec 457 defines [batch delivery](../.agents/skills/project-sdd-workflow/SKILL.md#batch-delivery).
   Spec 456 reconciles the guides and [review ledger](review-response.md#current-open-findings).
   Spec 461 implements [ADR-025](adr/adr-025-authoritative-collaborative-generations.md)

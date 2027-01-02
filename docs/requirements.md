@@ -1602,3 +1602,4 @@ versions from the same read transaction.
 - Spec 835. Add deterministic command-sequence invariants across memory, SQLite and opt-in PostgreSQL covering integrity, digest, revision monotonicity, confirmation equivalence, durability and backup/restore recoverability (R32 test strategy).
 - Spec 836. Strengthen remote-confirmation benchmark with full workspace equality/digest validation, simultaneous/structure batches, phase timings/p99/fallback rate, and add an independent-connection SQLite writer contention benchmark (R32 performance methodology).
 - Spec 837. Add automated physical Android lifecycle protocol revalidation and rerun the full physical/operational recovery rehearsal on current binaries with preserved evidence (R32 platform validation).
+- Spec 838. Record the complete R32 disposition, residual checks, ADR-031 R32 evaluation, publication criteria, study-guide section and artifact-bound final evidence (R32 traceability).

@@ -582,3 +582,20 @@ publication. Residual Windows-native validation, independent cryptographic
 audit, full external rolling/recovery rehearsals beyond those executed checks
 and durable E2EE draft persistence remain explicitly listed in
 [current open findings](review-response.md#current-open-findings).
+
+
+## R32 review disposition (specs 0819–0838)
+
+R32's incomplete incremental confirmation, regressive edit revisions,
+unrestorable descendant restore, cleared conflict state, coarse/incorrect
+conflict resolution, missing conventional UI/accessibility, PostgreSQL/Tokio
+drop panic and unbound validation evidence are tracked in the
+[R32 disposition](review-response.md#r32-disposition) and implemented in specs
+0819–0838. The batch also added shared integrity validation and backup
+verification, durable encrypted E2EE conflict drafts, a shared editing cycle,
+preserved panic-checked node logs, functional Redis shared quota and real
+client failover, artifact-hash-bound evidence bundles, deterministic sequence
+invariants, validated confirmation and independent writer benchmarks, and a
+current-build physical Android lifecycle protocol plus recovery rehearsal.
+Residual external checks are stated in
+[current open findings](review-response.md#current-open-findings).

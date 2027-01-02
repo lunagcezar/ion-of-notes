@@ -123,3 +123,23 @@ error/retention lifecycle and conformance coverage across memory/SQLite/
 PostgreSQL. Windows-native installation, independent cryptographic audit and
 further rolling/recovery rehearsals remain external verification gaps, not
 reasons to split the crate prematurely.
+
+
+## Amendment (2027-01-01, R32 / specs 0819–0838)
+
+R32 reinforced that the persistence boundary is defined by cross-cutting
+guarantees rather than file layout. The batch added exact mutation-plan
+confirmation scopes and digest-verified reconstruction, server-owned monotonic
+edit revisions, ancestor-coherent restore and shared structural integrity
+validation across mutation/restore/backup, semantic backup verification,
+deferred PostgreSQL pool disposal outside Tokio runtime contexts, sequential
+conformance across memory/SQLite/PostgreSQL, and artifact-bound operational
+evidence.
+
+The decision remains **not to extract `ion-storage` yet**. The extraction
+preconditions now explicitly include: canonical mutation plan; monotonic
+revisions; shared semantic validation; transactional conformance across
+memory/SQLite/PostgreSQL; uncertain commit recovery; exact incremental-delta
+versus full-snapshot equivalence; and runtime-safe adapter disposal. Until
+those contracts are stable and exercised in release candidates, adapters stay
+inside the root crate behind the existing ports.

@@ -454,6 +454,7 @@ src/
     comment_submissions.rs   bounded session-scoped desktop comment submission registry
     comments.rs   cached comment projection
     composer.rs   keyboard submit behavior for desktop composers
+    conflict_view.rs   conventional workspace conflict comparison and resolution UI
     constants.rs   layout metrics and design tokens
     cover.rs   cover module facade
     crdt.rs   client Yrs session and projection
