@@ -330,3 +330,36 @@ Historical protocol rows for IME/Unicode, TalkBack, unacknowledged edit
 flush/recovery, offline conflict merge, history restore and export/backup
 remain recorded from specs 0679/0680 on the same tablet. The final APK and
 Android server binaries are hash-bound in the R32 evidence bundle.
+
+
+## R33 physical edit, recovery and conflict protocol (spec 0854)
+
+`scripts/android_physical_edit_protocol.py` automates the R33 physical rows on
+the same `SM-X230` (`RXGL80HHHSP`, Android API 37) with a disposable self-hosted
+server:
+
+```sh
+python3 scripts/android_physical_edit_protocol.py --serial RXGL80HHHSP \
+  --apk dist/android-arm64-v8a/ion-of-notes.apk \
+  --output target/android/physical/r33-edit-protocol
+```
+
+The script clean-installs the APK, completes first-run local setup, connects
+through Settings to a disposable server on `127.0.0.1:8787` (bridged with
+`adb reverse`) and verifies remembered-session restore after cold relaunch.
+It then types unique markers through the real soft keyboard/IME:
+
+- `R33Pend1` immediately followed by `am force-stop` must be persisted on the
+  server and visible after cold relaunch.
+- `R33Bg1` followed by Home/background and resume must be persisted and visible.
+- `R33Off1` is typed while a controllable loopback proxy stops the tablet
+  transport; the host server remains reachable for a non-overlapping remote
+  edit `R33Remote1`. Restoring the proxy must retry the offline CRDT update and
+  merge both markers on server and tablet UI, surviving a final relaunch.
+
+Screenshots, OCR text, server log and `summary.json` stay under `target/` as
+private diagnostics. Public evidence bundling (spec 0851) filters application
+logs and removes serial/absolute host paths; raw system logcat is never
+published. Runtime panics/startup errors in logcat fail the protocol. Checks
+not executed in this environment (Windows-native installation and independent
+third-party cryptographic audit) remain skipped or unrun and are not claimed.

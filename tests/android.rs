@@ -618,3 +618,56 @@ fn android_profile_preserves_a_corrupt_durable_document_on_reopen() {
     );
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn android_physical_edit_protocol_script_covers_pending_recovery_and_conflict() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let script =
+        std::fs::read_to_string(root.join("scripts/android_physical_edit_protocol.py")).unwrap();
+    for required in [
+        "--serial",
+        "--apk",
+        "--server-binary",
+        "R33Pend1",
+        "R33Bg1",
+        "R33Off1",
+        "R33Remote1",
+        "KEYCODE_HOME",
+        "force-stop",
+        "uiautomator",
+        "tesseract",
+        "screencap",
+        "adb reverse",
+        "pending_edit_persisted",
+        "pending_edit_visible_after_relaunch",
+        "background_edit_visible_after_resume",
+        "offline_edit_queued_locally",
+        "offline_conflict_merged_on_server",
+        "offline_conflict_merged_in_ui",
+        "merged_result_survives_relaunch",
+        "logcat_clean",
+        "summary.json",
+        "TcpProxy",
+        "socket.SHUT_RDWR",
+    ] {
+        assert!(
+            script.contains(required),
+            "android physical edit protocol script missing {required}"
+        );
+    }
+    let docs = std::fs::read_to_string(root.join("docs/operations/android-physical-validation.md"))
+        .unwrap();
+    for required in [
+        "spec 0854",
+        "android_physical_edit_protocol.py",
+        "R33Pend1",
+        "R33Off1",
+        "R33Remote1",
+        "skipped or unrun",
+    ] {
+        assert!(
+            docs.contains(required),
+            "android physical validation docs missing {required}"
+        );
+    }
+}
