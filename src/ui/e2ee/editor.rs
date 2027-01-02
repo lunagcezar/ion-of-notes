@@ -1235,6 +1235,30 @@ impl IonOfNotesApp {
         }
     }
 
+    /// Resolve the local encryption key for conflict draft/copy persistence:
+    /// workspace content key for owners, device-local draft key for MLS
+    /// shared-access recipients without the workspace key (spec 0847).
+    fn encrypted_draft_storage_key(&self) -> Option<String> {
+        if let Some(key) = self.e2ee.content_key.clone() {
+            return Some(key);
+        }
+        let device_id = self.e2ee.device_id.clone()?;
+        let workspace_id = self.workspace.settings.id.clone();
+        let member_id = self.current_member_id();
+        match crate::e2ee::load_or_create_local_draft_key(
+            self.e2ee_store.as_ref(),
+            &workspace_id,
+            &member_id,
+            &device_id,
+        ) {
+            Ok(key) => Some(key),
+            Err(error) => {
+                tracing::warn!(%error, "failed to load local encrypted draft key");
+                None
+            }
+        }
+    }
+
     fn confirm_encrypted_conflict_copies(&mut self) {
         let workspace_id = self.workspace.settings.id.clone();
         let member_id = self.current_member_id();
@@ -1283,7 +1307,7 @@ impl IonOfNotesApp {
     }
 
     fn persist_encrypted_conflict_copies(&mut self) {
-        let Some(key) = self.e2ee.content_key.clone() else {
+        let Some(key) = self.encrypted_draft_storage_key() else {
             return;
         };
         let workspace_id = self.workspace.settings.id.clone();
@@ -1344,7 +1368,7 @@ impl IonOfNotesApp {
     }
 
     fn restore_encrypted_conflict_copies(&mut self) {
-        let Some(key) = self.e2ee.content_key.clone() else {
+        let Some(key) = self.encrypted_draft_storage_key() else {
             return;
         };
         let workspace_id = self.workspace.settings.id.clone();
@@ -1410,7 +1434,7 @@ impl IonOfNotesApp {
     }
 
     fn persist_encrypted_conflict_drafts(&mut self) {
-        let Some(key) = self.e2ee.content_key.clone() else {
+        let Some(key) = self.encrypted_draft_storage_key() else {
             return;
         };
         let workspace_id = self.workspace.settings.id.clone();
@@ -1462,7 +1486,7 @@ impl IonOfNotesApp {
     }
 
     fn restore_encrypted_conflict_drafts(&mut self) {
-        let Some(key) = self.e2ee.content_key.clone() else {
+        let Some(key) = self.encrypted_draft_storage_key() else {
             return;
         };
         let workspace_id = self.workspace.settings.id.clone();

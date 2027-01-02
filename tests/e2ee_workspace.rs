@@ -385,3 +385,53 @@ fn encrypted_conflict_draft_storage_is_private_ciphertext_and_round_trips() {
             .is_none()
     );
 }
+
+#[test]
+fn mls_recipient_without_workspace_key_uses_device_local_draft_key() {
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::{
+        delete_conflict_draft, delete_local_draft_key, load_conflict_draft,
+        load_or_create_local_draft_key, store_conflict_draft,
+    };
+    use ion_of_notes::model::{Page, generate_content_key};
+
+    let store = MemoryCredentialStore::default();
+    let workspace = "shared-mls-workspace";
+    let member = "m-recipient";
+    let device = "tablet-recipient";
+    let local_key = load_or_create_local_draft_key(&store, workspace, member, device).unwrap();
+    assert!(
+        store
+            .get("ion-e2ee-workspace:shared-mls-workspace")
+            .unwrap()
+            .is_none(),
+        "recipient has no workspace content key"
+    );
+    assert_eq!(
+        load_or_create_local_draft_key(&store, workspace, member, device).unwrap(),
+        local_key,
+        "local draft key is stable across resumes"
+    );
+    let page = Page::new("shared-page", "Recipient conflict draft", "");
+    store_conflict_draft(&store, &local_key, workspace, member, &page, 4).unwrap();
+    let (loaded, revision) = load_conflict_draft(&store, &local_key, workspace, member, &page.id)
+        .unwrap()
+        .expect("draft decrypts with local device key");
+    assert_eq!(loaded, page);
+    assert_eq!(revision, 4);
+    assert!(
+        load_conflict_draft(
+            &store,
+            &generate_content_key().unwrap(),
+            workspace,
+            member,
+            &page.id
+        )
+        .is_err(),
+        "other keys cannot decrypt the recipient draft"
+    );
+    delete_conflict_draft(&store, workspace, member, &page.id).unwrap();
+    delete_local_draft_key(&store, workspace, member, device).unwrap();
+    let replacement = load_or_create_local_draft_key(&store, workspace, member, device).unwrap();
+    assert_ne!(replacement, local_key);
+}

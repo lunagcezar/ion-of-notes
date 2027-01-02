@@ -27,6 +27,7 @@ const VERIFICATION_CODE_PREFIX: &str = "ion-e2ee-verification-code";
 const CONFLICT_DRAFT_PREFIX: &str = "ion-e2ee-conflict-draft";
 const CONFLICT_COPY_PREFIX: &str = "ion-e2ee-conflict-copy";
 const CONFLICT_COPY_INDEX_PREFIX: &str = "ion-e2ee-conflict-copy-index";
+const LOCAL_DRAFT_KEY_PREFIX: &str = "ion-e2ee-local-draft-key";
 
 /// Stable credential-store key for one workspace/member/device identity.
 pub fn device_credential_key(workspace_id: &str, member_id: &str, device_id: &str) -> String {
@@ -524,6 +525,41 @@ pub fn load_workspace_key(
 
 pub fn delete_workspace_key(store: &dyn CredentialStore, workspace_id: &str) -> io::Result<()> {
     store.delete(&workspace_key_credential_key(workspace_id))
+}
+
+fn local_draft_key_slot(workspace_id: &str, member_id: &str, device_id: &str) -> String {
+    format!("{LOCAL_DRAFT_KEY_PREFIX}:{workspace_id}:{member_id}:{device_id}")
+}
+
+/// Load (or create once) the device-local recovery key used to encrypt
+/// conflict drafts for MLS recipients who do not possess the workspace content
+/// key (R33-06, spec 0847).
+pub fn load_or_create_local_draft_key(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+    device_id: &str,
+) -> io::Result<String> {
+    let slot = local_draft_key_slot(workspace_id, member_id, device_id);
+    if let Some(key) = store.get(&slot)? {
+        derive_page_key(&key, workspace_id, "__draft_validation__")
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid local draft key"))?;
+        return Ok(key);
+    }
+    let key = generate_content_key()
+        .map_err(|error| io::Error::new(io::ErrorKind::Other, error.to_string()))?;
+    store.set(&slot, &key)?;
+    Ok(key)
+}
+
+/// Delete a device-local draft key (used when the member/device access ends).
+pub fn delete_local_draft_key(
+    store: &dyn CredentialStore,
+    workspace_id: &str,
+    member_id: &str,
+    device_id: &str,
+) -> io::Result<()> {
+    store.delete(&local_draft_key_slot(workspace_id, member_id, device_id))
 }
 
 /// One encrypted at-rest snapshot of an unresolved E2EE conflict draft.

@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0847. Add device-local encrypted draft key so MLS recipients without workspace key recover conflict drafts.
+
 - Spec 0846. Add idempotent pending E2EE conflict-copy recovery after restart.
 
 - Spec 0845. Add encrypted pending-copy recovery record preserving original E2EE conflict draft until copy persistence confirms.

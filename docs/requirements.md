@@ -1611,3 +1611,4 @@ versions from the same read transaction.
 - Spec 844. Verify mutation response equals immediate GET, replay, SQLite reopen and backup/restore results for page create/PATCH/move/duplicate/replace (R33-04).
 - Spec 845. Preserve encrypted E2EE conflict draft and pending-copy recovery record until persisted copy confirmation before removing any recovery representation (R33-03).
 - Spec 846. Resume pending E2EE conflict-copy creation idempotently after restart and clear recovery records only after durable copy confirmation, without duplicating saved copies (R33-03).
+- Spec 847. Persist/restore E2EE conflict drafts and pending copies for MLS shared-access recipients using a private per-device local recovery key when no workspace content key is available (R33-06).
