@@ -965,6 +965,38 @@ fn workspace_replace_rejects_semantically_inconsistent_hierarchy() {
 }
 
 #[test]
+fn create_and_move_reject_trashed_or_invalid_parents_without_mutation() {
+    let workspace = Workspace::seed("parent admission");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    client.trash_page_v2("p-home").expect("trash parent");
+    let before = client.workspace_v2().expect("workspace");
+
+    let created = client.create_page_v2(&PageDraft {
+        title: "Under trash".into(),
+        icon: String::new(),
+        parent: Some("p-home".into()),
+    });
+    assert!(
+        created.is_err(),
+        "creating a page under a trashed parent must be rejected"
+    );
+    let moved = client.move_page_v2("p-start", Some("p-home"));
+    assert!(
+        moved.is_err(),
+        "moving an active page under a trashed parent must be rejected"
+    );
+    let missing = client.move_page_v2("p-start", Some("missing-parent"));
+    assert!(missing.is_err());
+    let after = client.workspace_v2().expect("workspace unchanged");
+    assert_eq!(
+        after, before,
+        "rejected mutations must not change workspace"
+    );
+    assert!(after.page("p-home").unwrap().trashed);
+    assert!(after.page("p-start").unwrap().parent.is_none());
+}
+
+#[test]
 fn workspace_replace_keeps_server_owned_edit_revisions_monotonic() {
     let workspace = Workspace::seed("replace revisions");
     let mut client = Client::new(WorkspaceServer::new(workspace));

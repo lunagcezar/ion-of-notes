@@ -31,10 +31,15 @@ pub(in crate::server) fn create_page(
             "page title must not be empty".to_string(),
         ));
     }
-    if let Some(parent) = draft.parent.as_deref()
-        && server.workspace.page(parent).is_none()
-    {
-        return Err(UseCaseError::Invalid("unknown parent page".to_string()));
+    if let Some(parent) = draft.parent.as_deref() {
+        let Some(parent_page) = server.workspace.page(parent) else {
+            return Err(UseCaseError::Invalid("unknown parent page".to_string()));
+        };
+        if parent_page.trashed {
+            return Err(UseCaseError::Invalid(
+                "cannot create a page under a trashed parent".to_string(),
+            ));
+        }
     }
     let icon = draft.icon;
     let parent = draft.parent;
@@ -121,8 +126,13 @@ pub(in crate::server) fn move_page(
         return Err(UseCaseError::NotFound("page not found".to_string()));
     };
     if let Some(parent_id) = parent {
-        if server.workspace.page(parent_id).is_none() {
+        let Some(parent_page) = server.workspace.page(parent_id) else {
             return Err(UseCaseError::Invalid("unknown parent page".to_string()));
+        };
+        if parent_page.trashed {
+            return Err(UseCaseError::Invalid(
+                "cannot move a page under a trashed parent".to_string(),
+            ));
         }
         if parent_id == id
             || server
