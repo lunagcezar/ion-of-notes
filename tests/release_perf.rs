@@ -508,7 +508,7 @@ fn release_e2ee_encrypted_editor_frame_benchmark() {
     }
     let frame_blocks = numbers(
         "ION_OF_NOTES_RELEASE_PERF_E2EE_FRAME_BLOCKS",
-        &[100, 1000, 5000],
+        &[100, 250, 500],
     );
     for blocks in frame_blocks {
         let workspace_id = format!("release-e2ee-frames-{blocks}");

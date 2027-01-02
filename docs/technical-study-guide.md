@@ -2571,3 +2571,66 @@ the cursor. Replace a workspace with a historical edit token and verify the
 next stale PATCH. Resolve a remote deletion and a title conflict without losing
 an independent block edit. Finally trace a Postgres pool drop inside a Tokio
 runtime and explain why deferred disposal is required.
+
+
+## 33. R33: mutation authority, evidence integrity and operational recovery
+
+**Problem.** R33 combined individually plausible mutations into invalid
+hierarchies and stale responses: create/move admitted trashed parents, PATCH
+could alter structural fields, recreated page ids reused old edit revisions,
+duplicates/imports and no-op patches returned non-normalized revisions, and
+conflict summaries projected wrong values or offered save-as-copy for
+workspace-only conflicts. E2EE pending copy cleanup could discard recovery
+state before durable confirmation, MLS recipients lacked a local draft key, and
+stable encrypted frames re-read private storage. Published evidence accepted
+failed statuses, overwrote previous runs and included raw device logs; R32's
+raw evidence also broke committed whitespace checks. Current-build Android
+pending-edit/conflict behavior, adapter-sequence coverage, large E2EE/confirmation/
+subtree benchmarks and maintenance/worker/prolonged-outage recovery were not
+yet evidenced.
+
+**Mechanism.** Shared `prepare_page_mutation`/revision normalization validates
+parents and structural candidates through `WorkspaceIntegrity` and normalizes
+responses before outcome/persistence. `CollabState.page_revision_tombstones`
+keeps deleted revisions monotonic. E2EE conflict storage keeps an encrypted
+pending copy record indexed by original page until the copy revision is
+confirmed, with a device-local recovery key for MLS recipients; per-page lookup
+states/cached key avoid stable-frame private reads and wait for catalog load.
+Typed `ConflictTarget` drives comparison values across UI and AccessKit, with
+SaveAsCopy capability gating. Evidence binding requires protocol v1, successful
+status and all required checks, filters/sanitizes public logs/paths and stages
+run directories atomically; raw R32 evidence was removed from the current tree
+with history rewrite left explicit. The physical Android script drives a
+disposable self-hosted server and controllable loopback proxy; the shared
+36-step sequence runs over memory, SQLite, HTTP and PostgreSQL; release
+benchmarks cover encrypted editor frames, accumulated confirmations and large
+subtrees; and the multi-node rehearsal verifies periodic maintenance, expired
+worker takeover and a full-cluster prolonged outage.
+
+**Where to read.** [`src/server/mutation.rs`](../src/server/mutation.rs),
+[`crates/ion-model/src/integrity.rs`](../crates/ion-model/src/integrity.rs),
+[`crates/ion-model/src/diff.rs`](../crates/ion-model/src/diff.rs),
+[`src/e2ee.rs`](../src/e2ee.rs),
+[`src/ui/e2ee/editor.rs`](../src/ui/e2ee/editor.rs),
+[`scripts/evidence_bundle.py`](../scripts/evidence_bundle.py),
+[`scripts/android_physical_edit_protocol.py`](../scripts/android_physical_edit_protocol.py),
+[`tests/common/sequence.rs`](../tests/common/sequence.rs),
+[`tests/release_perf.rs`](../tests/release_perf.rs),
+[`tests/multi_node_postgres/ownership.rs`](../tests/multi_node_postgres/ownership.rs),
+[`scripts/smoke_multi_node.py`](../scripts/smoke_multi_node.py).
+
+**Limits.** Measurements and rehearsals are host-local evidence. Windows native
+installation, independent third-party cryptographic audit and environments
+outside the recorded host remain unverified; historical manual Android rows
+remain historical beyond current automated protocols. Raw R32 evidence remains
+in prior local commit history until explicit rewrite authorization.
+
+**Exercises.** Reject a PATCH carrying `parent` and a create under a trashed page,
+then recreate a deleted page id and verify its revision starts above the
+tombstone. Restart with an encrypted pending conflict copy and explain why
+lookup waits for catalog pages before consuming the one-shot index check.
+Trigger evidence bind with failed status/missing checks and observe rejection,
+then bind two runs and verify prior run preservation. Finally inspect the
+physical protocol summary, the 36-step adapter matrix and the multi-node
+prolonged-outage scenario to identify which guarantees are asserted versus
+merely printed.

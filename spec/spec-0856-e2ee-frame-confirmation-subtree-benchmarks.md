@@ -53,7 +53,7 @@ remains opt-in behind `ION_OF_NOTES_RELEASE_PERF=1`.
 ## Verification
 
 - Reduced debug run passed:
-  - E2EE frames 10 blocks: projected 10, first frame 45.69 ms, steady p50
+  - E2EE frames default fixture is 100/250/500 encrypted blocks per page, bounded by the 500 KB encrypted-page request limit; reduced 10 blocks: projected 10, first frame 45.69 ms, steady p50
     4.08 ms / p95 5.11 ms / max 5.37 ms.
   - Accumulated confirmations 1/5 mutations: changed pages 1/5, bytes
     2,967/7,163 vs 21,795-byte workspace, reconstruction equal, fallback 0.

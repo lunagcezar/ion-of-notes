@@ -1395,7 +1395,7 @@ impl IonOfNotesApp {
     }
 
     fn restore_encrypted_conflict_copies(&mut self) {
-        if self.e2ee.editor.copy_index_checked {
+        if self.e2ee.editor.copy_index_checked || self.e2ee.editor.pages.is_none() {
             return;
         }
         let Some(key) = self.encrypted_draft_storage_key() else {

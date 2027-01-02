@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0858. Record the R33 disposition, ADR-031/study-guide updates, final artifact evidence and post-commit gate results; fix clippy/E2EE lookup and frame-fixture final-gate regressions.
+
 - Spec 0857. Extend PostgreSQL and Docker two-node rehearsal with maintenance, worker lease and prolonged outage recovery scenarios.
 
 - Spec 0856. Add E2EE frame, accumulated confirmation and large subtree release benchmarks.

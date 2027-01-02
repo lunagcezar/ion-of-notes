@@ -546,8 +546,7 @@ pub fn load_or_create_local_draft_key(
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid local draft key"))?;
         return Ok(key);
     }
-    let key = generate_content_key()
-        .map_err(|error| io::Error::new(io::ErrorKind::Other, error.to_string()))?;
+    let key = generate_content_key().map_err(|error| io::Error::other(error.to_string()))?;
     store.set(&slot, &key)?;
     Ok(key)
 }
@@ -721,6 +720,7 @@ fn save_conflict_copy_index(
 
 /// Store a pending copy transition encrypted at rest and index it so restart
 /// can resume even if the original page disappeared remotely.
+#[allow(clippy::too_many_arguments)]
 pub fn store_conflict_copy_pending(
     store: &dyn CredentialStore,
     content_key: &str,

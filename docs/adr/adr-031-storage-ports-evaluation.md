@@ -143,3 +143,26 @@ memory/SQLite/PostgreSQL; uncertain commit recovery; exact incremental-delta
 versus full-snapshot equivalence; and runtime-safe adapter disposal. Until
 those contracts are stable and exercised in release candidates, adapters stay
 inside the root crate behind the existing ports.
+
+
+## Amendment (2027-01-02, R33 / specs 0839–0858)
+
+R33 kept the persistence adapters behind the existing ports and reinforced the
+shared contracts rather than splitting files: one mutation admission pipeline
+validates page parent/structural candidates and normalizes revisions/responses;
+deleted-page edit revisions persist as tombstones; the shared 36-step
+deterministic sequence now runs identically over memory, SQLite, HTTP and
+opt-in PostgreSQL; and evidence binding validates protocol/status/checks,
+sanitizes public logs/paths and publishes run prefixes atomically. The Docker
+two-node rehearsal now proves periodic maintenance deferred-cleanup recovery,
+publication-identity pruning, worker lease generation takeover and prolonged
+full-cluster outage recovery.
+
+The decision remains **not to extract `ion-storage` yet**. R33 again shows the
+valuable boundary is transactional behavior (mutation admission, monotonic
+identities, confirmation scopes, recovery/fencing, maintenance and bounded
+evidence) rather than moving modules into a new crate. Extraction still
+requires stable adapter-neutral mutation contracts, consistent recovery and
+retention policies, and conformance across memory/SQLite/PostgreSQL;
+Windows-native validation, independent cryptographic audit and environments
+outside the recorded host remain external checks.

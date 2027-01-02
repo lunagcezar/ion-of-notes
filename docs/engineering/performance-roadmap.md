@@ -1133,7 +1133,7 @@ per-thread durable titles verified after reopening SQLite.
   editor through `egui`/`eframe`, asserts every encrypted block is projected in
   the accessibility snapshot, and reports first-frame plus steady p50/p95/max
   frame times. Configure sizes with
-  `ION_OF_NOTES_RELEASE_PERF_E2EE_FRAME_BLOCKS=100,1000,5000`.
+  `ION_OF_NOTES_RELEASE_PERF_E2EE_FRAME_BLOCKS=100,250,500` (a single encrypted page request is bounded by the 500 KB JSON request limit).
 - `release_accumulated_confirmation_benchmark` applies a configurable batch of
   remote page mutations before one incremental confirmation, verifies
   `reset_required = false`, changed-page cardinality and exact workspace

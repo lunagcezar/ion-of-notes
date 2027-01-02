@@ -599,3 +599,19 @@ invariants, validated confirmation and independent writer benchmarks, and a
 current-build physical Android lifecycle protocol plus recovery rehearsal.
 Residual external checks are stated in
 [current open findings](review-response.md#current-open-findings).
+
+
+## R33 review disposition (specs 0839–0858)
+
+R33's parent/structural mutation admission, recreated page revision
+tombstone, durable E2EE pending conflict copy, normalized mutation response,
+successive conflict normalization, MLS local draft recovery, evidence
+validation/atomic publication, gate sanitization/whitespace, per-frame private
+draft read and typed conflict projection findings are tracked in the
+[R33 disposition](review-response.md#r33-disposition) and implemented in specs
+0839–0858. The batch also added the current-build physical Android
+edit/recovery/conflict protocol, shared deterministic sequence matrix across
+memory/SQLite/HTTP/PostgreSQL, E2EE frame/accumulated-confirmation/large-subtree
+release benchmarks and the Docker maintenance/worker/prolonged-outage
+rehearsal. Residual external checks are listed in
+[current open findings](review-response.md#current-open-findings).

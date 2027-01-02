@@ -1622,3 +1622,4 @@ versions from the same read transaction.
 - Spec 855. Run one shared deterministic 36-step sequence with response-GET, integrity, digest, revision and confirmation invariants across memory, SQLite, HTTP and opt-in PostgreSQL adapters (R33 roadmap test matrix).
 - Spec 856. Add opt-in release benchmarks for encrypted E2EE editor frames, accumulated incremental confirmations and large subtree structural operations with explicit correctness assertions (R33 performance roadmap).
 - Spec 857. Verify periodic maintenance deferred-cleanup recovery/publication pruning, expired worker lease takeover and prolonged full-cluster outage recovery in PostgreSQL tests and the Docker two-node rehearsal (R33 operational recovery).
+- Spec 858. Consolidate R33 findings/specs in the ledger, ADR-031, study guide and docs; fix final-gate clippy, E2EE restart lookup and benchmark-fixture regressions; bind final artifact/operational evidence and run post-commit gates (R33 ledger).
