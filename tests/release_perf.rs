@@ -488,3 +488,320 @@ fn release_accesskit_frame_projection_benchmark() {
         );
     }
 }
+
+#[cfg(feature = "desktop")]
+#[test]
+fn release_e2ee_encrypted_editor_frame_benchmark() {
+    use ion_of_notes::app::DesktopApi;
+    use ion_of_notes::client::Client;
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::initialize_e2ee_workspace;
+    use ion_of_notes::model::{
+        EncryptedE2eePageInput, Workspace, derive_page_key, encrypt_page_content,
+    };
+    use ion_of_notes::server::WorkspaceServer;
+    use ion_of_notes::ui::IonOfNotesApp;
+    use std::sync::Arc;
+
+    if !enabled() {
+        return;
+    }
+    let frame_blocks = numbers(
+        "ION_OF_NOTES_RELEASE_PERF_E2EE_FRAME_BLOCKS",
+        &[100, 1000, 5000],
+    );
+    for blocks in frame_blocks {
+        let workspace_id = format!("release-e2ee-frames-{blocks}");
+        let mut workspace = Workspace::default();
+        workspace.settings.id = workspace_id.clone();
+        workspace.settings.onboarding_completed = true;
+        let credentials: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+        let mut client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+            workspace.clone(),
+        ))));
+        let setup =
+            initialize_e2ee_workspace(&mut client, &workspace_id, "m-owner", credentials.as_ref())
+                .expect("initialize E2EE benchmark workspace");
+        let mut page = Page::new("encrypted-frame-page", "Encrypted frame page", "");
+        page.blocks = (0..blocks)
+            .map(|index| {
+                Block::new(
+                    format!("encrypted-frame-block-{index}"),
+                    BlockKind::Paragraph,
+                    format!("Encrypted frame body {index}"),
+                )
+            })
+            .collect();
+        let page_key =
+            derive_page_key(&setup.content_key, &workspace_id, "encrypted-frame-page").unwrap();
+        client
+            .put_e2ee_page_v2(
+                "encrypted-frame-page",
+                &EncryptedE2eePageInput {
+                    blob: encrypt_page_content(&page, &page_key, &workspace_id).unwrap(),
+                    expected_revision: Some(0),
+                },
+            )
+            .expect("store encrypted benchmark page");
+        let workspace = client.workspace().expect("workspace after E2EE setup");
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = IonOfNotesApp::with_client(&creation, None, client, workspace);
+        app.set_e2ee_credential_store(credentials);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1320.0, 900.0));
+        fn render_frame(
+            ctx: &egui::Context,
+            app: &mut IonOfNotesApp,
+            screen: egui::Rect,
+            time: f64,
+        ) -> std::time::Duration {
+            let mut frame = eframe::Frame::_new_kittest();
+            let start = Instant::now();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |ui| eframe::App::ui(app, ui, &mut frame),
+            );
+            output.textures_delta.clear();
+            start.elapsed()
+        }
+        // Warm up unlock/decrypt/editor projection before measuring steady
+        // frames; the first frame remains a separate diagnostic.
+        let first_frame = render_frame(&ctx, &mut app, screen, 0.0);
+        for frame in 1..=3 {
+            render_frame(&ctx, &mut app, screen, frame as f64 * 0.016);
+        }
+        let tree = app.accessibility_tree(screen, 1.0);
+        let projected_blocks = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| {
+                node.value()
+                    .is_some_and(|value| value.starts_with("Encrypted frame body "))
+            })
+            .count();
+        assert_eq!(
+            projected_blocks, blocks,
+            "E2EE encrypted editor must project every encrypted block"
+        );
+        let mut samples = Vec::with_capacity(10);
+        for frame in 0..10 {
+            samples.push(render_frame(
+                &ctx,
+                &mut app,
+                screen,
+                4.0 + frame as f64 * 0.016,
+            ));
+        }
+        println!(
+            "release E2EE frames blocks={blocks} projected_blocks={projected_blocks} first_frame_ms={:.2} steady_frames=10 p50_ms={:.2} p95_ms={:.2} max_ms={:.2}",
+            first_frame.as_secs_f64() * 1000.0,
+            percentile_ms(&mut samples, 50),
+            percentile_ms(&mut samples, 95),
+            samples
+                .iter()
+                .map(|sample| sample.as_secs_f64() * 1000.0)
+                .fold(0.0_f64, f64::max)
+        );
+    }
+}
+
+#[test]
+fn release_accumulated_confirmation_benchmark() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::model::{Page, Workspace};
+    use ion_of_notes::remote::RemoteRest;
+    use ion_of_notes::server::{Plan, WorkspaceServer, web::router};
+    use std::collections::HashMap;
+
+    if !enabled() {
+        return;
+    }
+    let pages_count = env_usize("ION_OF_NOTES_RELEASE_PERF_ACCUMULATED_PAGES", 500);
+    let batches: Vec<usize> = std::env::var("ION_OF_NOTES_RELEASE_PERF_ACCUMULATED_BATCHES")
+        .ok()
+        .map(|value| {
+            value
+                .split(',')
+                .filter_map(|item| item.trim().parse::<usize>().ok())
+                .collect()
+        })
+        .filter(|items: &Vec<usize>| !items.is_empty())
+        .unwrap_or_else(|| vec![1, 10, 50, 200]);
+    for batch in batches {
+        let mut workspace = Workspace::new(&format!("release-accumulated-{batch}"));
+        let pages: Vec<Page> = (0..pages_count)
+            .map(|index| {
+                let id = format!("accumulated-page-{index}");
+                let mut page = Page::new(&id, format!("Accumulated page {index}"), "");
+                page.blocks = vec![Block::new(
+                    format!("{id}-b0"),
+                    BlockKind::Paragraph,
+                    format!("accumulated body {index}"),
+                )];
+                page
+            })
+            .collect();
+        workspace.replace_pages(pages);
+        workspace.bump_version();
+        let workspace_bytes = serde_json::to_vec(&workspace).unwrap().len();
+        let mut server = WorkspaceServer::new(workspace);
+        server.set_plan(Plan::Business);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (base_url, handle) = runtime.block_on(common::start_loopback(router(server)));
+        let mut client =
+            Client::with_token(RemoteRest::connect(&base_url, "owner-token"), "owner-token");
+        let base_workspace = client.workspace_v2().expect("base workspace");
+        let initial = client
+            .workspace_confirmation_since_v2(None)
+            .expect("initial confirmation");
+        let cursor = initial.collaboration_cursor;
+        let mut pages_cache: HashMap<String, Page> = HashMap::new();
+        for edit in 0..batch {
+            let id = format!("accumulated-page-{}", edit % pages_count);
+            let page = pages_cache.entry(id.clone()).or_insert_with(|| {
+                base_workspace
+                    .page(&id)
+                    .cloned()
+                    .expect("benchmark page exists")
+            });
+            page.title = format!("Accumulated batch {batch} edit {edit}");
+            let saved = client.update_page_v2(page).expect("accumulated PATCH");
+            *page = saved;
+        }
+        let started = Instant::now();
+        let confirmation = client
+            .workspace_confirmation_since_v2(Some(cursor))
+            .expect("accumulated confirmation");
+        let confirmation_ms = started.elapsed().as_secs_f64() * 1000.0;
+        assert!(
+            !confirmation.reset_required,
+            "accumulated batch must stay incremental"
+        );
+        let changed_pages = confirmation.pages.len();
+        assert_eq!(changed_pages, batch.min(pages_count));
+        let started = Instant::now();
+        let reconstructed = confirmation
+            .apply_to(&base_workspace)
+            .expect("reconstruct accumulated confirmation");
+        let reconstruct_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let full = client.workspace_v2().expect("full workspace validation");
+        assert_eq!(
+            reconstructed, full,
+            "accumulated confirmation must equal full workspace"
+        );
+        assert_eq!(
+            reconstructed.compute_revision_digest(),
+            reconstructed.revision_digest
+        );
+        let confirmation_bytes = serde_json::to_vec(&confirmation).unwrap().len();
+        println!(
+            "release accumulated confirmation mutations={batch} unique_changed_pages={changed_pages} pages={} confirmation_bytes={confirmation_bytes} workspace_bytes={workspace_bytes} ratio={:.4} confirmation_ms={confirmation_ms:.3} reconstruct_ms={reconstruct_ms:.3} fallback_rate=0.000",
+            full.pages.len(),
+            confirmation_bytes as f64 / workspace_bytes.max(1) as f64,
+        );
+        handle.abort();
+        drop(client);
+        runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    }
+}
+
+#[test]
+fn release_large_subtree_structural_benchmark() {
+    use ion_of_notes::client::Client;
+    use ion_of_notes::model::{Page, Workspace, WorkspaceIntegrity};
+    use ion_of_notes::remote::RemoteRest;
+    use ion_of_notes::server::{OWNER_TOKEN, Plan, WorkspaceServer, web::router};
+
+    if !enabled() {
+        return;
+    }
+    let sizes = numbers("ION_OF_NOTES_RELEASE_PERF_SUBTREE_SIZES", &[100, 500, 1000]);
+    for size in sizes {
+        let mut workspace = Workspace::seed(&format!("release-subtree-{size}"));
+        workspace.ensure_data_sources();
+        workspace.ensure_views();
+        let initial_pages = workspace.pages.len();
+        let mut pages = workspace.pages.clone();
+        for index in 0..size {
+            let id = format!("large-subtree-{index}");
+            let mut page = Page::new(&id, format!("Large subtree {index}"), "");
+            page.parent = if index == 0 {
+                None
+            } else {
+                Some(format!("large-subtree-{}", (index - 1) / 4))
+            };
+            page.blocks = vec![Block::new(
+                format!("{id}-b0"),
+                BlockKind::Paragraph,
+                format!("large subtree body {index}"),
+            )];
+            pages.push(page);
+        }
+        workspace.replace_pages(pages);
+        workspace.normalize_subpage_lists();
+        workspace.bump_version();
+        WorkspaceIntegrity::validate(&workspace).expect("large subtree fixture integrity");
+        let mut server = WorkspaceServer::new(workspace);
+        server.set_plan(Plan::Business);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (base_url, handle) = runtime.block_on(common::start_loopback(router(server)));
+        let mut client =
+            Client::with_token(RemoteRest::connect(&base_url, OWNER_TOKEN), OWNER_TOKEN);
+        let baseline = client.workspace_v2().expect("large subtree baseline");
+        assert_eq!(baseline.pages.len(), initial_pages + size);
+        assert_eq!(baseline.subtree_ids("large-subtree-0").len(), size);
+
+        let started = Instant::now();
+        let trashed = client
+            .trash_page_v2("large-subtree-0")
+            .expect("trash large subtree");
+        let trash_ms = started.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(trashed.len(), size);
+        let started = Instant::now();
+        let restored = client
+            .restore_page_v2("large-subtree-0")
+            .expect("restore large subtree");
+        let restore_ms = started.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(restored.len(), size);
+        let started = Instant::now();
+        let moved = client
+            .move_page_v2("large-subtree-0", Some("p-home"))
+            .expect("move large subtree");
+        let move_ms = started.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(moved.parent.as_deref(), Some("p-home"));
+        let started = Instant::now();
+        let removed = client
+            .delete_page_v2("large-subtree-0")
+            .expect("delete large subtree");
+        let delete_ms = started.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(removed.len(), size);
+        let final_workspace = client
+            .workspace_v2()
+            .expect("large subtree final workspace");
+        assert_eq!(final_workspace.pages.len(), initial_pages);
+        assert!(WorkspaceIntegrity::validate(&final_workspace).is_ok());
+        assert_eq!(
+            final_workspace.compute_revision_digest(),
+            final_workspace.revision_digest
+        );
+        println!(
+            "release large subtree pages={size} workspace_pages={} trash_ms={trash_ms:.2} restore_ms={restore_ms:.2} move_ms={move_ms:.2} delete_ms={delete_ms:.2}",
+            baseline.pages.len()
+        );
+        handle.abort();
+        drop(client);
+        runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    }
+}

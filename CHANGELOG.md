@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0856. Add E2EE frame, accumulated confirmation and large subtree release benchmarks.
+
 - Spec 0855. Share the deterministic 36-step sequence across memory, SQLite, HTTP and PostgreSQL adapters.
 
 - Spec 0854. Add automated physical Android pending-edit, background-resume, offline-retry and conflict-merge protocol evidence.

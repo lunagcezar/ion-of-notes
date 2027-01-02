@@ -1122,3 +1122,31 @@ It uses one independent `WorkspaceServer` + `SqliteStore` connection per
 thread instead of sharing a mutex. The reduced debug run recorded 12 writes in
 23.22 ms (516.7 writes/s), p50 1.863 ms, p95 8.000 ms, max 11.467 ms, with
 per-thread durable titles verified after reopening SQLite.
+
+
+## E2EE frame, accumulated confirmation and large subtree benchmarks (spec 0856)
+
+`tests/release_perf.rs` now also covers three R33 workloads behind
+`ION_OF_NOTES_RELEASE_PERF=1`:
+
+- `release_e2ee_encrypted_editor_frame_benchmark` renders the real encrypted
+  editor through `egui`/`eframe`, asserts every encrypted block is projected in
+  the accessibility snapshot, and reports first-frame plus steady p50/p95/max
+  frame times. Configure sizes with
+  `ION_OF_NOTES_RELEASE_PERF_E2EE_FRAME_BLOCKS=100,1000,5000`.
+- `release_accumulated_confirmation_benchmark` applies a configurable batch of
+  remote page mutations before one incremental confirmation, verifies
+  `reset_required = false`, changed-page cardinality and exact workspace
+  reconstruction, and reports confirmation bytes versus full workspace bytes
+  and timing. Configure with
+  `ION_OF_NOTES_RELEASE_PERF_ACCUMULATED_PAGES` and
+  `ION_OF_NOTES_RELEASE_PERF_ACCUMULATED_BATCHES`.
+- `release_large_subtree_structural_benchmark` creates a configurable large
+  subtree, exercises truncation/restoration/movement/deletion over real HTTP
+  `RemoteRest`, checks affected ids and final workspace integrity, and reports
+  each operation's milliseconds. Configure with
+  `ION_OF_NOTES_RELEASE_PERF_SUBTREE_SIZES=100,500,1000`.
+
+Reduced debug verification (10 encrypted blocks, 20 pages with 1/5 accumulated
+mutations, 20-page subtree) and the full release matrix are recorded in specs
+0856 and 0858.
