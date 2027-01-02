@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0853. Publish evidence runs atomically with preserved run history.
+
 - Spec 0852. Validate evidence status, protocol and required checks before binding/certifying components.
 
 - Spec 0851. Remove raw physical evidence from tree and sanitize evidence log/metadata publication to restore gate.

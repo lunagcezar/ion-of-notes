@@ -23,6 +23,7 @@ import json
 import re
 import shutil
 import sys
+import uuid
 from pathlib import Path
 
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -313,12 +314,63 @@ def bind(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
         return 1
-    destination = Path(args.out) / commit / key
+    artifact_root = Path(args.out) / commit / key
+    artifact_root.mkdir(parents=True, exist_ok=True)
+    run_id = (
+        args.run_id.strip()
+        if getattr(args, "run_id", None) and args.run_id.strip()
+        else "run-"
+        + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%f")
+        + "-"
+        + uuid.uuid4().hex[:8]
+    )
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id):
+        print("FAIL: evidence run id contains unsafe characters", file=sys.stderr)
+        return 1
+    destination = artifact_root / run_id
     if destination.exists():
-        shutil.rmtree(destination)
-    destination.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(package / "manifest.json", destination / "manifest.json")
-    logs_dir = destination / "logs"
+        print(f"FAIL: evidence run already exists: {destination}", file=sys.stderr)
+        return 1
+    staging = artifact_root / f".stage-{run_id}-{uuid.uuid4().hex[:8]}"
+    staging.mkdir(parents=True, exist_ok=False)
+    try:
+        return _bind_stage(
+            args,
+            package,
+            manifest,
+            commit,
+            key,
+            physical_raw,
+            operational_raw,
+            physical,
+            operational,
+            components,
+            staging,
+            destination,
+            run_id,
+        )
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
+def _bind_stage(
+    args: argparse.Namespace,
+    package: Path,
+    manifest: dict,
+    commit: str,
+    key: str,
+    physical_raw: dict | None,
+    operational_raw: dict | None,
+    physical: dict | None,
+    operational: dict | None,
+    components: list[dict],
+    staging: Path,
+    destination: Path,
+    run_id: str,
+) -> int:
+    shutil.copy2(package / "manifest.json", staging / "manifest.json")
+    logs_dir = staging / "logs"
     copied: list[Path] = []
     if physical_raw:
         raw_evidence = physical_raw.get("evidence") or {}
@@ -356,6 +408,7 @@ def bind(args: argparse.Namespace) -> int:
         "recorded_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "source_commit": commit,
         "artifact_key": key,
+        "run_id": run_id,
         "platform": manifest.get("platform"),
         "target": manifest.get("target"),
         "profile": manifest.get("profile"),
@@ -385,18 +438,21 @@ def bind(args: argparse.Namespace) -> int:
     summary = {
         "source_commit": commit,
         "artifact_key": key,
+        "run_id": run_id,
         "evidence_protocol": dict(EVIDENCE_PROTOCOL),
         "components": components,
         "physical": physical,
         "operational": operational,
     }
-    (destination / "runtime.json").write_text(json.dumps(runtime, indent=2) + "\n")
-    (destination / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    (staging / "runtime.json").write_text(json.dumps(runtime, indent=2) + "\n")
+    (staging / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     checksums = []
-    for path in sorted(destination.rglob("*")):
+    for path in sorted(staging.rglob("*")):
         if path.is_file() and path.name != "checksums.txt":
-            checksums.append(f"{sha256_file(path)}  {path.relative_to(destination).as_posix()}")
-    (destination / "checksums.txt").write_text("\n".join(checksums) + "\n")
+            checksums.append(f"{sha256_file(path)}  {path.relative_to(staging).as_posix()}")
+    (staging / "checksums.txt").write_text("\n".join(checksums) + "\n")
+    # Publish the complete run directory atomically; existing runs are kept.
+    staging.rename(destination)
     print(f"evidence bound: {destination}")
     for item in components:
         state = (
@@ -499,6 +555,7 @@ def main() -> int:
     bind_parser.add_argument("--operational", default=None)
     bind_parser.add_argument("--out", default="evidence")
     bind_parser.add_argument("--allow-dirty", action="store_true")
+    bind_parser.add_argument("--run-id", default=None)
     verify_parser = sub.add_parser("verify")
     verify_parser.add_argument("--evidence", required=True)
     verify_parser.add_argument("--package", default=None)

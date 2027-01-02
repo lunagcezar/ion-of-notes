@@ -890,6 +890,7 @@ fn restore_rejects_semantically_inconsistent_workspace_bundle() {
 #[test]
 fn evidence_bundle_binds_validated_components_to_package_bytes() {
     use sha2::{Digest, Sha256};
+    use std::path::PathBuf;
 
     let root = common::temp_dir("evidence-binding");
     let package = root.join("package");
@@ -1025,7 +1026,16 @@ fn evidence_bundle_binds_validated_components_to_package_bytes() {
     assert!(bound.contains("android-client-apk physical"));
     assert!(bound.contains("android-server-node operational"));
 
-    let bundle = evidence_root.join(&commit).join(&apk_sha);
+    let artifact_root = evidence_root.join(&commit).join(&apk_sha);
+    let runs: Vec<PathBuf> = std::fs::read_dir(&artifact_root)
+        .unwrap()
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.is_dir() && !path.file_name().unwrap().to_string_lossy().starts_with('.')
+        })
+        .collect();
+    assert_eq!(runs.len(), 1, "bind publishes one run directory");
+    let bundle = runs[0].clone();
     let output = Command::new("python3")
         .arg(root_path().join("scripts/package_manifest.py"))
         .args(["verify", "--out"])
@@ -1047,6 +1057,32 @@ fn evidence_bundle_binds_validated_components_to_package_bytes() {
     );
     assert!(
         verified.contains("validated packaged components: android-client-apk, android-server-node")
+    );
+    let output = Command::new("python3")
+        .arg(root_path().join("scripts/evidence_bundle.py"))
+        .args(["bind", "--package"])
+        .arg(&package)
+        .arg("--physical")
+        .arg(&physical)
+        .arg("--operational")
+        .arg(&operational)
+        .arg("--out")
+        .arg(&evidence_root)
+        .args(["--run-id", "run-second"])
+        .output()
+        .expect("run second evidence bind");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        bundle.join("summary.json").is_file(),
+        "previous run preserved"
+    );
+    assert!(
+        artifact_root.join("run-second/summary.json").is_file(),
+        "new run published alongside previous run"
     );
     let public_summary = std::fs::read_to_string(bundle.join("summary.json")).unwrap();
     assert!(!public_summary.contains("TEST-SERIAL"));

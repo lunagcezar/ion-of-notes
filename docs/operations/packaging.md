@@ -188,8 +188,9 @@ record.
 Physical and operational runs are bound to exact package artifact bytes with
 `scripts/evidence_bundle.py bind --package <package> --physical <summary>
 --operational <summary> --out evidence`. The bundle is stored at
-`evidence/<source_commit>/<tested_artifact_sha256>/` with manifest, runtime,
-summary, preserved logs and `checksums.txt`. Verify the package and report
+`evidence/<source_commit>/<tested_artifact_sha256>/<run-id>/` with manifest, runtime,
+summary, sanitized logs and `checksums.txt`; each bind stages a complete run and
+publishes it atomically while preserving previous runs. Verify the package and report
 which components were validated with
 `python3 scripts/package_manifest.py verify --out <package> --archive <archive>
 --evidence <bundle>`; mismatched APK/server hashes fail binding and
