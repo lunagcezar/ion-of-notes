@@ -15,6 +15,8 @@ pub(super) struct E2eeState {
     pub(super) pending: Option<Pending>,
     pub(super) editor: editor::Editor,
     pub(super) content_key: Option<String>,
+    /// Cached device-local draft recovery key for MLS recipients (spec 0847/0850).
+    pub(super) local_draft_key: Option<String>,
     pub(super) shared_access: bool,
     pub(super) shared_member: Option<String>,
     pub(super) revoke_target: Option<String>,
@@ -38,6 +40,7 @@ impl Default for E2eeState {
     fn default() -> Self {
         Self {
             content_key: None,
+            local_draft_key: None,
             shared_access: false,
             shared_member: None,
             revoke_target: None,

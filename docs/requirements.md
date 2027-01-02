@@ -1614,3 +1614,4 @@ versions from the same read transaction.
 - Spec 847. Persist/restore E2EE conflict drafts and pending copies for MLS shared-access recipients using a private per-device local recovery key when no workspace content key is available (R33-06).
 - Spec 848. Normalize successive conflict transitions per resource so page/block deletions supersede prior field conflicts and remain explicitly resolvable (R33-05).
 - Spec 849. Replace stringly conflict comparison with typed targets for all page/workspace/block/property/collection values and gate SaveAsCopy availability to supported page conflicts (R33-10).
+- Spec 850. Make E2EE conflict-draft/copy recovery lookup event-driven with cached local draft key and per-page lookup state so stable render frames perform zero private storage reads (R33-09).

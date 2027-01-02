@@ -6870,7 +6870,36 @@ fn e2ee_conflict_draft_survives_restart_encrypted_and_clears_on_resolution() {
     use ion_of_notes::model::{
         EncryptedE2eePageInput, Page, derive_page_key, encrypt_page_content,
     };
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
+
+    #[derive(Default)]
+    struct CountingStore {
+        inner: MemoryCredentialStore,
+        reads: AtomicUsize,
+    }
+    impl CredentialStore for CountingStore {
+        fn set(&self, key: &str, secret: &str) -> std::io::Result<()> {
+            self.inner.set(key, secret)
+        }
+        fn get(&self, key: &str) -> std::io::Result<Option<String>> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            self.inner.get(key)
+        }
+        fn delete(&self, key: &str) -> std::io::Result<()> {
+            self.inner.delete(key)
+        }
+        fn set_private_blob(&self, key: &str, blob: &str) -> std::io::Result<()> {
+            self.inner.set_private_blob(key, blob)
+        }
+        fn get_private_blob(&self, key: &str) -> std::io::Result<Option<String>> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            self.inner.get_private_blob(key)
+        }
+        fn delete_private_blob(&self, key: &str) -> std::io::Result<()> {
+            self.inner.delete_private_blob(key)
+        }
+    }
 
     const WORKSPACE: &str = "e2ee-conflict-draft-restart";
     const PAGE: &str = "encrypted-page";
@@ -6878,10 +6907,11 @@ fn e2ee_conflict_draft_survives_restart_encrypted_and_clears_on_resolution() {
     workspace.name = "Conflict draft workspace".into();
     workspace.settings.id = WORKSPACE.into();
     workspace.settings.onboarding_completed = true;
-    let store: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    let counting = Arc::new(CountingStore::default());
+    let store: Arc<dyn CredentialStore> = counting.clone();
     let mut client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(workspace))));
     let setup =
-        initialize_e2ee_workspace(&mut client, WORKSPACE, "m-owner", store.as_ref()).unwrap();
+        initialize_e2ee_workspace(&mut client, WORKSPACE, "m-owner", counting.as_ref()).unwrap();
     let key = setup.content_key.clone();
     let page_key = derive_page_key(&key, WORKSPACE, PAGE).unwrap();
     let base_page = Page::new(PAGE, "Base title", "");
@@ -6991,6 +7021,15 @@ fn e2ee_conflict_draft_survives_restart_encrypted_and_clears_on_resolution() {
     assert!(
         store.get_private_blob(&draft_key).unwrap().is_none(),
         "resolved conflict draft must be removed from private storage"
+    );
+    counting.reads.store(0, Ordering::SeqCst);
+    for _ in 0..10 {
+        let _ = render(vec![]);
+    }
+    assert_eq!(
+        counting.reads.load(Ordering::SeqCst),
+        0,
+        "stable E2EE frames must not query private draft storage"
     );
 }
 

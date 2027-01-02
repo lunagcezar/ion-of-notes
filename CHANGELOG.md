@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0850. Remove private credential/blob reads from stable E2EE render frames via event-driven lookup state.
+
 - Spec 0849. Add typed conflict comparison values shared by UI/AccessKit and explicit save-as-copy capability.
 
 - Spec 0848. Normalize superseding remote conflicts so page/block deletion replaces prior field conflicts.

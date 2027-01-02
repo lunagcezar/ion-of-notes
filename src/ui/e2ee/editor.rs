@@ -233,8 +233,18 @@ pub(in crate::ui) struct Editor {
     /// Durable pending "save draft as new page" transitions keyed by original
     /// page id (R33-03, specs 0845/0846).
     pending_conflict_copies: HashMap<String, PendingConflictCopyState>,
+    /// Event-driven private draft lookup results (R33-09, spec 0850).
+    draft_lookup: HashMap<String, DraftLookupState>,
+    copy_index_checked: bool,
     /// Shared recovery/edit lifecycle controller (spec 0830).
     editing_cycle: crate::model::EditingCycle,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DraftLookupState {
+    Restored,
+    Absent,
+    Failed,
 }
 
 #[derive(Clone)]
@@ -572,6 +582,13 @@ impl Editor {
         true
     }
 
+    /// Clear event-driven draft lookup state on unlock/refresh/reconnect so
+    /// each lifecycle event checks private storage once, not every frame.
+    pub(in crate::ui) fn invalidate_draft_lifecycle(&mut self) {
+        self.draft_lookup.clear();
+        self.copy_index_checked = false;
+    }
+
     pub(in crate::ui) fn persisted_conflict_draft(&self, page_id: &str) -> Option<&Page> {
         self.persisted_conflict_drafts.get(page_id)
     }
@@ -628,6 +645,7 @@ impl Editor {
                             && entry.revision > 0
                             && entry.state == EntryState::Current
                             && !self.pending_conflict_copies.contains_key(&entry.page.id)
+                            && !self.draft_lookup.contains_key(&entry.page.id)
                     })
                     .map(|entry| entry.page.id.clone())
                     .collect()
@@ -1056,6 +1074,9 @@ impl IonOfNotesApp {
     }
 
     pub(in crate::ui) fn refresh_encrypted_pages(&mut self, now: f64, explicit: bool) {
+        if explicit {
+            self.e2ee.editor.invalidate_draft_lifecycle();
+        }
         let shared = self.e2ee.device_id.is_some()
             && self.e2ee.device_trusted
             && (self.e2ee.shared_access || self.e2ee.unlocked());
@@ -1238,9 +1259,12 @@ impl IonOfNotesApp {
     /// Resolve the local encryption key for conflict draft/copy persistence:
     /// workspace content key for owners, device-local draft key for MLS
     /// shared-access recipients without the workspace key (spec 0847).
-    fn encrypted_draft_storage_key(&self) -> Option<String> {
+    fn encrypted_draft_storage_key(&mut self) -> Option<String> {
         if let Some(key) = self.e2ee.content_key.clone() {
             return Some(key);
+        }
+        if let Some(key) = &self.e2ee.local_draft_key {
+            return Some(key.clone());
         }
         let device_id = self.e2ee.device_id.clone()?;
         let workspace_id = self.workspace.settings.id.clone();
@@ -1251,7 +1275,10 @@ impl IonOfNotesApp {
             &member_id,
             &device_id,
         ) {
-            Ok(key) => Some(key),
+            Ok(key) => {
+                self.e2ee.local_draft_key = Some(key.clone());
+                Some(key)
+            }
             Err(error) => {
                 tracing::warn!(%error, "failed to load local encrypted draft key");
                 None
@@ -1368,6 +1395,9 @@ impl IonOfNotesApp {
     }
 
     fn restore_encrypted_conflict_copies(&mut self) {
+        if self.e2ee.editor.copy_index_checked {
+            return;
+        }
         let Some(key) = self.encrypted_draft_storage_key() else {
             return;
         };
@@ -1384,6 +1414,7 @@ impl IonOfNotesApp {
                 return;
             }
         };
+        self.e2ee.editor.copy_index_checked = true;
         for original_id in ids {
             if self
                 .e2ee
@@ -1521,10 +1552,23 @@ impl IonOfNotesApp {
                             .editor
                             .mark_conflict_draft_persisted(&page_id, draft);
                     }
+                    self.e2ee
+                        .editor
+                        .draft_lookup
+                        .insert(page_id.clone(), DraftLookupState::Restored);
                 }
-                Ok(None) => {}
+                Ok(None) => {
+                    self.e2ee
+                        .editor
+                        .draft_lookup
+                        .insert(page_id, DraftLookupState::Absent);
+                }
                 Err(error) => {
                     tracing::warn!(%error, page_id, "failed to restore encrypted conflict draft");
+                    self.e2ee
+                        .editor
+                        .draft_lookup
+                        .insert(page_id, DraftLookupState::Failed);
                 }
             }
         }
