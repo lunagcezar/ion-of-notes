@@ -1219,3 +1219,119 @@ fn postgres_worker_claim_and_renew_survive_or_reject_delayed_ownership_writes() 
 
     monitor.batch_execute(TRUNCATE).unwrap();
 }
+
+#[test]
+fn postgres_prolonged_outage_recovers_maintenance_and_worker_ownership_when_configured() {
+    use ion_of_notes::cluster::WorkerCoordinator;
+
+    let Some(url) = common::postgres_test_url() else {
+        return;
+    };
+    reset_database(&url);
+    let mut monitor = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+
+    // Crash-state fixture: an expired workspace lease with a durable deferred
+    // cleanup entry, a stale worker generation, an expired publication
+    // identity and a protected pending publication.
+    monitor
+        .batch_execute(
+            "INSERT INTO cluster_workspace_leases
+                (workspace_id, owner, token, expires_at_ms, revision)
+             VALUES ('ws-prolonged-outage', 'dead-node', 'dead-token', 1, 0);
+             INSERT INTO cluster_deferred_ownership_cleanups
+                (workspace_id, node_id, token, recorded_at_ms)
+             VALUES ('ws-prolonged-outage', 'dead-node', 'dead-token', 1);
+             INSERT INTO cluster_worker_leases
+                (job_id, owner, generation, renewal_revision, expires_at_ms)
+             VALUES ('job-prolonged-outage', 'dead-worker', 7, 4, 1);
+             INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             VALUES ('ws-prolonged-outage', 'expired-publication', 1, 1);
+             INSERT INTO cluster_publications
+                (workspace_id, publication_id, event_json)
+             VALUES ('ws-prolonged-outage', 'pending-publication', '{}');
+             INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+             VALUES ('ws-prolonged-outage', 'pending-publication', 2, 1);",
+        )
+        .unwrap();
+
+    // Keep the outage longer than the configured lease TTL, then simulated
+    // restart opens fresh adapters and runs one bounded maintenance slice.
+    std::thread::sleep(Duration::from_millis(350));
+    let restarted_store = PostgresStore::open(&url).unwrap();
+    let restarted = PostgresSharedAdapters::from_store(&restarted_store)
+        .with_lease_ttl(Duration::from_millis(250))
+        .with_publication_retention(Duration::from_millis(100));
+    let report = restarted.run_cluster_maintenance(None).unwrap();
+    assert_eq!(report.deferred_cleanups_resolved, 1);
+    assert!(report.publications_deleted >= 1);
+    assert!(!report.has_more);
+
+    let (owner, token, expires): (String, String, i64) = monitor
+        .query_one(
+            "SELECT owner, token, expires_at_ms FROM cluster_workspace_leases
+             WHERE workspace_id = 'ws-prolonged-outage'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1), row.get(2)))
+        .unwrap();
+    assert!(owner.is_empty() && token.is_empty() && expires == 0);
+    let deferred: i64 = monitor
+        .query_one(
+            "SELECT COUNT(*) FROM cluster_deferred_ownership_cleanups
+             WHERE workspace_id = 'ws-prolonged-outage'",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert_eq!(deferred, 0);
+    let (expired_ids, pending_ids): (i64, i64) = monitor
+        .query_one(
+            "SELECT
+                COUNT(*) FILTER (WHERE publication_id = 'expired-publication')::bigint,
+                COUNT(*) FILTER (WHERE publication_id = 'pending-publication')::bigint
+             FROM cluster_event_publications WHERE workspace_id = 'ws-prolonged-outage'",
+            &[],
+        )
+        .map(|row| (row.get(0), row.get(1)))
+        .unwrap();
+    assert_eq!((expired_ids, pending_ids), (0, 1));
+
+    let stale_worker = ion_of_notes::cluster::JobLease {
+        job_id: "job-prolonged-outage".into(),
+        owner: "dead-worker".into(),
+        generation: 7,
+        renewal_revision: 4,
+        expires_at_ms: 1,
+    };
+    assert!(
+        restarted
+            .owner("job-prolonged-outage", 0)
+            .unwrap()
+            .is_none()
+    );
+    let takeover = restarted
+        .claim("job-prolonged-outage", "node-b", 0, 5_000)
+        .unwrap()
+        .expect("expired worker lease takeover");
+    assert_eq!(takeover.generation, 8);
+    assert_eq!(takeover.renewal_revision, 0);
+    assert!(restarted.renew(&stale_worker, 0, 5_000).unwrap().is_none());
+    restarted.release(&stale_worker).unwrap();
+    assert_eq!(
+        restarted
+            .owner("job-prolonged-outage", 0)
+            .unwrap()
+            .as_deref(),
+        Some("node-b")
+    );
+    restarted.release(&takeover).unwrap();
+
+    let lease = restarted
+        .acquire("ws-prolonged-outage", "node-b", Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(lease.node_id(), "node-b");
+    drop(lease);
+    monitor.batch_execute(TRUNCATE).unwrap();
+}

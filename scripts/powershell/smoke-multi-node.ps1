@@ -105,7 +105,10 @@ function Start-Node(
         "-e", "ION_OF_NOTES_SHARED_CONTENT_DIR=/shared-content",
         "-e", "ION_OF_NOTES_POSTGRES_URL=postgres://postgres:${password}@${pgHost}:5432/${database}",
         "-e", "ION_OF_NOTES_REDIS_URL=redis://${redis}:6379",
-        "-e", "ION_OF_NOTES_OWNER_PASSWORD=$ownerPassword"
+        "-e", "ION_OF_NOTES_OWNER_PASSWORD=$ownerPassword",
+        "-e", "ION_OF_NOTES_CLUSTER_MAINTENANCE_INTERVAL_SECS=1",
+        "-e", "ION_OF_NOTES_WEBHOOK_INTERVAL_SECS=1",
+        "-e", "ION_OF_NOTES_CLUSTER_LEASE_TTL_MS=2000"
     )
     $runArgs = @("--network", $network, "-p", "127.0.0.1:${port}:8787",
         "-v", "${contentVolume}:/shared-content") + $envArgs + @($serverImage, "--serve", "0.0.0.0:8787")
@@ -213,6 +216,28 @@ function Get-DbScalar([string]$pgHost, [string]$sql) {
     $value = & docker exec $pgHost psql -U postgres -d $database -t -A -c $sql
     if ($LASTEXITCODE -ne 0) { Fail "psql query failed: $sql" }
     ($value | Select-Object -First 1).Trim()
+}
+
+function Db-Exec([string]$pgHost, [string]$sql) {
+    & docker exec $pgHost psql -U postgres -d $database -v ON_ERROR_STOP=1 -c $sql | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "psql execute failed: $sql" }
+}
+
+function Wait-DbValue(
+    [string]$description,
+    [string]$pgHost,
+    [string]$sql,
+    [scriptblock]$predicate,
+    [int]$seconds = 30
+) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    $last = ""
+    while ((Get-Date) -lt $deadline) {
+        try { $last = Get-DbScalar $pgHost $sql } catch { $last = "" }
+        if (& $predicate $last) { return $last }
+        Start-Sleep -Milliseconds 300
+    }
+    Fail "$description did not recover: $last"
 }
 
 function Backup-Cluster([string]$label, [string]$pgHost, [string]$contentVolume) {
@@ -512,6 +537,22 @@ try {
     }
     Note "postgres-outage" "API and readiness returned 503, then recovered with pooled connection replacement"
 
+    # Periodic maintenance recovers a durable deferred ownership cleanup and
+    # prunes an expired publication identity while protecting pending work.
+    Db-Exec $pgRestored "INSERT INTO cluster_workspace_leases (workspace_id, owner, token, expires_at_ms, revision) VALUES ('maintenance-recovery-ws', 'dead-node', 'dead-token', 1, 0) ON CONFLICT (workspace_id) DO UPDATE SET owner = EXCLUDED.owner, token = EXCLUDED.token, expires_at_ms = 1, revision = 0; INSERT INTO cluster_deferred_ownership_cleanups (workspace_id, node_id, token, recorded_at_ms) VALUES ('maintenance-recovery-ws', 'dead-node', 'dead-token', 1) ON CONFLICT (workspace_id, token) DO NOTHING; INSERT INTO cluster_event_publications (workspace_id, publication_id, seq, recorded_at_ms) VALUES ('maintenance-recovery-ws', 'expired-publication', 1, 1) ON CONFLICT (workspace_id, publication_id) DO NOTHING"
+    Wait-DbValue "deferred ownership cleanup" $pgRestored "SELECT owner || '|' || token || '|' || expires_at_ms FROM cluster_workspace_leases WHERE workspace_id = 'maintenance-recovery-ws'" { param($v) $v -eq "||0" } | Out-Null
+    Wait-DbValue "durable deferred cleanup deletion" $pgRestored "SELECT COUNT(*) FROM cluster_deferred_ownership_cleanups WHERE workspace_id = 'maintenance-recovery-ws'" { param($v) $v -eq "0" } | Out-Null
+    Wait-DbValue "expired publication identity prune" $pgRestored "SELECT COUNT(*) FROM cluster_event_publications WHERE workspace_id = 'maintenance-recovery-ws' AND publication_id = 'expired-publication'" { param($v) $v -eq "0" } | Out-Null
+    Note "maintenance-recovery" "periodic maintenance cleared a deferred workspace-lease cleanup and pruned an expired publication identity"
+
+    $webhookJob = "webhooks:$workspaceId"
+    Db-Exec $pgRestored "INSERT INTO cluster_worker_leases (job_id, owner, generation, renewal_revision, expires_at_ms) VALUES ('$webhookJob', 'dead-worker', 42, 9, 1) ON CONFLICT (job_id) DO UPDATE SET owner = 'dead-worker', generation = 42, renewal_revision = 9, expires_at_ms = 1"
+    $recoveredGeneration = Wait-DbValue "worker lease takeover" $pgRestored "SELECT generation FROM cluster_worker_leases WHERE job_id = '$webhookJob'" { param($v) $v -match '^[0-9]+$' -and [int]$v -gt 42 }
+    $recoveredOwner = Get-DbScalar $pgRestored "SELECT owner FROM cluster_worker_leases WHERE job_id = '$webhookJob'"
+    if ($recoveredOwner -eq "dead-worker") { Fail "dead worker still owns the webhook lease" }
+    if (-not $recoveredOwner) { $recoveredOwner = "released" }
+    Note "worker-recovery" "expired webhook worker lease reclaimed with generation $recoveredGeneration (owner $recoveredOwner)"
+
     # Rolling replacement: replace B while A handles writes, then replace A.
     $rolling = $afterDb.Json.data
     $rolling.title = "Written during rolling B"
@@ -543,6 +584,39 @@ try {
     }
     Note "rolling-replacement" "replaced node B then node A with reloaded image; acknowledged edits survived"
 
+    $prolonged = $checkA2.Json.data
+    $prolonged.title = "Acknowledged before prolonged outage"
+    $preOutagePatch = Invoke-Json -method "Patch" -url "$baseA/api/pages/$pageId" -token $token -body $prolonged
+    if ($preOutagePatch.Status -ne 200) { Fail "pre-outage write failed: $($preOutagePatch.Status)" }
+    Db-Exec $pgRestored "INSERT INTO cluster_workspace_leases (workspace_id, owner, token, expires_at_ms, revision) VALUES ('prolonged-outage-ws', 'dead-node', 'dead-token', 1, 0) ON CONFLICT (workspace_id) DO UPDATE SET owner = EXCLUDED.owner, token = EXCLUDED.token, expires_at_ms = 1, revision = 0; INSERT INTO cluster_deferred_ownership_cleanups (workspace_id, node_id, token, recorded_at_ms) VALUES ('prolonged-outage-ws', 'dead-node', 'dead-token', 1) ON CONFLICT (workspace_id, token) DO NOTHING; INSERT INTO cluster_event_publications (workspace_id, publication_id, seq, recorded_at_ms) VALUES ('prolonged-outage-ws', 'prolonged-expired', 1, 1) ON CONFLICT (workspace_id, publication_id) DO NOTHING; INSERT INTO cluster_worker_leases (job_id, owner, generation, renewal_revision, expires_at_ms) VALUES ('$webhookJob', 'dead-worker', 100, 5, 1) ON CONFLICT (job_id) DO UPDATE SET owner = 'dead-worker', generation = 100, renewal_revision = 5, expires_at_ms = 1"
+    $outageSeconds = 4
+    & docker stop $nodeA2 $nodeB2 $pgRestored $redis | Out-Null
+    Start-Sleep -Seconds $outageSeconds
+    & docker start $redis | Out-Null
+    Wait-Container $redis @("redis-cli", "ping") $TimeoutSec
+    & docker start $pgRestored | Out-Null
+    Wait-Container $pgRestored @("pg_isready", "-h", "127.0.0.1", "-U", "postgres") $TimeoutSec
+    & docker start $nodeA2 $nodeB2 | Out-Null
+    Wait-HttpOk "$baseA/ready" $TimeoutSec | Out-Null
+    Wait-HttpOk "$baseB/ready" $TimeoutSec | Out-Null
+    $token = Login $baseA $ownerPassword
+    $afterOutage = Invoke-Json -method "Get" -url "$baseB/api/pages/$pageId" -token $token
+    if ($afterOutage.Status -ne 200 -or $afterOutage.Json.data.title -ne "Acknowledged before prolonged outage") {
+        Fail "prolonged outage lost acknowledged edit: $($afterOutage.Status) $($afterOutage.Body)"
+    }
+    $afterOutageEdit = $afterOutage.Json.data
+    $afterOutageEdit.title = "Written after prolonged outage"
+    $postOutagePatch = Invoke-Json -method "Patch" -url "$baseB/api/pages/$pageId" -token $token -body $afterOutageEdit
+    if ($postOutagePatch.Status -ne 200) { Fail "post-outage write failed: $($postOutagePatch.Status)" }
+    $afterOutageA = Invoke-Json -method "Get" -url "$baseA/api/pages/$pageId" -token $token
+    if ($afterOutageA.Status -ne 200 -or $afterOutageA.Json.data.title -ne "Written after prolonged outage") {
+        Fail "post-outage cross-node read failed"
+    }
+    Wait-DbValue "prolonged outage deferred cleanup" $pgRestored "SELECT COUNT(*) FROM cluster_deferred_ownership_cleanups WHERE workspace_id = 'prolonged-outage-ws'" { param($v) $v -eq "0" } | Out-Null
+    Wait-DbValue "prolonged outage publication prune" $pgRestored "SELECT COUNT(*) FROM cluster_event_publications WHERE workspace_id = 'prolonged-outage-ws' AND publication_id = 'prolonged-expired'" { param($v) $v -eq "0" } | Out-Null
+    Wait-DbValue "prolonged outage worker takeover" $pgRestored "SELECT generation FROM cluster_worker_leases WHERE job_id = '$webhookJob'" { param($v) $v -match '^[0-9]+$' -and [int]$v -gt 100 } | Out-Null
+    Note "prolonged-outage" "both nodes, PostgreSQL and Redis stopped for $outageSeconds seconds; acknowledged edit and post-outage write survived, maintenance and worker leases recovered"
+
     New-Item -ItemType Directory -Force -Path $summaryPath | Out-Null
     & docker logs $nodeA2 *> (Join-Path $summaryPath "node-a.log")
     & docker logs $nodeB2 *> (Join-Path $summaryPath "node-b.log")
@@ -556,6 +630,9 @@ try {
         node_a_port = $portA
         node_b_port = $portB
         workspace_id = $workspaceId
+        maintenance_interval_secs = 1
+        lease_ttl_ms = 2000
+        prolonged_outage_seconds = 4
         page_id = $pageId
         media_id = $uploadId
         media_sha256 = $videoHash

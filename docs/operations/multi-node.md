@@ -395,7 +395,7 @@ are operationally verified for two nodes by `scripts/powershell/smoke-multi-node
 | Implemented | Complete | `src/cluster/*`, `src/cluster/postgres/`, server wiring/bridge/worker fencing, startup composition |
 | Integration verified | Complete for schema v16 behavior | `tests/cluster.rs` deterministic two-node harness including clustered CRDT checkpoint reset propagation; `tests/multi_node_postgres/` real PostgreSQL adapters, delayed ownership, renewal/cleanup identity, durable deferred recovery, periodic maintenance, page-delta projection, baseline shared-block/reparsed/scoped JSON reuse, trigger/retention, maintenance budgets/fairness, contention, cursor, recovery/generation matrix and two-node server flow (53 tests); schema v12-16 migration shapes; opt-in `worker_lock` and larger clustered/amplification benchmark reruns |
 | Runtime verified | Complete | `scripts/powershell/smoke-multi-node.ps1` (2026-12-21, recorded image): independent containers, PostgreSQL 16.16, Redis 7.4.12, shared content volume, cross-node auth/pages/CRDT/media |
-| Operationally verified | Complete | `scripts/powershell/smoke-multi-node.ps1` (2026-12-21): backup/restore, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/powershell/smoke-rolling-migration.ps1` (2026-12-27, commit `850af42`, specs 474/496/501/538/556/557): recorded schema 6→16 on PostgreSQL 16.16 and Redis 7.4.12 (`target/rolling-migration/summary.json`), mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, blocked-write-during-replacement rollback and old-image guard |
+| Operationally verified | Complete | `scripts/powershell/smoke-multi-node.ps1` (2026-12-21): backup/restore, Redis/PostgreSQL/node outage recovery, malformed-event reset, rolling node replacement; rolling migration rehearsal `scripts/powershell/smoke-rolling-migration.ps1` (2026-12-27, commit `850af42`, specs 474/496/501/538/556/557): recorded schema 6→16 on PostgreSQL 16.16 and Redis 7.4.12 (`target/rolling-migration/summary.json`), mixed-version writes/media/CRDT, retained legacy and post-migration pending publication recovery, blocked-write-during-replacement rollback and old-image guard; R33 maintenance/worker/prolonged-outage rehearsal (spec 0857, 2027-01-02): background maintenance cleared deferred cleanup/pruned expired identities, expired webhook lease reclaimed, both nodes/PostgreSQL/Redis stopped 4 s and recovered acknowledged/post-outage writes (`target/multi-node/summary.json`) |
 
 Residual verification limitations: Android physical-device, IME and
 accessibility checks remain pending separately. The last recorded
@@ -647,3 +647,30 @@ reset accepted). All three numbered Linux and three Android run logs are
 preserved under `target/android-node-r32-final/` and contain no panic; the
 previous synchronous PostgreSQL drop panic was eliminated by spec 0831. The
 summary is bound to the package via the R32 evidence bundle (spec 0834/0838).
+
+
+## R33 maintenance recovery, worker lease and prolonged outage rehearsal (spec 0857)
+
+The multi-node rehearsal starts both containers with
+`ION_OF_NOTES_CLUSTER_MAINTENANCE_INTERVAL_SECS=1`,
+`ION_OF_NOTES_WEBHOOK_INTERVAL_SECS=1` and
+`ION_OF_NOTES_CLUSTER_LEASE_TTL_MS=2000` so maintenance and worker recovery are
+observable within the test window:
+
+- `maintenance-recovery`: injects a durable
+  `cluster_deferred_ownership_cleanups` row plus matching workspace lease and
+  an expired publication identity; periodic maintenance clears the lease exact
+  token and deferred row and prunes the expired identity.
+- `worker-recovery`: injects an expired `webhooks:<workspace>` worker lease at
+  generation 42; a live node reclaims it with a higher generation and releases
+  it after its cycle.
+- `prolonged-outage`: acknowledges a page edit, then stops both nodes,
+  PostgreSQL and Redis for 4 seconds (longer than the configured 2-second
+  lease TTL), restarts all services, verifies the acknowledged page title and a
+  new cross-node write, and verifies maintenance cleanup/publication pruning
+  and worker generation recovery resumed after restart.
+
+The run on 2027-01-02 passed on PostgreSQL 16.16 / Redis 7.4.12 with
+`MULTI-NODE SMOKE PASSED`; the summary is
+`target/multi-node/summary.json`. The deterministic PostgreSQL counterpart is
+`tests/multi_node_postgres/ownership.rs::postgres_prolonged_outage_recovers_maintenance_and_worker_ownership_when_configured`.

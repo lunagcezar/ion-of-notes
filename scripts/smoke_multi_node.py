@@ -154,6 +154,9 @@ def main() -> int:
             "-e", f"ION_OF_NOTES_POSTGRES_URL=postgres://postgres:{password}@{pg_host}:5432/{database}",
             "-e", f"ION_OF_NOTES_REDIS_URL=redis://{redis}:6379",
             "-e", f"ION_OF_NOTES_OWNER_PASSWORD={owner_password}",
+            "-e", "ION_OF_NOTES_CLUSTER_MAINTENANCE_INTERVAL_SECS=1",
+            "-e", "ION_OF_NOTES_WEBHOOK_INTERVAL_SECS=1",
+            "-e", "ION_OF_NOTES_CLUSTER_LEASE_TTL_MS=2000",
         ]
         run_args = ["--network", network, "-p", f"127.0.0.1:{port}:8787",
                     "-v", f"{content_volume}:/shared-content", *env_args,
@@ -194,6 +197,28 @@ def main() -> int:
         if result.returncode != 0:
             fail(f"psql query failed: {sql}")
         return result.stdout.decode().splitlines()[0].strip()
+
+    def db_exec(pg_host: str, sql: str):
+        result = docker(
+            "exec", pg_host, "psql", "-U", "postgres", "-d", database,
+            "-v", "ON_ERROR_STOP=1", "-c", sql
+        )
+        if result.returncode != 0:
+            fail(f"psql execute failed: {sql}")
+
+    def wait_db_value(description: str, pg_host: str, sql: str, predicate,
+                      seconds: int = 30) -> str:
+        deadline = time.time() + seconds
+        last = ""
+        while time.time() < deadline:
+            try:
+                last = db_scalar(pg_host, sql)
+            except Failure:
+                last = ""
+            if predicate(last):
+                return last
+            time.sleep(0.3)
+        fail(f"{description} did not recover: {last!r}")
 
     def backup_cluster(label: str, pg_host: str, content_volume: str):
         dump_name = f"{label}.sql"
@@ -468,6 +493,76 @@ def main() -> int:
         note("postgres-outage",
              "API and readiness returned 503, then recovered with pooled connection replacement")
 
+        # Periodic maintenance recovers a durable deferred ownership cleanup
+        # and prunes an expired publication identity while protecting pending
+        # work. The nodes were started with a 1-second maintenance interval.
+        db_exec(pg_restored, """
+            INSERT INTO cluster_workspace_leases
+                (workspace_id, owner, token, expires_at_ms, revision)
+            VALUES ('maintenance-recovery-ws', 'dead-node', 'dead-token', 1, 0)
+            ON CONFLICT (workspace_id) DO UPDATE SET
+                owner = EXCLUDED.owner, token = EXCLUDED.token,
+                expires_at_ms = 1, revision = 0;
+            INSERT INTO cluster_deferred_ownership_cleanups
+                (workspace_id, node_id, token, recorded_at_ms)
+            VALUES ('maintenance-recovery-ws', 'dead-node', 'dead-token', 1)
+            ON CONFLICT (workspace_id, token) DO NOTHING;
+            INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+            VALUES ('maintenance-recovery-ws', 'expired-publication', 1, 1)
+            ON CONFLICT (workspace_id, publication_id) DO NOTHING;
+        """)
+        wait_db_value(
+            "deferred ownership cleanup",
+            pg_restored,
+            "SELECT owner || '|' || token || '|' || expires_at_ms FROM cluster_workspace_leases "
+            "WHERE workspace_id = 'maintenance-recovery-ws'",
+            lambda value: value == "||0",
+        )
+        wait_db_value(
+            "durable deferred cleanup deletion",
+            pg_restored,
+            "SELECT COUNT(*) FROM cluster_deferred_ownership_cleanups "
+            "WHERE workspace_id = 'maintenance-recovery-ws'",
+            lambda value: value == "0",
+        )
+        wait_db_value(
+            "expired publication identity prune",
+            pg_restored,
+            "SELECT COUNT(*) FROM cluster_event_publications "
+            "WHERE workspace_id = 'maintenance-recovery-ws' "
+            "AND publication_id = 'expired-publication'",
+            lambda value: value == "0",
+        )
+        note("maintenance-recovery",
+             "periodic maintenance cleared a deferred workspace-lease cleanup and pruned an expired publication identity")
+
+        # An expired webhook worker lease left by a stopped node is claimed by
+        # a live node with a newer fence generation.
+        webhook_job = f"webhooks:{workspace_id}"
+        db_exec(pg_restored, f"""
+            INSERT INTO cluster_worker_leases
+                (job_id, owner, generation, renewal_revision, expires_at_ms)
+            VALUES ('{webhook_job}', 'dead-worker', 42, 9, 1)
+            ON CONFLICT (job_id) DO UPDATE SET
+                owner = 'dead-worker', generation = 42,
+                renewal_revision = 9, expires_at_ms = 1;
+        """)
+        recovered_generation = wait_db_value(
+            "worker lease takeover",
+            pg_restored,
+            f"SELECT generation FROM cluster_worker_leases WHERE job_id = '{webhook_job}'",
+            lambda value: value.isdigit() and int(value) > 42,
+        )
+        recovered_owner = db_scalar(
+            pg_restored,
+            f"SELECT owner FROM cluster_worker_leases WHERE job_id = '{webhook_job}'",
+        )
+        if recovered_owner == "dead-worker":
+            fail("dead worker still owns the webhook lease")
+        note("worker-recovery",
+             f"expired webhook worker lease reclaimed with generation {recovered_generation} (owner {recovered_owner or 'released'})")
+
         rolling = after_db["data"]
         rolling["title"] = "Written during rolling B"
         status, raw, _ = invoke_json("PATCH", f"{base_a}/api/pages/{page_id}", token, rolling)
@@ -497,6 +592,91 @@ def main() -> int:
             fail("replacement node A did not read final page")
         note("rolling-replacement", "replaced node B then node A with reloaded image; acknowledged edits survived")
 
+        # Prolonged full-cluster outage: acknowledged write, both nodes,
+        # PostgreSQL and Redis are stopped longer than the configured 2-second
+        # lease TTL, then all services restart. Maintenance and worker recovery
+        # must resume and the acknowledged data must survive.
+        prolonged_page = check_a2["data"]
+        prolonged_page["title"] = "Acknowledged before prolonged outage"
+        status, raw, _ = invoke_json(
+            "PATCH", f"{base_a}/api/pages/{page_id}", token, prolonged_page
+        )
+        if status != 200:
+            fail(f"pre-outage write failed: {status} {raw[:200]!r}")
+        db_exec(pg_restored, f"""
+            INSERT INTO cluster_workspace_leases
+                (workspace_id, owner, token, expires_at_ms, revision)
+            VALUES ('prolonged-outage-ws', 'dead-node', 'dead-token', 1, 0)
+            ON CONFLICT (workspace_id) DO UPDATE SET
+                owner = EXCLUDED.owner, token = EXCLUDED.token,
+                expires_at_ms = 1, revision = 0;
+            INSERT INTO cluster_deferred_ownership_cleanups
+                (workspace_id, node_id, token, recorded_at_ms)
+            VALUES ('prolonged-outage-ws', 'dead-node', 'dead-token', 1)
+            ON CONFLICT (workspace_id, token) DO NOTHING;
+            INSERT INTO cluster_event_publications
+                (workspace_id, publication_id, seq, recorded_at_ms)
+            VALUES ('prolonged-outage-ws', 'prolonged-expired', 1, 1)
+            ON CONFLICT (workspace_id, publication_id) DO NOTHING;
+            INSERT INTO cluster_worker_leases
+                (job_id, owner, generation, renewal_revision, expires_at_ms)
+            VALUES ('{webhook_job}', 'dead-worker', 100, 5, 1)
+            ON CONFLICT (job_id) DO UPDATE SET
+                owner = 'dead-worker', generation = 100,
+                renewal_revision = 5, expires_at_ms = 1;
+        """)
+        outage_seconds = 4
+        docker("stop", node_a2, node_b2, pg_restored, redis)
+        time.sleep(outage_seconds)
+        docker("start", redis)
+        wait_container(redis, ["redis-cli", "ping"], args.timeout)
+        docker("start", pg_restored)
+        wait_container(pg_restored, ["pg_isready", "-h", "127.0.0.1", "-U", "postgres"], args.timeout)
+        docker("start", node_a2, node_b2)
+        wait_http(f"{base_a}/ready", args.timeout)
+        wait_http(f"{base_b}/ready", args.timeout)
+        token = login(base_a, owner_password)
+        status, raw, after_outage = invoke_json(
+            "GET", f"{base_b}/api/pages/{page_id}", token
+        )
+        if status != 200 or after_outage["data"]["title"] != "Acknowledged before prolonged outage":
+            fail(f"prolonged outage lost acknowledged edit: {status} {raw[:200]!r}")
+        after_outage_edit = after_outage["data"]
+        after_outage_edit["title"] = "Written after prolonged outage"
+        status, raw, _ = invoke_json(
+            "PATCH", f"{base_b}/api/pages/{page_id}", token, after_outage_edit
+        )
+        if status != 200:
+            fail(f"post-outage write failed: {status} {raw[:200]!r}")
+        status, raw, after_outage_a = invoke_json(
+            "GET", f"{base_a}/api/pages/{page_id}", token
+        )
+        if status != 200 or after_outage_a["data"]["title"] != "Written after prolonged outage":
+            fail("post-outage cross-node read failed")
+        wait_db_value(
+            "prolonged outage deferred cleanup",
+            pg_restored,
+            "SELECT COUNT(*) FROM cluster_deferred_ownership_cleanups "
+            "WHERE workspace_id = 'prolonged-outage-ws'",
+            lambda value: value == "0",
+        )
+        wait_db_value(
+            "prolonged outage publication prune",
+            pg_restored,
+            "SELECT COUNT(*) FROM cluster_event_publications "
+            "WHERE workspace_id = 'prolonged-outage-ws' "
+            "AND publication_id = 'prolonged-expired'",
+            lambda value: value == "0",
+        )
+        wait_db_value(
+            "prolonged outage worker takeover",
+            pg_restored,
+            f"SELECT generation FROM cluster_worker_leases WHERE job_id = '{webhook_job}'",
+            lambda value: value.isdigit() and int(value) > 100,
+        )
+        note("prolonged-outage",
+             f"both nodes, PostgreSQL and Redis stopped for {outage_seconds}s; acknowledged edit and post-outage write survived, maintenance and worker leases recovered")
+
         summary_path.mkdir(parents=True, exist_ok=True)
         (summary_path / "node-a.log").write_bytes(docker("logs", node_a2, check=False).stderr + docker("logs", node_a2, check=False).stdout)
         (summary_path / "node-b.log").write_bytes(docker("logs", node_b2, check=False).stderr + docker("logs", node_b2, check=False).stdout)
@@ -510,6 +690,9 @@ def main() -> int:
             "node_a_port": port_a,
             "node_b_port": port_b,
             "workspace_id": workspace_id,
+            "maintenance_interval_secs": 1,
+            "lease_ttl_ms": 2000,
+            "prolonged_outage_seconds": 4,
             "page_id": page_id,
             "media_id": upload_id,
             "media_sha256": video_hash,
