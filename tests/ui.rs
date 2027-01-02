@@ -8205,6 +8205,63 @@ fn conflict_panel_keyboard_shortcuts_control_resolution() {
 }
 
 #[test]
+fn title_conflict_followed_by_remote_deletion_resolves_keep_remote() {
+    use egui::{Event, Key, Modifiers};
+    use ion_of_notes::app::DesktopApi;
+
+    let mut base = Workspace::seed("sequential conflict delete");
+    base.settings.landing_page = Some("p-home".into());
+    base.page_mut("p-home").unwrap().title = "Sequential base".into();
+    let client = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(
+        base.clone(),
+    ))));
+    let (_, mut render, app) =
+        desktop_test_frame(base.clone(), egui::vec2(1320.0, 930.0), None, client, false);
+    render(vec![]);
+    let initial = render(vec![]);
+    click_preview(&mut render, preview_page_title(&initial, "Sequential base"));
+    let _ = render(vec![
+        Event::Key {
+            key: Key::End,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        },
+        Event::Text(" local".into()),
+    ]);
+    let mut remote_title = base.clone();
+    remote_title.page_mut("p-home").unwrap().title = "Sequential remote".into();
+    remote_title.bump_version();
+    app.borrow_mut()
+        .apply_workspace_confirmation(remote_title.clone());
+    let mut remote_deleted = base.clone();
+    remote_deleted.remove_page("p-home").expect("remove page");
+    remote_deleted.bump_version();
+    app.borrow_mut()
+        .apply_workspace_confirmation(remote_deleted);
+    assert!(
+        app.borrow()
+            .workspace_conflicts()
+            .iter()
+            .any(|conflict| conflict.resource == "page.p-home" && conflict.field == "deleted")
+    );
+    assert!(
+        !app.borrow()
+            .workspace_conflicts()
+            .iter()
+            .any(|conflict| conflict.resource == "page.p-home" && conflict.field == "title"),
+        "superseded title conflict must be normalized"
+    );
+    assert!(
+        app.borrow_mut().resolve_workspace_conflicts_keep_remote(),
+        "remote deletion must resolve after title conflict"
+    );
+    assert!(app.borrow().active_workspace().page("p-home").is_none());
+    assert!(app.borrow().workspace_conflicts().is_empty());
+}
+
+#[test]
 fn uncertain_submission_stays_protected_when_retry_cannot_be_queued() {
     use ion_of_notes::model::{CommentInput, ParentDto, RichText};
     use ion_of_notes::ui::CommentSubmissionRegistry;

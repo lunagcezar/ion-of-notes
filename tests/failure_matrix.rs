@@ -1545,3 +1545,58 @@ fn conflict_resolution_preserves_local_content_when_keeping_remote_order_or_dele
     assert_eq!(keep_local.page("p-home").unwrap().title, "Local edited");
     assert!(keep_local.page("p-start").unwrap().favorite);
 }
+
+#[test]
+fn successive_remote_deletion_normalizes_prior_page_field_conflicts() {
+    use ion_of_notes::model::{
+        ConfirmationController, ConflictResolution, apply_workspace_conflict_resolution,
+    };
+    let mut base = Workspace::seed("successive conflict");
+    base.bump_version();
+    let mut local = base.clone();
+    local.page_mut("p-home").unwrap().title = "Local title".into();
+    let mut remote_title = base.clone();
+    remote_title.page_mut("p-home").unwrap().title = "Remote title".into();
+    remote_title.bump_version();
+    let mut controller = ConfirmationController::new();
+    let first = controller.confirm(&base, &local, &remote_title);
+    assert!(
+        first
+            .conflicts
+            .iter()
+            .any(|item| item.resource == "page.p-home" && item.field == "title")
+    );
+
+    let mut remote_deleted = base.clone();
+    remote_deleted.remove_page("p-home").unwrap();
+    remote_deleted.bump_version();
+    let second = controller.confirm(&remote_title, &first.workspace, &remote_deleted);
+    assert!(
+        second
+            .conflicts
+            .iter()
+            .any(|item| item.resource == "page.p-home" && item.field == "deleted"),
+        "remote deletion conflict must be present"
+    );
+    assert!(
+        !second
+            .conflicts
+            .iter()
+            .any(|item| item.resource == "page.p-home" && item.field == "title"),
+        "superseded title conflict must be normalized away: {:?}",
+        second.conflicts
+    );
+    let context = controller.conflict_context().expect("context").clone();
+    let mut draft = second.workspace.clone();
+    assert!(
+        apply_workspace_conflict_resolution(
+            &mut draft,
+            &context.local,
+            &context.remote,
+            &second.conflicts,
+            ConflictResolution::KeepRemote,
+        ),
+        "normalized deletion conflict must be resolvable"
+    );
+    assert!(draft.page("p-home").is_none());
+}

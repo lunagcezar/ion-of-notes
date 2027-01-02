@@ -1612,3 +1612,4 @@ versions from the same read transaction.
 - Spec 845. Preserve encrypted E2EE conflict draft and pending-copy recovery record until persisted copy confirmation before removing any recovery representation (R33-03).
 - Spec 846. Resume pending E2EE conflict-copy creation idempotently after restart and clear recovery records only after durable copy confirmation, without duplicating saved copies (R33-03).
 - Spec 847. Persist/restore E2EE conflict drafts and pending copies for MLS shared-access recipients using a private per-device local recovery key when no workspace content key is available (R33-06).
+- Spec 848. Normalize successive conflict transitions per resource so page/block deletions supersede prior field conflicts and remain explicitly resolvable (R33-05).

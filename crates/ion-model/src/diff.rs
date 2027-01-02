@@ -283,6 +283,39 @@ pub struct ConfirmationConflictContext {
     pub remote_revision: u64,
 }
 
+/// Merge newly observed conflicts while normalizing superseded transitions
+/// for the same resource (R33-05, spec 0848): page/block deletion replaces
+/// prior field conflicts, repeated field conflicts replace themselves, and
+/// unrelated unresolved conflicts remain intact.
+fn merge_conflict_updates(existing: &mut Vec<WorkspaceConflict>, incoming: &[WorkspaceConflict]) {
+    for conflict in incoming {
+        if conflict.resource.starts_with("page.") {
+            if conflict.field == "deleted" || conflict.field == "created" {
+                existing.retain(|current| current.resource != conflict.resource);
+            } else if let Some(block) = conflict.field.strip_prefix("block.") {
+                let base = block.strip_suffix(":deleted").unwrap_or(block);
+                let plain = format!("block.{base}");
+                let deleted = format!("block.{base}:deleted");
+                existing.retain(|current| {
+                    !(current.resource == conflict.resource
+                        && (current.field == plain || current.field == deleted))
+                });
+            } else {
+                existing.retain(|current| {
+                    !(current.resource == conflict.resource && current.field == conflict.field)
+                });
+            }
+        } else {
+            existing.retain(|current| {
+                !(current.resource == conflict.resource && current.field == conflict.field)
+            });
+        }
+        if !existing.contains(conflict) {
+            existing.push(conflict.clone());
+        }
+    }
+}
+
 /// Shared three-way confirmation controller. It is the single path for merging
 /// an authoritative server snapshot with pending local edits and records the
 /// latest conflicts for diagnostics, UI and benchmarks (spec 0785).
@@ -325,11 +358,7 @@ impl ConfirmationController {
                 }
             }
             ReconciliationResult::Conflict { draft, conflicts } => {
-                for conflict in &conflicts {
-                    if !self.conflicts.contains(conflict) {
-                        self.conflicts.push(conflict.clone());
-                    }
-                }
+                merge_conflict_updates(&mut self.conflicts, &conflicts);
                 if let Some(context) = &mut self.context {
                     context.local = local.clone();
                     context.remote = confirmed.clone();
