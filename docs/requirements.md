@@ -1610,3 +1610,4 @@ versions from the same read transaction.
 - Spec 843. Consolidate page candidate integrity validation and revision normalization into one shared mutation admission pipeline used before response/outcome preparation and persistence (R33 mutation authority).
 - Spec 844. Verify mutation response equals immediate GET, replay, SQLite reopen and backup/restore results for page create/PATCH/move/duplicate/replace (R33-04).
 - Spec 845. Preserve encrypted E2EE conflict draft and pending-copy recovery record until persisted copy confirmation before removing any recovery representation (R33-03).
+- Spec 846. Resume pending E2EE conflict-copy creation idempotently after restart and clear recovery records only after durable copy confirmation, without duplicating saved copies (R33-03).

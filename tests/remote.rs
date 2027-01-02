@@ -7370,3 +7370,215 @@ async fn remote_offline_text_edit_merges_with_concurrent_remote_edit() {
     server.abort();
     saved.expect("desktop task");
 }
+
+#[cfg(feature = "desktop")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn encrypted_pending_conflict_copy_resumes_idempotently_after_restart() {
+    use ion_of_notes::credential_store::{CredentialStore, MemoryCredentialStore};
+    use ion_of_notes::e2ee::{
+        conflict_draft_credential_key, delete_conflict_copy_pending, initialize_e2ee_workspace,
+        list_conflict_copies_pending, store_conflict_copy_pending, store_conflict_draft,
+        store_workspace_key,
+    };
+    use ion_of_notes::model::{
+        EncryptedE2eePageInput, Page, decrypt_page_content, derive_page_key, encrypt_page_content,
+    };
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    const WORKSPACE: &str = "remote-encrypted-pending-copy";
+    const PAGE: &str = "encrypted-page";
+    const COPY_PAGE: &str = "pending-copy-page";
+    let mut workspace = Workspace::default();
+    workspace.settings.id = WORKSPACE.into();
+    workspace.settings.onboarding_completed = true;
+    let mut local = Client::new(DesktopApi::Local(Box::new(WorkspaceServer::new(workspace))));
+    let setup = initialize_e2ee_workspace(
+        &mut local,
+        WORKSPACE,
+        "m-owner",
+        &MemoryCredentialStore::default(),
+    )
+    .unwrap();
+    let key = setup.content_key.clone();
+    let page_key = derive_page_key(&key, WORKSPACE, PAGE).unwrap();
+    let base = Page::new(PAGE, "Base title", "");
+    let remote = Page::new(PAGE, "Remote title", "");
+    for (expected, page) in [(0, &base), (1, &remote)] {
+        local
+            .put_e2ee_page_v2(
+                PAGE,
+                &EncryptedE2eePageInput {
+                    blob: encrypt_page_content(page, &page_key, WORKSPACE).unwrap(),
+                    expected_revision: Some(expected),
+                },
+            )
+            .unwrap();
+    }
+    let credentials: Arc<dyn CredentialStore> = Arc::new(MemoryCredentialStore::default());
+    store_workspace_key(credentials.as_ref(), WORKSPACE, &key).unwrap();
+    let original_draft = Page::new(PAGE, "Remote title local", "");
+    let copy_draft = Page::new(COPY_PAGE, "Pending copied draft", "");
+    let draft_key = conflict_draft_credential_key(WORKSPACE, "m-owner", PAGE);
+    store_conflict_draft(
+        credentials.as_ref(),
+        &key,
+        WORKSPACE,
+        "m-owner",
+        &original_draft,
+        1,
+    )
+    .unwrap();
+    store_conflict_copy_pending(
+        credentials.as_ref(),
+        &key,
+        WORKSPACE,
+        "m-owner",
+        "pending-copy-operation",
+        PAGE,
+        &original_draft,
+        &copy_draft,
+        1,
+    )
+    .unwrap();
+    let workspace = local.workspace().unwrap();
+    let DesktopApi::Local(local) = local.into_inner() else {
+        unreachable!()
+    };
+    let (base_url, server) = start_router(router(*local)).await;
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    let credentials_for_app = Arc::clone(&credentials);
+    let credentials_for_check = Arc::clone(&credentials);
+    let base_for_app = base_url.clone();
+    let first = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base_for_app),
+            workspace,
+        );
+        desktop.set_e2ee_credential_store(credentials_for_app);
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = std::cell::Cell::new(1.0);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        loop {
+            time.set(time.get() + 0.25);
+            let _ = render(&mut desktop, vec![], false);
+            let pending =
+                list_conflict_copies_pending(credentials_for_check.as_ref(), WORKSPACE, "m-owner")
+                    .unwrap();
+            let pages = remote_client(&base_for_app).list_e2ee_pages_v2().unwrap();
+            if pages.len() == 2 && pending.is_empty() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "pending copy was not restored and saved after restart: {:?}",
+                frame_texts(&render(&mut desktop, vec![], false))
+            );
+            std::thread::yield_now();
+        }
+        render(&mut desktop, vec![], false);
+    });
+    // The credential store check runs inside the task through the clone; wait
+    // for copy persistence and then verify cleanup from the original store.
+    first.await.expect("first restarted desktop task");
+    let pending = list_conflict_copies_pending(credentials.as_ref(), WORKSPACE, "m-owner").unwrap();
+    assert!(
+        pending.is_empty(),
+        "pending-copy record must clear after durable copy confirmation: {pending:?}"
+    );
+    assert!(
+        credentials.get_private_blob(&draft_key).unwrap().is_none(),
+        "original draft must clear only after copy is durable"
+    );
+    let pages = remote_client(&base_url).list_e2ee_pages_v2().unwrap();
+    assert_eq!(pages.len(), 2);
+    let copy_record = pages
+        .iter()
+        .find(|page| page.page_id == COPY_PAGE)
+        .expect("copy page");
+    assert_eq!(copy_record.revision, 1);
+    let copy_key = derive_page_key(&key, WORKSPACE, COPY_PAGE).unwrap();
+    assert_eq!(
+        decrypt_page_content(&copy_record.blob, &copy_key, WORKSPACE, COPY_PAGE)
+            .unwrap()
+            .title,
+        "Pending copied draft"
+    );
+
+    // Simulate a crash after the copy was saved but before cleanup records
+    // were removed: restart must clear records without duplicating the page.
+    store_conflict_draft(
+        credentials.as_ref(),
+        &key,
+        WORKSPACE,
+        "m-owner",
+        &original_draft,
+        1,
+    )
+    .unwrap();
+    store_conflict_copy_pending(
+        credentials.as_ref(),
+        &key,
+        WORKSPACE,
+        "m-owner",
+        "pending-copy-operation",
+        PAGE,
+        &original_draft,
+        &copy_draft,
+        1,
+    )
+    .unwrap();
+    let current = remote_client(&base_url).workspace().unwrap();
+    let credentials_for_app = Arc::clone(&credentials);
+    let credentials_for_check = Arc::clone(&credentials);
+    let base_for_app = base_url.clone();
+    let second = tokio::task::spawn_blocking(move || {
+        let ctx = egui::Context::default();
+        let creation = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut desktop = ion_of_notes::ui::IonOfNotesApp::with_client(
+            &creation,
+            None,
+            remote_client(&base_for_app),
+            current,
+        );
+        desktop.set_e2ee_credential_store(credentials_for_app);
+        let mut frame = eframe::Frame::_new_kittest();
+        let time = std::cell::Cell::new(2.0);
+        let mut render = render_remote_frame(&ctx, &mut frame, &time);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            time.set(time.get() + 0.25);
+            let _ = render(&mut desktop, vec![], false);
+            if list_conflict_copies_pending(credentials_for_check.as_ref(), WORKSPACE, "m-owner")
+                .unwrap()
+                .is_empty()
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "committed pending-copy records were not cleaned after restart"
+            );
+            std::thread::yield_now();
+        }
+        let _ = render(&mut desktop, vec![], false);
+    });
+    second.await.expect("second restarted desktop task");
+    let pages = remote_client(&base_url).list_e2ee_pages_v2().unwrap();
+    assert_eq!(
+        pages.len(),
+        2,
+        "restart recovery must not duplicate an already persisted copy"
+    );
+    assert!(
+        credentials.get_private_blob(&draft_key).unwrap().is_none(),
+        "committed pending copy cleans the original draft on restart"
+    );
+    let _ = delete_conflict_copy_pending(credentials.as_ref(), WORKSPACE, "m-owner", PAGE);
+    server.abort();
+}

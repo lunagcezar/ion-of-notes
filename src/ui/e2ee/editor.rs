@@ -1258,6 +1258,18 @@ impl IonOfNotesApp {
                         .editor
                         .pending_conflict_copies
                         .remove(&original_id);
+                    if let Err(error) = crate::e2ee::delete_conflict_draft(
+                        self.e2ee_store.as_ref(),
+                        &workspace_id,
+                        &member_id,
+                        &original_id,
+                    ) {
+                        tracing::warn!(%error, original_id, "failed to remove original conflict draft after copy commit");
+                    } else {
+                        self.e2ee
+                            .editor
+                            .forget_conflict_draft_persisted(&original_id);
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(
@@ -1377,6 +1389,13 @@ impl IonOfNotesApp {
                             &original_id,
                         ) {
                             tracing::warn!(%error, original_id, "failed to clear committed conflict copy");
+                        } else {
+                            let _ = crate::e2ee::delete_conflict_draft(
+                                self.e2ee_store.as_ref(),
+                                &workspace_id,
+                                &member_id,
+                                &original_id,
+                            );
                         }
                     } else {
                         self.e2ee.editor.restore_pending_conflict_copy(pending);

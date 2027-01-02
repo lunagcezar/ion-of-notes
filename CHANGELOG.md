@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0846. Add idempotent pending E2EE conflict-copy recovery after restart.
+
 - Spec 0845. Add encrypted pending-copy recovery record preserving original E2EE conflict draft until copy persistence confirms.
 
 - Spec 0844. Add durable conformance between page mutation responses, GET, replay, restart and backup/restore.
