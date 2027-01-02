@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0844. Add durable conformance between page mutation responses, GET, replay, restart and backup/restore.
+
 - Spec 0843. Consolidate shared page mutation validation/normalization pipeline across page commands.
 
 - Spec 0842. Normalize page edit revisions before responses/receipts across PATCH/create/duplicate/import.

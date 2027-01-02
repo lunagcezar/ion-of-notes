@@ -283,3 +283,138 @@ fn structural_subtree_sequence_restores_coherently_before_restart_backup_and_res
     assert_eq!(restored, full);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn page_mutation_responses_match_get_replay_restart_and_backup() {
+    use ion_of_notes::model::Page;
+    use ion_of_notes::ops::{backup_workspace, restore_workspace};
+    use ion_of_notes::server::{API_VERSION, ApiRequest, Envelope, Method, RequestTransport};
+
+    let root = common::temp_dir("mutation-conformance");
+    let database = root.join("database.sqlite3");
+    let uploads = root.join("uploads");
+    std::fs::create_dir_all(&uploads).unwrap();
+    let mut workspace = Workspace::seed("mutation-conformance");
+    workspace.ensure_data_sources();
+    workspace.ensure_views();
+    workspace.sync_revision_digest();
+    let seed = SqliteStore::open(&database).expect("seed store");
+    seed.persist_snapshots(&workspace, &CollabState::new())
+        .expect("seed snapshots");
+    let mut server =
+        WorkspaceServer::with_stores(workspace, CollabState::new(), seed.clone(), seed.clone());
+    server.use_snapshot_store(seed);
+    let mut client = Client::new(DesktopApi::Local(Box::new(server)));
+
+    let created = client
+        .create_page_v2(&PageDraft {
+            title: "Response conformance".into(),
+            icon: "R".into(),
+            parent: Some("p-home".into()),
+        })
+        .expect("create");
+    assert_eq!(client.get_page_v2(&created.id).unwrap(), created);
+    let noop = created.clone();
+    let noop = client.update_page_v2(&noop).expect("no-op PATCH");
+    assert_eq!(noop.edit_revision, created.edit_revision);
+    assert_eq!(client.get_page_v2(&created.id).unwrap(), noop);
+    let mut edited = noop.clone();
+    edited.title = "Edited response".into();
+    let edited = client.update_page_v2(&edited).expect("content PATCH");
+    assert_eq!(client.get_page_v2(&created.id).unwrap(), edited);
+    let moved = client
+        .move_page_v2(&created.id, Some("p-start"))
+        .expect("move");
+    assert_eq!(client.get_page_v2(&created.id).unwrap(), moved);
+    let copy = client.duplicate_page_v2(&created.id).expect("duplicate");
+    assert_eq!(client.get_page_v2(&copy.id).unwrap(), copy);
+    let mut replaced = client.workspace_v2().expect("workspace");
+    replaced.name = "Conformance replaced".into();
+    let replaced = client
+        .replace_workspace_v2(&replaced)
+        .expect("replace workspace");
+    assert_eq!(client.workspace_v2().expect("GET workspace"), replaced);
+    if let DesktopApi::Local(server) = client.api_mut() {
+        server.flush_persistence().expect("flush");
+    }
+    let final_workspace = client.workspace_v2().expect("final workspace");
+    drop(client);
+
+    let reopened_store = SqliteStore::open(&database).expect("reopen store");
+    let reopened_workspace = reopened_store
+        .load_workspace()
+        .expect("load workspace")
+        .expect("workspace");
+    let reopened_collab = reopened_store
+        .load_collab()
+        .expect("load collab")
+        .expect("collab");
+    assert_eq!(reopened_workspace, final_workspace);
+    assert_eq!(reopened_workspace.page(&moved.id), Some(&moved));
+    assert_eq!(reopened_workspace.page(&copy.id), Some(&copy));
+
+    let mut restarted = WorkspaceServer::with_stores(
+        reopened_workspace.clone(),
+        reopened_collab.clone(),
+        reopened_store.clone(),
+        reopened_store.clone(),
+    );
+    restarted.use_snapshot_store(reopened_store);
+    let key = "5a9a1f3a-1e6a-4b5f-9c4a-000000000044";
+    let draft = PageDraft {
+        title: "Keyed conformance page".into(),
+        icon: "K".into(),
+        parent: Some("p-home".into()),
+    };
+    let body = serde_json::to_string(&draft).unwrap();
+    let request = ApiRequest::new(Method::Post, "/api/v2/pages", Some(body))
+        .with_header("ion-of-notes-version", API_VERSION)
+        .with_header("authorization", "Bearer owner-token")
+        .with_header("Idempotency-Key", key);
+    let response = restarted.handle(&request);
+    assert_eq!(response.status, 201, "{}", response.body);
+    let envelope: Envelope<Page> = serde_json::from_str(&response.body).expect("envelope");
+    let created_keyed = envelope.data.expect("page");
+    let get_request = ApiRequest::new(
+        Method::Get,
+        format!("/api/v2/pages/{}", created_keyed.id),
+        None,
+    )
+    .with_header("ion-of-notes-version", API_VERSION)
+    .with_header("authorization", "Bearer owner-token");
+    let get_response = restarted.handle(&get_request);
+    let get_envelope: Envelope<Page> =
+        serde_json::from_str(&get_response.body).expect("GET envelope");
+    assert_eq!(
+        get_envelope.data.expect("GET page"),
+        created_keyed,
+        "keyed create response must match GET"
+    );
+    let replay = restarted.handle(&request);
+    assert_eq!(replay.status, 201);
+    let replay_envelope: Envelope<Page> =
+        serde_json::from_str(&replay.body).expect("replay envelope");
+    assert_eq!(
+        replay_envelope.data.expect("replayed page"),
+        created_keyed,
+        "idempotent replay must return the normalized page"
+    );
+
+    let final_workspace = restarted.workspace.clone();
+    drop(restarted);
+    let bundle = root.join("bundle");
+    backup_workspace(&database, &uploads, &bundle).expect("backup final workspace");
+    let restored_destination = root.join("restored");
+    restore_workspace(&bundle, &restored_destination).expect("restore final workspace");
+    let restored_store =
+        SqliteStore::open(restored_destination.join("database.sqlite3")).expect("open restored");
+    let restored_workspace = restored_store
+        .load_workspace()
+        .expect("load restored workspace")
+        .expect("restored workspace");
+    assert_eq!(
+        restored_workspace, final_workspace,
+        "backup/restore must preserve normalized mutation results"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
