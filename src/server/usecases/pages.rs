@@ -44,6 +44,7 @@ pub(in crate::server) fn create_page(
     let icon = draft.icon;
     let parent = draft.parent;
     let mut page = Page::new(uuid::Uuid::new_v4().to_string(), title, icon);
+    page.edit_revision = server.collab.initial_page_edit_revision(&page.id);
     page.parent = parent.clone();
     page.created_by = server.current_actor();
     if let Some(parent_id) = parent.as_deref()
@@ -97,7 +98,11 @@ pub(in crate::server) fn update_page(
             "change page trash state with the trash or restore endpoint".to_string(),
         ));
     }
-    page.edit_revision = previous.edit_revision.saturating_add(1);
+    page.edit_revision = if previous.same_content_ignoring_revision(&page) {
+        previous.edit_revision
+    } else {
+        previous.edit_revision.saturating_add(1)
+    };
     crate::model::WorkspaceIntegrity::validate_page_candidate(&server.workspace, &page)
         .map_err(|error| UseCaseError::Invalid(error.to_string()))?;
     let was_locked = previous.locked;
@@ -234,6 +239,7 @@ pub(in crate::server) fn duplicate_page(
     let new_id = uuid::Uuid::new_v4().to_string();
     let mut copy = source;
     copy.id.clone_from(&new_id);
+    copy.edit_revision = server.collab.initial_page_edit_revision(&new_id);
     copy.title = format!("{} (copy)", copy.title);
     copy.favorite = false;
     copy.created_by = server.current_actor();

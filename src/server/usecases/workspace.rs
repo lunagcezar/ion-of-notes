@@ -263,6 +263,7 @@ pub(in crate::server) fn import_pages(
             }
         }
         page.created_by = actor.clone();
+        page.edit_revision = server.collab.initial_page_edit_revision(&page.id);
         let id = page.id.clone();
         candidate
             .add_page(page)

@@ -1073,6 +1073,48 @@ fn recreated_page_rejects_pre_delete_edit_token() {
 }
 
 #[test]
+fn mutation_responses_return_normalized_page_revisions() {
+    let workspace = Workspace::seed("response normalization");
+    let mut client = Client::new(WorkspaceServer::new(workspace));
+    let original = client.get_page_v2("p-home").expect("page");
+    let noop = client
+        .update_page_v2(&original)
+        .expect("no-op content PATCH");
+    assert_eq!(
+        noop.edit_revision, original.edit_revision,
+        "no-op PATCH response revision must match persisted state"
+    );
+    assert_eq!(client.get_page_v2("p-home").expect("GET"), noop);
+
+    let mut edited = noop.clone();
+    edited.title = "Edited after no-op".into();
+    let edited = client
+        .update_page_v2(&edited)
+        .expect("second PATCH uses returned revision");
+    assert_eq!(edited.edit_revision, original.edit_revision + 1);
+    assert_eq!(client.get_page_v2("p-home").expect("GET"), edited);
+
+    let copy = client
+        .duplicate_page_v2("p-home")
+        .expect("duplicate updated page");
+    assert_eq!(
+        copy.edit_revision, 0,
+        "duplicated page response must use new-page revision policy"
+    );
+    assert_eq!(client.get_page_v2(&copy.id).expect("GET copy"), copy);
+    let mut copy_edit = copy;
+    copy_edit.title = "Copy edited".into();
+    let saved_copy = client
+        .update_page_v2(&copy_edit)
+        .expect("copy response token is immediately usable");
+    assert_eq!(saved_copy.edit_revision, 1);
+    assert_eq!(
+        client.get_page_v2(&saved_copy.id).expect("GET saved copy"),
+        saved_copy
+    );
+}
+
+#[test]
 fn workspace_replace_keeps_server_owned_edit_revisions_monotonic() {
     let workspace = Workspace::seed("replace revisions");
     let mut client = Client::new(WorkspaceServer::new(workspace));
