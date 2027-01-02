@@ -200,6 +200,78 @@ def sanitize_operational_summary(summary: dict) -> dict:
     return public
 
 
+EVIDENCE_PROTOCOL = {"name": "ion-evidence", "version": 1}
+REQUIRED_PHYSICAL_CHECKS = (
+    "clean_install",
+    "first_frame_rendered",
+    "process_alive",
+    "logcat_clean",
+    "background_resume",
+    "rotation_survived",
+    "force_stop_relaunch",
+)
+REQUIRED_OPERATIONAL_SCENARIOS = (
+    "services",
+    "startup-two-nodes",
+    "cross-node-auth",
+    "cross-node-pages",
+    "redis-shared-rate-store",
+    "cross-node-crdt",
+    "cross-node-media",
+    "android-offline-linux-serves",
+    "android-restart-recovery",
+    "linux-offline-android-serves",
+    "linux-restart-recovery",
+    "client-endpoint-failover",
+    "redis-shared-quota",
+)
+
+
+def validate_physical_summary(summary: dict) -> list[str]:
+    failures = []
+    if summary.get("status") != "physical-smoke-captured":
+        failures.append(
+            f"physical status is {summary.get('status')!r}, expected 'physical-smoke-captured'"
+        )
+    if summary.get("protocol_automated") is not True:
+        failures.append("physical lifecycle protocol is not marked automated/complete")
+    checks = summary.get("checks") or {}
+    for name in REQUIRED_PHYSICAL_CHECKS:
+        if checks.get(name) is not True:
+            failures.append(f"physical required check {name} is missing or not true")
+    apk_hash = summary.get("apk_sha256")
+    if not isinstance(apk_hash, str) or not HEX64.fullmatch(apk_hash.lower()):
+        failures.append("physical apk_sha256 is missing or invalid")
+    return failures
+
+
+def validate_operational_summary(summary: dict) -> list[str]:
+    failures = []
+    if summary.get("status") != "passed":
+        failures.append(f"operational status is {summary.get('status')!r}, expected 'passed'")
+    for key in ("android_binary_sha256", "linux_binary_sha256"):
+        value = summary.get(key)
+        if not isinstance(value, str) or not HEX64.fullmatch(value.lower()):
+            failures.append(f"operational {key} is missing or invalid")
+    scenarios = summary.get("scenarios") or {}
+    for name in REQUIRED_OPERATIONAL_SCENARIOS:
+        value = scenarios.get(name)
+        if not isinstance(value, str) or not value.strip():
+            failures.append(f"operational required scenario {name} is missing")
+        elif "failed" in value.lower():
+            failures.append(f"operational scenario {name} reports failure: {value}")
+    return failures
+
+
+def validate_summaries(physical: dict | None, operational: dict | None) -> list[str]:
+    failures = []
+    if physical is not None:
+        failures.extend(validate_physical_summary(physical))
+    if operational is not None:
+        failures.extend(validate_operational_summary(operational))
+    return failures
+
+
 def bind(args: argparse.Namespace) -> int:
     package = Path(args.package).resolve()
     manifest = load_json(package / "manifest.json")
@@ -220,11 +292,16 @@ def bind(args: argparse.Namespace) -> int:
         return 1
     physical_raw = load_json(Path(args.physical)) if args.physical else None
     operational_raw = load_json(Path(args.operational)) if args.operational else None
-    physical = sanitize_physical_summary(physical_raw) if physical_raw else None
-    operational = sanitize_operational_summary(operational_raw) if operational_raw else None
-    if physical is None and operational is None:
+    if physical_raw is None and operational_raw is None:
         print("FAIL: at least one physical or operational summary is required", file=sys.stderr)
         return 1
+    validation_failures = validate_summaries(physical_raw, operational_raw)
+    if validation_failures:
+        for failure in validation_failures:
+            print(f"FAIL: {failure}", file=sys.stderr)
+        return 1
+    physical = sanitize_physical_summary(physical_raw) if physical_raw else None
+    operational = sanitize_operational_summary(operational_raw) if operational_raw else None
     components = build_components(manifest, physical, operational)
     mismatches = [item for item in components if item["match"] is False]
     if mismatches:
@@ -303,9 +380,12 @@ def bind(args: argparse.Namespace) -> int:
             "scenarios": (operational or {}).get("scenarios"),
         },
     }
+    for item in components:
+        item["protocol"] = dict(EVIDENCE_PROTOCOL)
     summary = {
         "source_commit": commit,
         "artifact_key": key,
+        "evidence_protocol": dict(EVIDENCE_PROTOCOL),
         "components": components,
         "physical": physical,
         "operational": operational,
@@ -360,6 +440,13 @@ def verify_bundle(evidence: Path, package: Path | None = None, report: bool = Tr
     for rel in actual_files:
         if rel not in expected_files:
             failures.append(f"unlisted evidence file: {rel}")
+    protocol = summary.get("evidence_protocol") or {}
+    if protocol.get("name") != EVIDENCE_PROTOCOL["name"] or protocol.get("version") != EVIDENCE_PROTOCOL["version"]:
+        failures.append(f"unsupported or missing evidence protocol: {protocol!r}")
+    validation_failures = validate_summaries(
+        summary.get("physical"), summary.get("operational")
+    )
+    failures.extend(validation_failures)
     manifest = load_json(evidence / "manifest.json")
     package_manifest_data = manifest
     if package is not None:

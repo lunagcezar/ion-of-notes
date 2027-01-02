@@ -226,3 +226,11 @@ writing `checksums.txt`; raw device details/logcat remain only in private
 `target/` diagnostics. The raw R32 evidence bundle committed in c44a9907 was
 removed from the current tree; rewriting that local history requires explicit
 authorization.
+
+
+Status/checks are validated before certification (spec 0852): physical
+evidence requires `status=physical-smoke-captured`, automated lifecycle
+protocol and all seven checks true; operational evidence requires
+`status=passed`, valid server hashes and all required cross-node/quota
+scenarios present without failure. Bundles record `evidence_protocol` version 1
+and verification re-runs these checks.

@@ -931,21 +931,65 @@ fn evidence_bundle_binds_validated_components_to_package_bytes() {
         sha(manifest_text.as_bytes()),
     );
     std::fs::write(package.join("SHA256SUMS"), sums).unwrap();
+    let physical_log = root.join("logcat.txt");
+    let physical_app_log = root.join("application-log.txt");
+    std::fs::write(
+        &physical_log,
+        "01-01 system secret line   \n01-01 I IonOfNotes: app started   \n",
+    )
+    .unwrap();
+    std::fs::write(
+        &physical_app_log,
+        "01-01 I IonOfNotes: app started   \n01-01 I OtherApp: should be filtered   \n",
+    )
+    .unwrap();
     let physical = root.join("physical.json");
     std::fs::write(
         &physical,
         serde_json::json!({
             "status": "physical-smoke-captured",
-            "device_serial": "TEST-SERIAL",
+            "serial": "TEST-SERIAL",
             "device_model": "TEST-MODEL",
             "android_api": 37,
             "apk_sha256": apk_sha,
-            "checks": {"clean_install": true},
+            "protocol_automated": true,
+            "checks": {
+                "clean_install": true,
+                "first_frame_rendered": true,
+                "process_alive": true,
+                "logcat_clean": true,
+                "background_resume": true,
+                "rotation_survived": true,
+                "force_stop_relaunch": true,
+            },
+            "evidence": {
+                "devices": root.join("devices.txt").to_string_lossy(),
+                "logcat": physical_log.to_string_lossy(),
+                "application_log": physical_app_log.to_string_lossy(),
+            },
         })
         .to_string(),
     )
     .unwrap();
     let operational = root.join("operational.json");
+    let scenarios: serde_json::Map<String, serde_json::Value> = [
+        "services",
+        "startup-two-nodes",
+        "cross-node-auth",
+        "cross-node-pages",
+        "redis-shared-rate-store",
+        "cross-node-crdt",
+        "cross-node-media",
+        "android-offline-linux-serves",
+        "android-restart-recovery",
+        "linux-offline-android-serves",
+        "linux-restart-recovery",
+        "client-endpoint-failover",
+        "redis-shared-quota",
+    ]
+    .into_iter()
+    .map(|name| (name.to_string(), serde_json::json!("passed")))
+    .collect();
     std::fs::write(
         &operational,
         serde_json::json!({
@@ -953,7 +997,8 @@ fn evidence_bundle_binds_validated_components_to_package_bytes() {
             "host_os": "linux",
             "android_binary_sha256": server_sha,
             "linux_binary_sha256": sha(b"external linux node"),
-            "scenarios": {"redis-shared-quota": "passed"},
+            "scenarios": scenarios,
+            "logs": {"linux_runs": [], "android_runs": []},
         })
         .to_string(),
     )
@@ -1003,12 +1048,71 @@ fn evidence_bundle_binds_validated_components_to_package_bytes() {
     assert!(
         verified.contains("validated packaged components: android-client-apk, android-server-node")
     );
+    let public_summary = std::fs::read_to_string(bundle.join("summary.json")).unwrap();
+    assert!(!public_summary.contains("TEST-SERIAL"));
+    assert!(!public_summary.contains(&root.to_string_lossy().to_string()));
+    let public_runtime = std::fs::read_to_string(bundle.join("runtime.json")).unwrap();
+    assert!(!public_runtime.contains("TEST-SERIAL"));
+    let application_log =
+        std::fs::read_to_string(bundle.join("logs/physical-application-log.txt")).unwrap();
+    assert!(application_log.contains("IonOfNotes"));
+    assert!(!application_log.contains("should be filtered"));
+    assert!(!application_log.lines().any(|line| line.ends_with(' ')));
+
+    let failed_summary = root.join("failed-physical.json");
+    std::fs::write(
+        &failed_summary,
+        serde_json::json!({
+            "status": "failed",
+            "apk_sha256": apk_sha,
+            "protocol_automated": true,
+            "checks": {
+                "clean_install": false,
+                "first_frame_rendered": false,
+            },
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let output = Command::new("python3")
+        .arg(root_path().join("scripts/evidence_bundle.py"))
+        .args(["bind", "--package"])
+        .arg(&package)
+        .arg("--physical")
+        .arg(&failed_summary)
+        .arg("--out")
+        .arg(root.join("failed-evidence"))
+        .output()
+        .expect("run failed-status bind");
+    assert!(
+        !output.status.success(),
+        "failed physical evidence must not bind"
+    );
+    let failed_stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        failed_stderr.contains("physical status is 'failed'")
+            && failed_stderr.contains("physical required check clean_install"),
+        "{failed_stderr}"
+    );
 
     let mismatched = root.join("mismatched.json");
     std::fs::write(
         &mismatched,
-        serde_json::json!({"status": "physical-smoke-captured", "apk_sha256": "b".repeat(64)})
-            .to_string(),
+        serde_json::json!({
+            "status": "physical-smoke-captured",
+            "apk_sha256": "b".repeat(64),
+            "protocol_automated": true,
+            "checks": {
+                "clean_install": true,
+                "first_frame_rendered": true,
+                "process_alive": true,
+                "logcat_clean": true,
+                "background_resume": true,
+                "rotation_survived": true,
+                "force_stop_relaunch": true,
+            },
+        })
+        .to_string(),
     )
     .unwrap();
     let output = Command::new("python3")

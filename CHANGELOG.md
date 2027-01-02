@@ -6,6 +6,8 @@ The format follows "Keep a Changelog" and the SDD cycle described in
 
 ## [Unreleased]
 
+- Spec 0852. Validate evidence status, protocol and required checks before binding/certifying components.
+
 - Spec 0851. Remove raw physical evidence from tree and sanitize evidence log/metadata publication to restore gate.
 
 - Spec 0850. Remove private credential/blob reads from stable E2EE render frames via event-driven lookup state.
